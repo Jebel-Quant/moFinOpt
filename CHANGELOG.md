@@ -5,6 +5,14 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com),
 and entries are generated from [Conventional Commits](https://www.conventionalcommits.org).
 
+## [0.3.0] - 2026-11-28
+
+### New Features
+- [**breaking**] Drop pandas from the public interface (#24)
+
+### Maintenance
+- Mark package Private :: Do Not Upload to skip PyPI publishing (#23)
+
 ## [0.2.0] - 2026-11-28
 
 ### New Features

@@ -8,10 +8,15 @@ binding constraints are therefore asserted tightly, individual weights at 1e-3.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from functools import partial
+
 import numpy as np
 import pytest
 
-from pymosek.factor import cash_neutral_factor_portfolio
+from pymosek.factor import FORMULATIONS, build_model, cash_neutral_factor_portfolio
+
+Solve = Callable[..., np.ndarray]
 
 
 def _random_model(seed: int, n: int = 10, k: int = 3) -> dict[str, np.ndarray]:
@@ -39,18 +44,23 @@ def _volatility(model: dict[str, np.ndarray], weights: np.ndarray) -> float:
 
 @pytest.mark.usefixtures("mosek_license")
 class TestSolve:
-    """Solver-backed tests; they need a MOSEK license."""
+    """Solver-backed tests, run under both formulations; they need a MOSEK license."""
 
-    def test_constraints_hold(self) -> None:
+    @pytest.fixture(params=FORMULATIONS)
+    def solve(self, request: pytest.FixtureRequest) -> Solve:
+        """``cash_neutral_factor_portfolio`` bound to one formulation."""
+        return partial(cash_neutral_factor_portfolio, formulation=request.param)
+
+    def test_constraints_hold(self, solve: Solve) -> None:
         """Cash-neutral, volatility <= 10% under the dense Sigma, gross leverage <= 5."""
         model = _random_model(1)
-        weights = cash_neutral_factor_portfolio(**model)
+        weights = solve(**model)
 
         assert weights.sum() == pytest.approx(0.0, abs=1e-7)
         assert _volatility(model, weights) <= 0.10 + 1e-6
         assert np.abs(weights).sum() <= 5.0 + 1e-6
 
-    def test_matches_dense_closed_form(self) -> None:
+    def test_matches_dense_closed_form(self, solve: Solve) -> None:
         """With leverage slack, w is proportional to inv(Sigma)(mu - lambda 1), scaled to 10% vol.
 
         This is the optimum computed from the dense covariance, so it also checks that
@@ -65,41 +75,41 @@ class TestSolve:
         expected = direction * 0.10 / np.sqrt(direction @ sigma @ direction)
         assert np.abs(expected).sum() < 5.0  # precondition: leverage cap is slack
 
-        weights = cash_neutral_factor_portfolio(**model)
+        weights = solve(**model)
 
         assert mu @ weights == pytest.approx(mu @ expected, rel=1e-6)
         np.testing.assert_allclose(weights, expected, atol=1e-3)
         assert _volatility(model, weights) == pytest.approx(0.10, abs=1e-6)
 
-    def test_closed_form_without_factor_risk(self) -> None:
+    def test_closed_form_without_factor_risk(self, solve: Solve) -> None:
         """Zero exposures: w is proportional to (mu_i - lambda) / d_i, scaled to the vol cap."""
         mu = np.array([0.01, 0.02, 0.03, 0.04])
         d = np.full(4, 0.04)
-        weights = cash_neutral_factor_portfolio(mu, np.zeros((4, 1)), [[0.01]], d)
+        weights = solve(mu, np.zeros((4, 1)), [[0.01]], d)
 
         direction = (mu - (mu / d).sum() / (1 / d).sum()) / d
         expected = direction * 0.10 / np.sqrt((d * direction**2).sum())
         assert mu @ weights == pytest.approx(mu @ expected, rel=1e-6)
         np.testing.assert_allclose(weights, expected, atol=1e-3)
 
-    def test_custom_volatility_cap_binds(self) -> None:
+    def test_custom_volatility_cap_binds(self, solve: Solve) -> None:
         """A tighter risk budget is used in full."""
         model = _random_model(2)
-        weights = cash_neutral_factor_portfolio(**model, max_volatility=0.05)
+        weights = solve(**model, max_volatility=0.05)
 
         assert _volatility(model, weights) == pytest.approx(0.05, abs=1e-6)
 
-    def test_leverage_binds_when_risk_budget_is_loose(self) -> None:
+    def test_leverage_binds_when_risk_budget_is_loose(self, solve: Solve) -> None:
         """With a loose volatility cap the gross leverage cap of 5 is what binds."""
         model = _random_model(3)
-        weights = cash_neutral_factor_portfolio(**model, max_volatility=1.0)
+        weights = solve(**model, max_volatility=1.0)
 
         assert np.abs(weights).sum() == pytest.approx(5.0, abs=1e-5)
         assert _volatility(model, weights) < 1.0
 
-    def test_leverage_only_corner_solution(self) -> None:
+    def test_leverage_only_corner_solution(self, solve: Solve) -> None:
         """Negligible risk: long the best asset, short the worst, 2.5 each."""
-        weights = cash_neutral_factor_portfolio(
+        weights = solve(
             [0.02, 0.05, -0.01, 0.01],
             np.zeros((4, 1)),
             [[0.01]],
@@ -108,13 +118,44 @@ class TestSolve:
 
         np.testing.assert_allclose(weights, [0.0, 2.5, -2.5, 0.0], atol=1e-4)
 
-    def test_expensive_factor_is_hedged_out(self) -> None:
+    def test_expensive_factor_is_hedged_out(self, solve: Solve) -> None:
         """A factor with variance 1e4 can carry at most 0.10 / 100 net exposure."""
         model = _random_model(5, n=12, k=2)
         model["factor_covariance"] = np.diag([1e4, 1e-3])
-        weights = cash_neutral_factor_portfolio(**model)
+        weights = solve(**model)
 
         assert abs(model["exposures"][:, 0] @ weights) <= 1e-3 + 1e-8
+
+
+@pytest.mark.usefixtures("mosek_license")
+@pytest.mark.parametrize("seed", [1, 2, 3])
+@pytest.mark.parametrize("max_volatility", [0.05, 0.10, 1.0])
+def test_formulations_agree(seed: int, max_volatility: float) -> None:
+    """Both formulations reach the same expected return, risk and leverage."""
+    model = _random_model(seed, n=30, k=5)
+    exposure = cash_neutral_factor_portfolio(**model, max_volatility=max_volatility, formulation="exposure")
+    direct = cash_neutral_factor_portfolio(**model, max_volatility=max_volatility, formulation="direct")
+
+    mu = model["mean"]
+    assert mu @ exposure == pytest.approx(mu @ direct, rel=1e-6)
+    assert _volatility(model, exposure) == pytest.approx(_volatility(model, direct), abs=1e-6)
+    np.testing.assert_allclose(exposure, direct, atol=1e-3)
+
+
+def test_model_sizes() -> None:
+    """Building needs no license; "exposure" trades k extra rows/columns for a smaller cone."""
+    n, k = 50, 4
+    sizes = {}
+    for formulation in FORMULATIONS:
+        model, _ = build_model(**_random_model(0, n=n, k=k), formulation=formulation)
+        with model:
+            task = model.getTask()
+            sizes[formulation] = (task.getnumvar(), task.getnumcon(), task.getafefnumnz())
+
+    (var_e, con_e, cone_nz_e), (var_d, con_d, cone_nz_d) = sizes["exposure"], sizes["direct"]
+    assert var_e == var_d + k  # the y variables
+    assert con_e == con_d + k  # y = B'w
+    assert cone_nz_e < cone_nz_d  # L'y (k x k) instead of L'B'w (k x n) in the cone
 
 
 class TestValidation:
@@ -184,3 +225,8 @@ class TestValidation:
         """Zero, negative and NaN leverage caps are rejected."""
         with pytest.raises(ValueError, match="max_leverage"):
             cash_neutral_factor_portfolio(**self._args(), max_leverage=leverage)
+
+    def test_formulation_known(self) -> None:
+        """An unknown formulation is rejected."""
+        with pytest.raises(ValueError, match="formulation"):
+            cash_neutral_factor_portfolio(**self._args(), formulation="dense")  # ty: ignore[invalid-argument-type]

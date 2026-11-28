@@ -27,10 +27,12 @@ Run bare `make <target>`. Never call `.venv/bin/…` directly.
 ```
 src/pymosek/      # the package (src layout)
   portfolio.py    # long-only Markowitz (risk-aversion objective)
-  factor.py       # cash-neutral, vol-capped (<=10%), leverage-capped (<=5) portfolio under a factor model
+  factor.py       # cash-neutral, vol-capped (<=10%), leverage-capped (<=5) portfolio under a factor model;
+                  #   formulation="exposure" (y = B'w, default) | "direct" (L'B'w in the cone); build_model() needs no license
   _linalg.py      # psd_factor: PSD square root via eigh (shared)
 tests/            # pytest suite (testpaths = tests)
 docs/             # MkDocs sources; docs/index.md includes README.md
+examples/         # compare_factor_formulations.py: size + timing of both factor formulations (needs a license)
 ```
 
 ## MOSEK license

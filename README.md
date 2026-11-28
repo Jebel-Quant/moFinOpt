@@ -73,7 +73,9 @@ True
 `optimize` returns a `PortfolioResult` with `weights`, `expected_return`, `volatility`,
 `gross_leverage`, `net_exposure` and, for factor models, `factor_exposures`. If no
 optimal portfolio exists, it raises `OptimizationError` and says why (for example,
-infeasible constraints, or a missing risk limit).
+infeasible constraints, or a missing risk limit). A missing or expired MOSEK license
+raises `LicenseError`, a subclass of `OptimizationError`, which says where MOSEK looks
+for `mosek.lic`.
 
 `examples/long_only_markowitz.py` and `examples/cash_neutral_factor.py` rebuild the
 two cone-level functions below with this API. The tests check that they give the

@@ -9,12 +9,13 @@ remain available.
 """
 
 from pymosek import constraint, objective, risk
-from pymosek.errors import OptimizationError
+from pymosek.errors import LicenseError, OptimizationError
 from pymosek.factor import cash_neutral_factor_portfolio
 from pymosek.optimizer import PortfolioResult, optimize
 from pymosek.portfolio import long_only_markowitz
 
 __all__ = [
+    "LicenseError",
     "OptimizationError",
     "PortfolioResult",
     "cash_neutral_factor_portfolio",

@@ -30,6 +30,23 @@ invested, long-only mean-variance weights. It maximises
 `mean' w - (risk_aversion / 2) * w' covariance w` subject to `sum(w) = 1` and `w >= 0`,
 solved as a conic program with MOSEK Fusion.
 
+`pymosek.cash_neutral_factor_portfolio(mean, exposures, factor_covariance,
+specific_variance, max_volatility=0.10, max_leverage=5.0)` maximises expected return
+`mean' w` for a cash-neutral portfolio (`sum(w) = 0`) with gross leverage
+`sum(|w|) <= max_leverage`. The risk is a hard constraint: the expected standard
+deviation `sqrt(w' Σ w)` stays at or below `max_volatility`. Σ comes from a factor model,
+`Σ = B F B' + diag(d)`. It is never formed. With `F = L L'`, the risk constraint is a
+single quadratic cone, and `formulation` picks one of two equivalent ways to write it:
+
+- `"exposure"` (default): factor exposures are a variable, `y = B' w`, and the cone is
+  over `L' y` and `sqrt(d) * w`.
+- `"direct"`: the cone is over `L' B' w` and `sqrt(d) * w`.
+
+`examples/compare_factor_formulations.py` compares the two. With dense exposures they
+are equivalent. With sparse exposures (industry dummies) `"exposure"` keeps the problem
+far smaller: at n=5000, k=80 it has about 51k nonzeros against 435k, and solves in
+0.10 s against 0.16 s.
+
 MOSEK needs a license. Point `MOSEKLM_LICENSE_FILE` at your `mosek.lic`, or place the
 file at `~/mosek/mosek.lic`. Without one, the solver tests are skipped locally. On CI
 they fail.

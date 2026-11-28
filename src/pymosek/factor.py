@@ -12,14 +12,17 @@ variances ``d`` (``n``). The problem solved is
                 sum(w) = 0                           (cash-neutral)
                 sum(|w|) <= max_leverage             (gross leverage)
 
-With ``F = L L'`` the variance splits into a factor and a specific part,
+The factor exposures get their own variable, ``y = B' w`` (a sparse linear
+constraint), and with ``F = L L'`` the variance splits into a factor and a specific
+part,
 
-    w' Sigma w = ||L' B' w||^2 + ||sqrt(d) * w||^2,
+    w' Sigma w = y' F y + w' diag(d) w = ||L' y||^2 + ||sqrt(d) * w||^2,
 
 so the risk budget is a single quadratic cone of dimension ``k + n + 1``,
-``(max_volatility, L' B' w, sqrt(d) * w) in Q``. The
-conic constraint grows with ``k + n`` rather than ``n^2``, which is the point of a
-factor model. The absolute values are linearised with ``z >= |w|``.
+``(max_volatility, L' y, sqrt(d) * w) in Q``. ``B`` only appears in the linear
+constraint and the cone carries a ``k x k`` block, never a dense ``k x n`` or
+``n x n`` one, which is the point of a factor model. The absolute values are
+linearised with ``z >= |w|``.
 """
 
 from __future__ import annotations
@@ -91,12 +94,19 @@ def cash_neutral_factor_portfolio(
         msg = "max_leverage must be positive"
         raise ValueError(msg)
 
-    # Rows of the stacked risk factor: L' B' w (k rows), then sqrt(d) * w (n rows).
-    loadings = psd_factor(f, "factor_covariance").T @ b.T
+    chol_t = psd_factor(f, "factor_covariance").T  # L', with F = L L'
 
     with mf.Model("cash_neutral_factor_portfolio") as model:
         weights = model.variable("w", n, mf.Domain.unbounded())
         gross = model.variable("z", n, mf.Domain.greaterThan(0.0))
+        factor_exposure = model.variable("y", k, mf.Domain.unbounded())
+
+        # y = B' w
+        model.constraint(
+            "factor_exposure",
+            mf.Expr.sub(factor_exposure, mf.Expr.mul(mf.Matrix.dense(b.T), weights)),
+            mf.Domain.equalsTo(0.0),
+        )
 
         model.constraint("cash_neutral", mf.Expr.sum(weights), mf.Domain.equalsTo(0.0))
 
@@ -105,13 +115,13 @@ def cash_neutral_factor_portfolio(
         model.constraint("abs_lower", mf.Expr.add(gross, weights), mf.Domain.greaterThan(0.0))
         model.constraint("leverage", mf.Expr.sum(gross), mf.Domain.lessThan(max_leverage))
 
-        # (sigma_max, L'B'w, sqrt(d) w) in Q  <=>  sqrt(w' Sigma w) <= sigma_max
+        # (sigma_max, L'y, sqrt(d) w) in Q  <=>  sqrt(y'Fy + w'Dw) <= sigma_max
         model.constraint(
             "risk",
             mf.Expr.vstack(
                 [
                     mf.Expr.constTerm(max_volatility),
-                    mf.Expr.mul(mf.Matrix.dense(loadings), weights),
+                    mf.Expr.mul(mf.Matrix.dense(chol_t), factor_exposure),
                     mf.Expr.mulElm(np.sqrt(d), weights),
                 ]
             ),

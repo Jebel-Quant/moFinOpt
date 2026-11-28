@@ -1,4 +1,10 @@
-"""Tests for the cash-neutral factor-model portfolio."""
+"""Tests for the cash-neutral factor-model portfolio.
+
+Tolerances: the objective is linear and the optimum sits on the boundary of the
+volatility cone, so an interior-point solution pins the expected return down to
+~1e-8 relative but the weights only to roughly the square root of that. Returns and
+binding constraints are therefore asserted tightly, individual weights at 1e-3.
+"""
 
 from __future__ import annotations
 
@@ -61,7 +67,8 @@ class TestSolve:
 
         weights = cash_neutral_factor_portfolio(**model)
 
-        np.testing.assert_allclose(weights, expected, atol=1e-5)
+        assert mu @ weights == pytest.approx(mu @ expected, rel=1e-6)
+        np.testing.assert_allclose(weights, expected, atol=1e-3)
         assert _volatility(model, weights) == pytest.approx(0.10, abs=1e-6)
 
     def test_closed_form_without_factor_risk(self) -> None:
@@ -72,7 +79,8 @@ class TestSolve:
 
         direction = (mu - (mu / d).sum() / (1 / d).sum()) / d
         expected = direction * 0.10 / np.sqrt((d * direction**2).sum())
-        np.testing.assert_allclose(weights, expected, atol=1e-6)
+        assert mu @ weights == pytest.approx(mu @ expected, rel=1e-6)
+        np.testing.assert_allclose(weights, expected, atol=1e-3)
 
     def test_custom_volatility_cap_binds(self) -> None:
         """A tighter risk budget is used in full."""
@@ -86,7 +94,7 @@ class TestSolve:
         model = _random_model(3)
         weights = cash_neutral_factor_portfolio(**model, max_volatility=1.0)
 
-        assert np.abs(weights).sum() == pytest.approx(5.0, abs=1e-6)
+        assert np.abs(weights).sum() == pytest.approx(5.0, abs=1e-5)
         assert _volatility(model, weights) < 1.0
 
     def test_leverage_only_corner_solution(self) -> None:

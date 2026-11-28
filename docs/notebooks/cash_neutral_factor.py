@@ -67,7 +67,13 @@ def data():
 @app.cell
 def risk_model(exposures, factor_covariance, specific_variance):
     """Build the factor risk model once; limits are created from it per portfolio."""
-    model = risk.FactorRiskModel(exposures, factor_covariance, specific_variance)
+    model = risk.FactorRiskModel(
+        exposures.to_numpy(),
+        factor_covariance.to_numpy(),
+        specific_variance.to_dict(),
+        assets=exposures.index,
+        factors=exposures.columns,
+    )
     return (model,)
 
 
@@ -91,7 +97,7 @@ def solve(expected_returns, market_neutral, max_leverage, max_volatility, model)
     ]
     if market_neutral.value:
         constraints.append(model.exposure_bounds({"market": (0.0, 0.0)}))
-    result = optimize(model, objective.MaximizeReturn(expected_returns), constraints)
+    result = optimize(model, objective.MaximizeReturn(expected_returns.to_dict()), constraints)
     return (result,)
 
 
@@ -112,7 +118,7 @@ def statistics(result):
 @app.cell
 def weights_chart(result):
     """Long and short positions, sorted."""
-    w = result.weights.sort_values()
+    w = pd.Series(result.weights).sort_values()
     colors = np.where(w.to_numpy() >= 0, "#2a9d8f", "#d1495b")
     fig = go.Figure(go.Bar(x=w.index, y=w.to_numpy(), marker_color=colors))
     fig.update_layout(title="Optimal weights (long / short)", yaxis_tickformat=".0%", height=360)
@@ -123,7 +129,7 @@ def weights_chart(result):
 def exposure_chart(result):
     """Factor exposures B'w of the optimal book."""
     exposures_w = result.factor_exposures
-    fig_exposure = go.Figure(go.Bar(x=exposures_w.index, y=exposures_w.to_numpy(), marker_color="#2a6f97"))
+    fig_exposure = go.Figure(go.Bar(x=list(exposures_w), y=list(exposures_w.values()), marker_color="#2a6f97"))
     fig_exposure.update_layout(title="Factor exposures B'w", height=300)
     fig_exposure
 
@@ -137,7 +143,7 @@ def tradeoff(expected_returns, model):
         returns = [
             optimize(
                 model,
-                objective.MaximizeReturn(expected_returns),
+                objective.MaximizeReturn(expected_returns.to_dict()),
                 [constraint.CashNeutral(), constraint.MaxLeverage(leverage), model.max_volatility(vol)],
             ).expected_return
             for vol in vol_grid
@@ -166,7 +172,7 @@ def comparison(assets, expected_returns, exposures, factor_covariance, model, sp
     """Check the high-level API against the hand-written cone model."""
     api = optimize(
         model,
-        objective.MaximizeReturn(expected_returns),
+        objective.MaximizeReturn(expected_returns.to_dict()),
         [constraint.CashNeutral(), constraint.MaxLeverage(5), model.max_volatility(0.10)],
     )
     cone_level = cash_neutral_factor_portfolio(
@@ -175,9 +181,10 @@ def comparison(assets, expected_returns, exposures, factor_covariance, model, sp
         factor_covariance.to_numpy(),
         specific_variance.to_numpy(),
     )
-    gap = float(np.abs(api.weights.to_numpy() - cone_level).max())
+    api_weights = pd.Series(api.weights)
+    gap = float(np.abs(api_weights.to_numpy() - cone_level).max())
     assert gap < 1e-3, f"API and cone-level model disagree by {gap:.2e}"
-    table = pd.DataFrame({"high-level API": api.weights, "cash_neutral_factor_portfolio": cone_level}, index=assets)
+    table = pd.DataFrame({"high-level API": api_weights, "cash_neutral_factor_portfolio": cone_level}, index=assets)
     mo.vstack(
         [
             mo.md(

@@ -51,7 +51,7 @@ examples/         # compare_factor_formulations.py: size + timing of both factor
 - Cones live **only** in `_problem.py` and in each `RiskModel._risk_vector`. A new risk model implements `covariance()` and `_risk_vector(problem)` and nothing else.
 - Constraint and objective names are CapWords but are called like functions. They're frozen dataclasses because the template's ruff enables N802. Validate arguments in `__post_init__`, so mistakes fail at the call site.
 - Risk-related limits are methods on the risk model, bound to it; `optimize` refuses a limit made by a different model.
-- Inputs: a `pd.Series`/`DataFrame` is aligned by label (an exact asset match is required); arrays are positional with `0..n-1` labels. Use `_problem.align`.
+- No pandas in `src/`: it isn't a runtime dependency (it's in the `dev` group for the notebooks). Matrices are arrays, labelled by `assets=`/`factors=` (default `0..n-1`, stored as tuples). Per-asset vectors are a `Mapping` (anything with `keys()`, so a `pd.Series` works too), aligned by label with an exact asset match required, or a positional array. Use `_problem.align`. Results (`weights`, `factor_exposures`) are plain `{label: float}` dicts in model order.
 - `examples/long_only_markowitz.py` and `examples/cash_neutral_factor.py` rebuild the cone-level functions with this API. `tests/test_api_equivalence.py` keeps them identical.
 - README `pycon` blocks run as doctests in rhiza's `rhiza-test` job (`test_readme_pycon_transcripts_hold`), so that job is on the license allow-list. Keep printed numbers rounded well away from rounding boundaries.
 

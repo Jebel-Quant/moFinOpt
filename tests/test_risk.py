@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import numpy as np
-import pandas as pd
 import pytest
-from api_data import factor_data, factor_model, sample_model
+from api_data import build_factor_model, factor_data, factor_model, sample_model, values
 
 from pymosek import constraint, objective, optimize, risk
 
@@ -14,66 +13,90 @@ class TestEvaluation:
     """Risk numbers for a given portfolio; no license needed."""
 
     def test_factor_covariance_matches_formula(self) -> None:
-        """covariance() is B F B' + diag(d), labelled by ticker."""
+        """covariance() is B F B' + diag(d), in asset order."""
         data = factor_data()
         model, _ = factor_model()
-        b, f, d = data["exposures"], data["factor_covariance"], data["specific_variance"]
-        expected = b.to_numpy() @ f.to_numpy() @ b.to_numpy().T + np.diag(d.to_numpy())
+        b, f, d = data["exposures"], data["factor_covariance"], values(data["specific_variance"])
 
-        np.testing.assert_allclose(model.covariance().to_numpy(), expected)
-        assert list(model.covariance().index) == list(b.index)
+        np.testing.assert_allclose(model.covariance(), b @ f @ b.T + np.diag(d))
+        assert model.assets == tuple(data["assets"])
+        assert model.factors == tuple(data["factors"])
 
     @pytest.mark.parametrize("make", [factor_model, sample_model])
     def test_variance_and_volatility_match_dense(self, make: object) -> None:
         """variance() and volatility() agree with w' Sigma w for both models."""
         model, _ = make()  # type: ignore[operator]
-        w = pd.Series(np.linspace(-1, 1, model.n_assets), index=model.assets)
+        w = np.linspace(-1, 1, model.n_assets)
         expected = float(w @ model.covariance() @ w)
 
         assert model.variance(w) == pytest.approx(expected)
         assert model.volatility(w) == pytest.approx(np.sqrt(expected))
 
     def test_weights_are_matched_by_label(self) -> None:
-        """A reordered weight Series gives the same risk."""
+        """A weight dict in another order gives the same risk as the array."""
         model, _ = factor_model()
-        w = pd.Series(np.arange(model.n_assets, dtype=float), index=model.assets)
+        w = np.arange(model.n_assets, dtype=float)
+        shuffled = dict(reversed(list(zip(model.assets, w, strict=True))))
 
-        assert model.variance(w.iloc[::-1]) == pytest.approx(model.variance(w))
+        assert model.variance(shuffled) == pytest.approx(model.variance(w))
+
+    def test_mapping_like_inputs_are_matched_by_label(self) -> None:
+        """Anything with keys() and [] (a pd.Series, say) is read as a mapping."""
+
+        class MappingLike:
+            """Not a Mapping, but has keys() and __getitem__, like a pd.Series."""
+
+            def __init__(self, data: dict[str, float]) -> None:
+                """Wrap ``data``."""
+                self._data = data
+
+            def keys(self) -> list[str]:
+                """Labels, reversed so that order cannot be what matches."""
+                return list(reversed(self._data))
+
+            def __getitem__(self, key: str) -> float:
+                """Value for ``key``."""
+                return self._data[key]
+
+        model, _ = factor_model()
+        w = dict(zip(model.assets, np.arange(model.n_assets, dtype=float), strict=True))
+
+        assert model.variance(MappingLike(w)) == pytest.approx(model.variance(w))  # type: ignore[arg-type]
 
     def test_factor_exposures(self) -> None:
-        """factor_exposures() is B' w, labelled by factor."""
+        """factor_exposures() is B' w, as a {factor: exposure} dict."""
         data = factor_data()
         model, _ = factor_model()
         w = np.ones(model.n_assets)
 
         exposures = model.factor_exposures(w)
-        np.testing.assert_allclose(exposures.to_numpy(), data["exposures"].to_numpy().T @ w)
-        assert list(exposures.index) == ["market", "value", "momentum"]
+        assert list(exposures) == ["market", "value", "momentum"]
+        np.testing.assert_allclose(values(exposures), data["exposures"].T @ w)
 
     def test_arrays_get_default_labels(self) -> None:
-        """Numpy inputs are labelled 0..n-1."""
+        """Without assets= and factors=, labels are 0..n-1."""
         model = risk.FactorRiskModel(np.ones((3, 1)), [[0.01]], [0.01, 0.02, 0.03])
 
-        assert list(model.assets) == [0, 1, 2]
-        assert list(model.factors) == [0]
+        assert model.assets == (0, 1, 2)
+        assert model.factors == (0,)
 
-    def test_factor_covariance_aligned_by_factor_name(self) -> None:
-        """A factor covariance with permuted labels is reordered to the exposures' factors."""
-        data = factor_data()
-        shuffled = data["factor_covariance"].loc[["momentum", "market", "value"], ["momentum", "market", "value"]]
-        a = risk.FactorRiskModel(data["exposures"], data["factor_covariance"], data["specific_variance"])
-        b = risk.FactorRiskModel(data["exposures"], shuffled, data["specific_variance"])
+    def test_numpy_labels_become_python_scalars(self) -> None:
+        """Labels given as a numpy array print as plain Python values."""
+        model = risk.SampleCovariance(np.eye(2), assets=np.array(["a", "b"]))
 
-        np.testing.assert_allclose(a.covariance(), b.covariance())
+        assert model.assets == ("a", "b")
+        assert all(type(asset) is str for asset in model.assets)
+
+    def test_covariance_is_a_copy(self) -> None:
+        """Changing the returned matrix does not change the model."""
+        model = risk.SampleCovariance(np.eye(2))
+        model.covariance()[0, 0] = 99.0
+
+        assert model.covariance()[0, 0] == 1.0
 
 
 class TestValidation:
     """Input checks; no license needed."""
-
-    def test_sample_covariance_labels_must_agree(self) -> None:
-        """Rows and columns must carry the same tickers."""
-        with pytest.raises(ValueError, match="same labels"):
-            risk.SampleCovariance(pd.DataFrame(np.eye(2), index=["a", "b"], columns=["a", "c"]))
 
     @pytest.mark.parametrize("matrix", [np.ones(3), np.ones((2, 3)), np.zeros((0, 0))])
     def test_sample_covariance_must_be_square(self, matrix: np.ndarray) -> None:
@@ -88,13 +111,23 @@ class TestValidation:
 
     def test_asset_labels_must_be_unique(self) -> None:
         """Duplicate tickers are rejected."""
-        with pytest.raises(ValueError, match="unique"):
-            risk.SampleCovariance(pd.DataFrame(np.eye(2), index=["a", "a"], columns=["a", "a"]))
+        with pytest.raises(ValueError, match="asset labels must be unique"):
+            risk.SampleCovariance(np.eye(2), assets=["a", "a"])
+
+    def test_asset_label_count(self) -> None:
+        """One label per row."""
+        with pytest.raises(ValueError, match="asset must have 2 labels, got 3"):
+            risk.SampleCovariance(np.eye(2), assets=["a", "b", "c"])
 
     def test_factor_labels_must_be_unique(self) -> None:
         """Duplicate factor names are rejected."""
-        with pytest.raises(ValueError, match="factor labels"):
-            risk.FactorRiskModel(pd.DataFrame(np.ones((2, 2)), columns=["m", "m"]), np.eye(2), [0.1, 0.1])
+        with pytest.raises(ValueError, match="factor labels must be unique"):
+            risk.FactorRiskModel(np.ones((2, 2)), np.eye(2), [0.1, 0.1], factors=["m", "m"])
+
+    def test_factor_label_count(self) -> None:
+        """One label per column of the exposures."""
+        with pytest.raises(ValueError, match="factor must have 2 labels"):
+            risk.FactorRiskModel(np.ones((2, 2)), np.eye(2), [0.1, 0.1], factors=["m"])
 
     def test_exposures_shape(self) -> None:
         """Exposures must be a non-empty matrix."""
@@ -106,17 +139,13 @@ class TestValidation:
         with pytest.raises(ValueError, match="factor_covariance must have shape"):
             risk.FactorRiskModel(np.ones((3, 1)), np.eye(2), [0.01, 0.01, 0.01])
 
-    def test_factor_covariance_labels(self) -> None:
-        """A labelled F must contain every factor of the exposures."""
-        data = factor_data()
-        with pytest.raises(ValueError, match="factor_covariance labels"):
-            risk.FactorRiskModel(data["exposures"], data["factor_covariance"].iloc[:2, :2], data["specific_variance"])
-
     def test_specific_variance_labels(self) -> None:
-        """Specific variances are matched by ticker."""
+        """Specific variances are matched by ticker; a missing one is named."""
         data = factor_data()
-        with pytest.raises(ValueError, match="missing"):
-            risk.FactorRiskModel(data["exposures"], data["factor_covariance"], data["specific_variance"].iloc[1:])
+        first = data["assets"][0]
+        data["specific_variance"] = {k: v for k, v in data["specific_variance"].items() if k != first}
+        with pytest.raises(ValueError, match=rf"missing \['{first}'\]"):
+            build_factor_model(data)
 
     def test_specific_variance_non_negative(self) -> None:
         """Negative specific variance is rejected."""

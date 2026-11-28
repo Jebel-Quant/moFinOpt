@@ -26,6 +26,13 @@ Run bare `make <target>`. Never call `.venv/bin/…` directly.
 
 ```
 src/pymosek/      # the package (src layout)
+  risk.py         # high-level API: RiskModel ABC, SampleCovariance, FactorRiskModel; risk limits are methods
+                  #   (model.max_volatility(x), factor_model.exposure_bounds({...})) returning Constraints
+  objective.py    # MaximizeReturn, MinimizeRisk, MeanVariance
+  constraint.py   # LongOnly, FullyInvested, Budget, CashNeutral, MaxLeverage, PositionBounds, GroupLimits
+  optimizer.py    # optimize(risk_model, objective, constraints) -> PortfolioResult; OptimizationError on failure
+  _problem.py     # internal Fusion context: weights, cached gross/risk_vector/volatility/variance, label alignment
+  errors.py       # OptimizationError
   portfolio.py    # long-only Markowitz (risk-aversion objective)
   factor.py       # cash-neutral, vol-capped (<=10%), leverage-capped (<=5) portfolio under a factor model;
                   #   formulation="exposure" (y = B'w, default) | "direct" (L'B'w in the cone); build_model() needs no license
@@ -34,6 +41,16 @@ tests/            # pytest suite (testpaths = tests)
 docs/             # MkDocs sources; docs/index.md includes README.md
 examples/         # compare_factor_formulations.py: size + timing of both factor formulations (needs a license)
 ```
+
+## High-level API rules
+
+- Users write `risk.X(...)`, `objective.X(...)` and `constraint.X(...)`. Only the modules are exported from `pymosek`, not their individual names.
+- Cones live **only** in `_problem.py` and in each `RiskModel._risk_vector`. A new risk model implements `covariance()` and `_risk_vector(problem)` and nothing else.
+- Constraint and objective names are CapWords but are called like functions. They're frozen dataclasses because the template's ruff enables N802. Validate arguments in `__post_init__`, so mistakes fail at the call site.
+- Risk-related limits are methods on the risk model, bound to it; `optimize` refuses a limit made by a different model.
+- Inputs: a `pd.Series`/`DataFrame` is aligned by label (an exact asset match is required); arrays are positional with `0..n-1` labels. Use `_problem.align`.
+- `examples/long_only_markowitz.py` and `examples/cash_neutral_factor.py` rebuild the cone-level functions with this API. `tests/test_api_equivalence.py` keeps them identical.
+- README `pycon` blocks run as doctests in `tests/test_readme_examples.py`, which needs a license. Keep printed numbers rounded well away from rounding boundaries.
 
 ## MOSEK license
 

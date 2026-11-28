@@ -1,0 +1,109 @@
+"""The entry point: ``optimize(risk_model, objective, constraints)``."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+
+import mosek.fusion as mf
+import numpy as np
+import pandas as pd
+
+from pymosek._problem import Problem, align
+from pymosek.constraint import Constraint
+from pymosek.errors import OptimizationError
+from pymosek.objective import Objective
+from pymosek.risk import FactorRiskModel, RiskModel
+
+_STATUS_MESSAGES = {
+    mf.ProblemStatus.PrimalInfeasible: "the constraints are infeasible (no portfolio satisfies all of them)",
+    mf.ProblemStatus.DualInfeasible: (
+        "the problem is unbounded; add a risk, leverage or position limit to the constraints"
+    ),
+    mf.ProblemStatus.PrimalInfeasibleOrUnbounded: "the constraints are infeasible or the problem is unbounded",
+    mf.ProblemStatus.PrimalAndDualInfeasible: "the constraints are infeasible",
+    mf.ProblemStatus.IllPosed: "the problem is ill-posed (check the inputs for extreme values)",
+}
+
+
+@dataclass(frozen=True)
+class PortfolioResult:
+    """An optimal portfolio and its key statistics.
+
+    Attributes:
+        weights: Optimal weights, labelled by asset.
+        expected_return: ``mu' w`` if the objective used expected returns, else ``None``.
+        volatility: Expected standard deviation under the risk model.
+        gross_leverage: ``sum(|w|)``.
+        net_exposure: ``sum(w)``.
+        factor_exposures: ``B' w`` labelled by factor, for factor risk models; else ``None``.
+
+    """
+
+    weights: pd.Series
+    expected_return: float | None
+    volatility: float
+    gross_leverage: float
+    net_exposure: float
+    factor_exposures: pd.Series | None
+
+
+def optimize(
+    risk_model: RiskModel,
+    objective: Objective,
+    constraints: Iterable[Constraint] = (),
+) -> PortfolioResult:
+    """Find the optimal portfolio for ``objective`` under ``constraints``.
+
+    Args:
+        risk_model: A model from :mod:`pymosek.risk`; it defines the assets.
+        objective: An objective from :mod:`pymosek.objective`.
+        constraints: Constraints from :mod:`pymosek.constraint`, or risk limits made by
+            ``risk_model`` (``max_volatility``, ``exposure_bounds``).
+
+    Returns:
+        The optimal portfolio and its statistics.
+
+    Raises:
+        TypeError: If an argument is not a risk model, objective or constraint.
+        ValueError: If labelled inputs do not match the risk model's assets.
+        OptimizationError: If no optimal portfolio exists (e.g. infeasible constraints).
+
+    """
+    if not isinstance(risk_model, RiskModel):
+        msg = f"risk_model must be a pymosek.risk model, got {type(risk_model).__name__}"
+        raise TypeError(msg)
+    if not isinstance(objective, Objective):
+        msg = f"objective must come from pymosek.objective, got {type(objective).__name__}"
+        raise TypeError(msg)
+    constraints = list(constraints)
+    for item in constraints:
+        if not isinstance(item, Constraint):
+            msg = f"constraints must come from pymosek.constraint or the risk model, got {item!r}"
+            raise TypeError(msg)
+
+    with mf.Model("pymosek") as model:
+        problem = Problem(model, risk_model)
+        for item in constraints:
+            item._apply(problem)
+        objective._apply(problem)
+        model.solve()
+        if model.getPrimalSolutionStatus() != mf.SolutionStatus.Optimal:
+            status = model.getProblemStatus()
+            reason = _STATUS_MESSAGES.get(status, f"the solver stopped without an optimal solution ({status})")
+            msg = f"No optimal portfolio: {reason}."
+            raise OptimizationError(msg)
+        w = np.asarray(problem.weights.level(), dtype=np.float64)
+
+    weights = pd.Series(w, index=risk_model.assets, name="weight")
+    expected_return = None
+    if objective.expected_returns is not None:
+        expected_return = float(align(objective.expected_returns, risk_model.assets, "expected_returns") @ w)
+    return PortfolioResult(
+        weights=weights,
+        expected_return=expected_return,
+        volatility=risk_model.volatility(w),
+        gross_leverage=float(np.abs(w).sum()),
+        net_exposure=float(w.sum()),
+        factor_exposures=risk_model.factor_exposures(w) if isinstance(risk_model, FactorRiskModel) else None,
+    )

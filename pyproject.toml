@@ -39,6 +39,11 @@ test = [
     "pytest-cov>=5.0",
 ]
 
+[tool.rhiza-task]
+# The book's mkdocstrings needs to import pymosek (src layout), so install the project
+# into the docs build environment alongside the default plugin.
+mkdocs-extra-packages = ["mkdocstrings[python]", "."]
+
 [tool.bumpversion]
 current_version = "0.1.0"
 tag = false

@@ -32,7 +32,7 @@ src/pymosek/      # the package (src layout)
   constraint.py   # LongOnly, FullyInvested, Budget, CashNeutral, MaxLeverage, PositionBounds, GroupLimits
   optimizer.py    # optimize(risk_model, objective, constraints) -> PortfolioResult; OptimizationError on failure
   _problem.py     # internal Fusion context: weights, cached gross/risk_vector/volatility/variance, label alignment
-  errors.py       # OptimizationError
+  errors.py       # OptimizationError; LicenseError (subclass) when MOSEK can't check out a license
   portfolio.py    # long-only Markowitz (risk-aversion objective)
   factor.py       # cash-neutral, vol-capped (<=10%), leverage-capped (<=5) portfolio under a factor model;
                   #   formulation="exposure" (y = B'w, default) | "direct" (L'B'w in the cone); build_model() needs no license

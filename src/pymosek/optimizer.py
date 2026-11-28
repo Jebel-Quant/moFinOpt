@@ -5,13 +5,14 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+import mosek
 import mosek.fusion as mf
 import numpy as np
 import pandas as pd
 
 from pymosek._problem import Problem, align
 from pymosek.constraint import Constraint
-from pymosek.errors import OptimizationError
+from pymosek.errors import LicenseError, OptimizationError
 from pymosek.objective import Objective
 from pymosek.risk import FactorRiskModel, RiskModel
 
@@ -24,6 +25,25 @@ _STATUS_MESSAGES = {
     mf.ProblemStatus.PrimalAndDualInfeasible: "the constraints are infeasible",
     mf.ProblemStatus.IllPosed: "the problem is ill-posed (check the inputs for extreme values)",
 }
+
+_LICENSE_HELP = "point MOSEKLM_LICENSE_FILE at your mosek.lic, or place the file at ~/mosek/mosek.lic"
+
+
+def _license_failure(error: mf.OptimizeError) -> bool:
+    """True if ``error`` was caused by MOSEK failing to check out a license."""
+    cause = error.__context__
+    return isinstance(cause, mosek.Error) and "licens" in str(cause.errno).lower()
+
+
+def _solve(model: mf.Model) -> None:
+    """Solve ``model``, turning a license failure into :class:`LicenseError`."""
+    try:
+        model.solve()
+    except mf.OptimizeError as error:
+        if not _license_failure(error):
+            raise
+        msg = f"MOSEK could not check out a license ({str(error).strip()}); {_LICENSE_HELP}."
+        raise LicenseError(msg) from error
 
 
 @dataclass(frozen=True)
@@ -68,6 +88,8 @@ def optimize(
         TypeError: If an argument is not a risk model, objective or constraint.
         ValueError: If labelled inputs do not match the risk model's assets.
         OptimizationError: If no optimal portfolio exists (e.g. infeasible constraints).
+        LicenseError: If MOSEK cannot check out a license (a subclass of
+            ``OptimizationError``).
 
     """
     if not isinstance(risk_model, RiskModel):
@@ -87,7 +109,7 @@ def optimize(
         for item in constraints:
             item._apply(problem)
         objective._apply(problem)
-        model.solve()
+        _solve(model)
         if model.getPrimalSolutionStatus() != mf.SolutionStatus.Optimal:
             status = model.getProblemStatus()
             reason = _STATUS_MESSAGES.get(status, f"the solver stopped without an optimal solution ({status})")

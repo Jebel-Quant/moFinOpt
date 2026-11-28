@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+import os
+import subprocess  # runs this interpreter on a fixed script, no shell
+import sys
+from pathlib import Path
+
+import mosek
+import mosek.fusion as mf
 import numpy as np
 import pandas as pd
 import pytest
 from api_data import factor_model, sample_model
 
-from pymosek import OptimizationError, constraint, objective, optimize, risk
+from pymosek import LicenseError, OptimizationError, constraint, objective, optimize, risk
 
 
 class TestArguments:
@@ -100,3 +107,59 @@ class TestSolve:
         model, mean = sample_model()
         with pytest.raises(OptimizationError, match="unbounded"):
             optimize(model, objective.MaximizeReturn(mean), [constraint.CashNeutral()])
+
+
+def _raise_from_mosek(code: mosek.rescode, text: str) -> None:
+    """Raise Fusion's ``OptimizeError`` on top of a ``mosek.Error``, as ``Model.solve`` does."""
+    error = mf.OptimizeError(f"{code}: {text}")
+    error.__context__ = mosek.Error(code, text)
+    raise error
+
+
+class TestLicense:
+    """A license failure becomes a LicenseError; other solver errors are left alone."""
+
+    def test_license_failure_is_translated(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """An expired license raises LicenseError, still an OptimizationError, saying where to look."""
+
+        def solve(_model: mf.Model) -> None:
+            """Fail like an expired license."""
+            _raise_from_mosek(mosek.rescode.err_license_expired, "License expired.")
+
+        monkeypatch.setattr(mf.Model, "solve", solve)
+        model, _ = sample_model()
+        with pytest.raises(LicenseError, match=r"License expired.*MOSEKLM_LICENSE_FILE.*mosek\.lic") as caught:
+            optimize(model, objective.MinimizeRisk(), [constraint.FullyInvested()])
+        assert isinstance(caught.value, OptimizationError)
+        assert isinstance(caught.value.__cause__, mf.OptimizeError)
+
+    def test_other_solver_errors_pass_through(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A non-license OptimizeError is re-raised unchanged."""
+
+        def solve(_model: mf.Model) -> None:
+            """Fail for a reason unrelated to licensing."""
+            _raise_from_mosek(mosek.rescode.err_space, "Out of space.")
+
+        monkeypatch.setattr(mf.Model, "solve", solve)
+        model, _ = sample_model()
+        with pytest.raises(mf.OptimizeError, match="Out of space"):
+            optimize(model, objective.MinimizeRisk(), [constraint.FullyInvested()])
+
+    def test_missing_license_file(self, tmp_path: Path) -> None:
+        """End to end, in a fresh process (MOSEK caches licenses per process) with no license."""
+        script = (
+            "import numpy as np\n"
+            "from pymosek import LicenseError, constraint, objective, optimize, risk\n"
+            "try:\n"
+            "    optimize(risk.SampleCovariance(np.eye(2)), objective.MinimizeRisk(), [constraint.FullyInvested()])\n"
+            "except LicenseError as error:\n"
+            "    print(error)\n"
+            "    raise SystemExit(3)\n"
+        )
+        env = {**os.environ, "HOME": str(tmp_path), "MOSEKLM_LICENSE_FILE": str(tmp_path / "missing.lic")}
+        done = subprocess.run(  # sys.executable on a literal script
+            [sys.executable, "-c", script], env=env, capture_output=True, text=True, check=False, timeout=60
+        )
+        assert done.returncode == 3, done.stderr
+        assert "MOSEKLM_LICENSE_FILE" in done.stdout
+        assert "missing.lic" in done.stdout

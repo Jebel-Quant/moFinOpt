@@ -12,6 +12,8 @@ from pymosek import constraint, objective, optimize, risk
 
 ::: pymosek.errors.OptimizationError
 
+::: pymosek.errors.LicenseError
+
 ## Risk models
 
 ::: pymosek.risk

@@ -8,7 +8,7 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
 ]
 name = "pymosek"
-version = "0.1.0"
+version = "0.2.0"
 description = "A Pythonic interface to the MOSEK optimization solver."
 readme = "README.md"
 authors = [
@@ -45,7 +45,7 @@ test = [
 mkdocs-extra-packages = ["mkdocstrings[python]", "."]
 
 [tool.bumpversion]
-current_version = "0.1.0"
+current_version = "0.2.0"
 tag = false
 commit = false
 allow_dirty = false
@@ -55,3 +55,8 @@ filename = "pyproject.toml"
 regex = true
 search = '(?ms)^\[project\]((?:(?!^\[)[\s\S])*?)^version = "{current_version}"'
 replace = '[project]\1version = "{new_version}"'
+
+[[tool.bumpversion.files]]
+filename = "uv.lock"
+search = "name = \"pymosek\"\nversion = \"{current_version}\""
+replace = "name = \"pymosek\"\nversion = \"{new_version}\""

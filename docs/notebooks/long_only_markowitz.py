@@ -1,0 +1,199 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#     "marimo>=0.26.0",
+#     "numpy>=2.0",
+#     "pandas>=2.2.3",
+#     "plotly>=7.2.0",
+#     "pymosek",
+# ]
+#
+# [tool.uv.sources]
+# pymosek = { path = "../..", editable = true }
+# ///
+
+import marimo
+
+__generated_with = "0.26.0"
+app = marimo.App(width="medium")
+
+with app.setup:
+    import marimo as mo
+    import numpy as np
+    import pandas as pd
+    import plotly.graph_objects as go
+
+    from pymosek import constraint, long_only_markowitz, objective, optimize, risk
+
+
+@app.cell
+def intro():
+    """Introduce the notebook."""
+    mo.md(
+        r"""
+        # Long-only mean-variance portfolio
+
+        The classic Markowitz problem, written with pyMosek's finance-facing API: a
+        **risk model**, an **objective** and a **list of constraints**. No cones are
+        involved.
+
+        $$
+        \max_w \; \mu^\top w - \tfrac{\gamma}{2}\, w^\top \Sigma w
+        \quad \text{s.t.} \quad w \ge 0,\; \textstyle\sum_i w_i = 1,\; w_i \le w_{\max}
+        $$
+
+        Move the sliders and every cell below recomputes.
+        """
+    )
+
+
+@app.cell
+def data():
+    """Simulate daily returns and annualise their mean and covariance."""
+    rng = np.random.default_rng(7)
+    assets = ["AAA", "BBB", "CCC", "DDD", "EEE", "FFF", "GGG", "HHH"]
+    daily_vol = np.linspace(0.006, 0.02, len(assets))
+    daily_mean = 0.0002 + 0.03 * daily_vol**1.5 * 10
+    market = rng.normal(0.0, 0.008, size=500)
+    noise = rng.normal(size=(500, len(assets))) * daily_vol
+    returns = pd.DataFrame(daily_mean + 0.6 * market[:, None] + noise, columns=assets)
+
+    expected_returns = returns.mean() * 252
+    covariance = returns.cov() * 252
+    summary = pd.DataFrame(
+        {"expected return": expected_returns, "volatility": np.sqrt(np.diag(covariance))},
+        index=assets,
+    )
+    mo.vstack([mo.md("## Inputs: annualised expected returns and volatilities"), summary.round(3)])
+    return assets, covariance, expected_returns
+
+
+@app.cell
+def risk_model(covariance):
+    """Wrap the covariance in a risk model; it defines the asset universe."""
+    model = risk.SampleCovariance(covariance)
+    return (model,)
+
+
+@app.cell
+def controls():
+    """Sliders for the risk aversion and the per-asset weight cap."""
+    risk_aversion = mo.ui.slider(0.5, 30.0, step=0.5, value=5.0, label="risk aversion γ", show_value=True)
+    max_weight = mo.ui.slider(0.15, 1.0, step=0.05, value=1.0, label="max weight per asset", show_value=True)
+    mo.vstack([mo.md("## Portfolio"), risk_aversion, max_weight])
+    return max_weight, risk_aversion
+
+
+@app.cell
+def solve(expected_returns, max_weight, model, risk_aversion):
+    """Optimise: one risk model, one objective, a list of constraints."""
+    result = optimize(
+        model,
+        objective.MeanVariance(expected_returns, risk_aversion=risk_aversion.value),
+        [
+            constraint.LongOnly(),
+            constraint.FullyInvested(),
+            constraint.PositionBounds(upper=max_weight.value),
+        ],
+    )
+    return (result,)
+
+
+@app.cell
+def statistics(result):
+    """Headline numbers of the optimal portfolio."""
+    mo.hstack(
+        [
+            mo.stat(f"{result.expected_return:.2%}", label="expected return"),
+            mo.stat(f"{result.volatility:.2%}", label="volatility"),
+            mo.stat(f"{result.expected_return / result.volatility:.2f}", label="return / risk"),
+            mo.stat(f"{(result.weights > 1e-4).sum()}", label="assets held"),
+        ],
+        justify="start",
+    )
+
+
+@app.cell
+def weights_chart(max_weight, result):
+    """Bar chart of the optimal weights, with the cap drawn in."""
+    fig = go.Figure(go.Bar(x=result.weights.index, y=result.weights.to_numpy(), marker_color="#2a6f97"))
+    if max_weight.value < 1.0:
+        fig.add_hline(y=max_weight.value, line_dash="dot", annotation_text="cap")
+    fig.update_layout(title="Optimal weights", yaxis_tickformat=".0%", height=360, margin={"t": 50, "b": 30})
+    fig
+
+
+@app.cell
+def frontier(assets, covariance, expected_returns, max_weight, model, result):
+    """Trace the efficient frontier by sweeping the risk aversion."""
+    points = []
+    for gamma in np.geomspace(0.2, 200.0, 40):
+        point = optimize(
+            model,
+            objective.MeanVariance(expected_returns, risk_aversion=gamma),
+            [constraint.LongOnly(), constraint.FullyInvested(), constraint.PositionBounds(upper=max_weight.value)],
+        )
+        points.append((point.volatility, point.expected_return))
+    vols, rets = zip(*points, strict=True)
+
+    fig_frontier = go.Figure()
+    fig_frontier.add_scatter(x=vols, y=rets, mode="lines", name="efficient frontier", line_color="#2a6f97")
+    fig_frontier.add_scatter(
+        x=np.sqrt(np.diag(covariance)),
+        y=expected_returns.to_numpy(),
+        mode="markers+text",
+        text=assets,
+        textposition="top center",
+        name="single assets",
+        marker_color="#999999",
+    )
+    fig_frontier.add_scatter(
+        x=[result.volatility],
+        y=[result.expected_return],
+        mode="markers",
+        name="chosen portfolio",
+        marker={"size": 14, "color": "#d1495b"},
+    )
+    fig_frontier.update_layout(
+        title="Efficient frontier (same constraints)",
+        xaxis_title="volatility",
+        yaxis_title="expected return",
+        xaxis_tickformat=".0%",
+        yaxis_tickformat=".0%",
+        height=420,
+    )
+    fig_frontier
+
+
+@app.cell
+def comparison(assets, covariance, expected_returns, model, risk_aversion):
+    """Check the high-level API against the hand-written cone model."""
+    api = optimize(
+        model,
+        objective.MeanVariance(expected_returns, risk_aversion=risk_aversion.value),
+        [constraint.LongOnly(), constraint.FullyInvested()],
+    )
+    cone_level = long_only_markowitz(
+        expected_returns.to_numpy(), covariance.to_numpy(), risk_aversion=risk_aversion.value
+    )
+    gap = float(np.abs(api.weights.to_numpy() - cone_level).max())
+    assert gap < 1e-3, f"API and cone-level model disagree by {gap:.2e}"
+    table = pd.DataFrame({"high-level API": api.weights, "long_only_markowitz": cone_level}, index=assets)
+    mo.vstack(
+        [
+            mo.md(
+                f"""
+                ## Same answer as the cone-level model
+
+                Without the weight cap, `optimize` reproduces `long_only_markowitz`, the
+                hand-written MOSEK Fusion model (rotated quadratic cone and all). Largest
+                weight difference: **{gap:.1e}**.
+                """
+            ),
+            table.round(4),
+        ]
+    )
+
+
+if __name__ == "__main__":
+    app.run()

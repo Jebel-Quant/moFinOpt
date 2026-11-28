@@ -79,6 +79,20 @@ infeasible constraints, or a missing risk limit).
 two cone-level functions below with this API. The tests check that they give the
 same portfolios.
 
+### Notebooks
+
+Two interactive [marimo](https://marimo.io) notebooks in `docs/notebooks/` cover the
+same examples with sliders and charts:
+
+- `long_only_markowitz.py`: mean-variance with a weight cap, plus the efficient frontier.
+- `cash_neutral_factor.py`: a long/short book under a factor model, with volatility and
+  leverage limits, an optional market-neutral constraint, and a plot showing which
+  limit binds.
+
+Each has a PEP 723 header, so it brings its own environment. Open one with
+`uvx marimo edit --sandbox docs/notebooks/long_only_markowitz.py`, or run it as a script
+with `uv run --script docs/notebooks/long_only_markowitz.py`. They need a MOSEK license.
+
 ### Cone-level examples
 
 `pymosek.long_only_markowitz(mean, covariance, risk_aversion=1.0)` returns fully

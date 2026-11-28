@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from functools import partial
 
+import mosek.fusion as mf
 import numpy as np
 import pytest
 
@@ -156,6 +157,29 @@ def test_model_sizes() -> None:
     assert var_e == var_d + k  # the y variables
     assert con_e == con_d + k  # y = B'w
     assert cone_nz_e < cone_nz_d  # L'y (k x k) instead of L'B'w (k x n) in the cone
+
+
+def test_build_failure_disposes_the_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """If building fails after the model exists, the model is disposed and the error propagates."""
+    disposed: list[mf.Model] = []
+    dispose = mf.Model.dispose
+
+    def spy(self: mf.Model) -> None:
+        """Record the disposal, then dispose for real."""
+        disposed.append(self)
+        dispose(self)
+
+    def fail(*_args: object) -> None:
+        """Stand in for a Fusion call that fails mid-build."""
+        msg = "boom"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(mf.Model, "dispose", spy)
+    monkeypatch.setattr(mf.Expr, "vstack", staticmethod(fail))
+
+    with pytest.raises(RuntimeError, match="boom"):
+        build_model(**_random_model(0))
+    assert len(disposed) == 1
 
 
 class TestValidation:

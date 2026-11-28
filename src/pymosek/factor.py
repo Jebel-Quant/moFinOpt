@@ -182,6 +182,16 @@ def cash_neutral_factor_portfolio(
             ``formulation`` is unknown.
         mosek.fusion.SolutionError: If MOSEK does not return an optimal solution.
 
+    Examples:
+        Two assets with no factor risk: go long the one with positive expected return
+        and short the other, until the 10% volatility cap binds at
+        ``|w| = 0.10 / sqrt(2 * 0.01)``:
+
+        >>> from pymosek import cash_neutral_factor_portfolio
+        >>> w = cash_neutral_factor_portfolio([0.1, -0.1], [[0.0], [0.0]], [[0.01]], [0.01, 0.01])
+        >>> w.round(2).tolist()
+        [0.71, -0.71]
+
     """
     model, weights = build_model(
         mean, exposures, factor_covariance, specific_variance, max_volatility, max_leverage, formulation

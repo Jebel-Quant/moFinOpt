@@ -39,6 +39,16 @@ def long_only_markowitz(
             not symmetric positive semi-definite, or ``risk_aversion`` is not positive.
         mosek.fusion.SolutionError: If MOSEK does not return an optimal solution.
 
+    Examples:
+        With equal expected returns only risk matters, so the weights are the
+        minimum-variance ones, proportional to ``1 / variance``:
+
+        >>> import numpy as np
+        >>> from pymosek import long_only_markowitz
+        >>> w = long_only_markowitz([0.05, 0.05], np.diag([0.04, 0.01]))
+        >>> w.round(2).tolist()
+        [0.2, 0.8]
+
     """
     mu = np.asarray(mean, dtype=np.float64)
     sigma = np.asarray(covariance, dtype=np.float64)

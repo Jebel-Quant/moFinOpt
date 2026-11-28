@@ -1,0 +1,57 @@
+# Consumer-owned setup hook (not synced from rhiza).
+#
+# rhiza's reusable workflows run this before their gates when the repository variable
+# RHIZA_SETUP_ENABLED is "true", passing the RHIZA_SETUP_CREDENTIALS secret as
+# `credentials`. Here that secret holds the full text of a MOSEK license file
+# (mosek.lic).
+#
+# Least exposure: the license is written ONLY for the jobs that run the test suite.
+# Every other job (typecheck, deptry, bandit, licence scan, dist-check, release,
+# benchmark, marimo, ...) gets nothing, so the third-party tools they run never see
+# it. Jobs are keyed on "<workflow name>/<job id>" because job ids alone collide
+# (BOOK and RELEASE both have a `build` job). Add an entry here if a new job starts
+# running code that solves with MOSEK.
+#
+# Secrets:
+#   gh variable set RHIZA_SETUP_ENABLED --body true
+#   gh secret set RHIZA_SETUP_CREDENTIALS < mosek.lic
+# Deliberately NOT set as a Dependabot secret: dependency-bump PRs run new,
+# unreviewed package versions, so they fail the solver tests until reviewed; the
+# post-merge run on main has the license.
+name: Provision MOSEK license
+description: Write the MOSEK license for test-running jobs and export MOSEKLM_LICENSE_FILE.
+inputs:
+  purpose:
+    description: Job requesting setup.
+    required: true
+  credentials:
+    description: Full text of the MOSEK license file (mosek.lic).
+    required: false
+runs:
+  using: composite
+  steps:
+    - name: Write MOSEK license
+      shell: bash
+      env:
+        MOSEK_LICENSE: ${{ inputs.credentials }}
+        JOB_KEY: ${{ github.workflow }}/${{ inputs.purpose }}
+      run: |
+        case "$JOB_KEY" in
+          "(RHIZA) CI/test" | "(RHIZA) CI/lowest-deps" | \
+          "(RHIZA) BOOK/build" | "(RHIZA) WEEKLY/dep-compat-test") ;;
+          *)
+            echo "No MOSEK license for $JOB_KEY (not a test-running job)."
+            exit 0
+            ;;
+        esac
+        if [ -z "$MOSEK_LICENSE" ]; then
+          echo "::error::RHIZA_SETUP_CREDENTIALS is empty; it must hold the MOSEK license file ($JOB_KEY)."
+          echo "::error::Dependabot PRs have no license by design; review the bump, then merge."
+          exit 1
+        fi
+        license_dir="$RUNNER_TEMP/mosek"
+        mkdir -p "$license_dir"
+        printf '%s\n' "$MOSEK_LICENSE" > "$license_dir/mosek.lic"
+        chmod 600 "$license_dir/mosek.lic"
+        echo "MOSEKLM_LICENSE_FILE=$license_dir/mosek.lic" >> "$GITHUB_ENV"
+        echo "MOSEK license provisioned for $JOB_KEY"

@@ -33,7 +33,7 @@ docs/             # MkDocs sources; docs/index.md includes README.md
 ## MOSEK license
 
 - Locally, MOSEK reads `MOSEKLM_LICENSE_FILE` or `~/mosek/mosek.lic`. The `mosek_license` fixture in `tests/conftest.py` skips the solver tests when there's no license, and fails them when `CI` is set.
-- On CI, `.github/actions/rhiza-setup/action.yml` (repo-owned, not synced) writes the `RHIZA_SETUP_CREDENTIALS` secret, which holds the full `mosek.lic` text, to a file and exports `MOSEKLM_LICENSE_FILE`. The template's CI runs it before every gate when the repo variable `RHIZA_SETUP_ENABLED=true` is set. Fork PRs can't use it.
+- On CI, `.github/actions/rhiza-setup/action.yml` (repo-owned, not synced) writes the `RHIZA_SETUP_CREDENTIALS` secret, which holds the full `mosek.lic` text, to a file and exports `MOSEKLM_LICENSE_FILE`. The template's CI runs it before every gate when the repo variable `RHIZA_SETUP_ENABLED=true` is set, but it writes the license **only** for the jobs that run tests (CI `test`/`lowest-deps`, BOOK `build`, WEEKLY `dep-compat-test`), keyed on workflow name plus job ID. If another job ever needs MOSEK, add it to the `case` list there. Fork PRs can't use it. There is deliberately no Dependabot copy of the secret, so Dependabot PRs fail CI until you review and merge them.
 - Coverage (90% floor) only passes with a license, because without one the solver code never runs.
 
 ## Rhiza template split

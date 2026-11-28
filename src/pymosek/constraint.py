@@ -72,21 +72,17 @@ class Budget(Constraint):
 
 
 @dataclass(frozen=True)
-class FullyInvested(Constraint):
+class FullyInvested(Budget):
     """Weights sum to one."""
 
-    def _apply(self, problem: Problem) -> None:
-        """Add ``sum(w) = 1``."""
-        Budget(1.0)._apply(problem)
+    total: float = field(default=1.0, init=False, repr=False)
 
 
 @dataclass(frozen=True)
-class CashNeutral(Constraint):
+class CashNeutral(Budget):
     """Weights sum to zero: longs are financed by shorts."""
 
-    def _apply(self, problem: Problem) -> None:
-        """Add ``sum(w) = 0``."""
-        Budget(0.0)._apply(problem)
+    total: float = field(default=0.0, init=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -125,23 +121,24 @@ class PositionBounds(Constraint):
         if _is_real(self.lower) and _is_real(self.upper):
             check_bound("PositionBounds", (float(self.lower), float(self.upper)))
 
-    def _side(self, problem: Problem, value: float | ArrayLike | pd.Series, name: str) -> np.ndarray:
-        """Expand a scalar to all assets, or align a per-asset bound."""
+    def _side(self, problem: Problem, value: float | ArrayLike | pd.Series | None, name: str) -> np.ndarray:
+        """Expand a scalar to all assets or align a per-asset bound; ``None`` is unbounded."""
+        if value is None:
+            return np.full(len(problem.assets), np.inf if name == "upper" else -np.inf)
         if _is_real(value):
             return np.full(len(problem.assets), float(value))
         return problem.align(value, f"PositionBounds.{name}")
 
     def _apply(self, problem: Problem) -> None:
-        """Add ``lower <= w <= upper`` elementwise."""
-        lower = None if self.lower is None else self._side(problem, self.lower, "lower")
-        upper = None if self.upper is None else self._side(problem, self.upper, "upper")
-        if lower is not None and upper is not None and np.any(lower > upper):
+        """Add ``lower <= w <= upper`` elementwise, skipping an open side."""
+        lower = self._side(problem, self.lower, "lower")
+        upper = self._side(problem, self.upper, "upper")
+        if np.any(lower > upper):
             msg = "PositionBounds: a lower bound exceeds its upper bound"
             raise ValueError(msg)
-        if lower is not None:
-            problem.model.constraint(problem.weights, mf.Domain.greaterThan(lower))
-        if upper is not None:
-            problem.model.constraint(problem.weights, mf.Domain.lessThan(upper))
+        for given, domain in ((self.lower, mf.Domain.greaterThan(lower)), (self.upper, mf.Domain.lessThan(upper))):
+            if given is not None:
+                problem.model.constraint(problem.weights, domain)
 
 
 @dataclass(frozen=True, eq=False)

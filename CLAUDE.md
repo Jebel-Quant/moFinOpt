@@ -39,6 +39,8 @@ src/pymosek/      # the package (src layout)
   _linalg.py      # psd_factor: PSD square root via eigh (shared)
 tests/            # pytest suite (testpaths = tests)
 docs/             # MkDocs sources; docs/index.md includes README.md
+  notebooks/      # marimo notebooks (PEP 723 headers, pymosek as a path source) for both new-API examples;
+                  #   rhiza's MARIMO workflow runs them with `uv run --script`, the book exports them to HTML
 examples/         # compare_factor_formulations.py: size + timing of both factor formulations (needs a license)
 ```
 
@@ -55,7 +57,7 @@ examples/         # compare_factor_formulations.py: size + timing of both factor
 ## MOSEK license
 
 - Locally, MOSEK reads `MOSEKLM_LICENSE_FILE` or `~/mosek/mosek.lic`. The `mosek_license` fixture in `tests/conftest.py` skips the solver tests when there's no license, and fails them when `CI` is set.
-- On CI, `.github/actions/rhiza-setup/action.yml` (repo-owned, not synced) writes the `RHIZA_SETUP_CREDENTIALS` secret, which holds the full `mosek.lic` text, to a file and exports `MOSEKLM_LICENSE_FILE`. The template's CI runs it before every gate when the repo variable `RHIZA_SETUP_ENABLED=true` is set, but it writes the license **only** for the jobs that run tests (CI `test`/`lowest-deps`/`rhiza-test`, BOOK `build`, WEEKLY `dep-compat-test`), keyed on workflow name plus job ID. If another job ever needs MOSEK, add it to the `case` list there. Fork PRs can't use it. There is deliberately no Dependabot copy of the secret, so Dependabot PRs fail CI until you review and merge them.
+- On CI, `.github/actions/rhiza-setup/action.yml` (repo-owned, not synced) writes the `RHIZA_SETUP_CREDENTIALS` secret, which holds the full `mosek.lic` text, to a file and exports `MOSEKLM_LICENSE_FILE`. The template's CI runs it before every gate when the repo variable `RHIZA_SETUP_ENABLED=true` is set, but it writes the license **only** for the jobs that run tests (CI `test`/`lowest-deps`/`rhiza-test`, BOOK `build`, MARIMO `test-notebooks`, WEEKLY `dep-compat-test`), keyed on workflow name plus job ID. If another job ever needs MOSEK, add it to the `case` list there. Fork PRs can't use it. There is deliberately no Dependabot copy of the secret, so Dependabot PRs fail CI until you review and merge them.
 - Coverage (90% floor) only passes with a license, because without one the solver code never runs.
 
 ## Rhiza template split
@@ -71,4 +73,5 @@ This repo follows `jebel-quant/rhiza` (pinned in `.rhiza/template.yml`, profile 
 - Tests live under `tests/`, named `test_*.py`. `pytest.ini` is strict (`--strict-markers --strict-config`) and needs pytest ≥ 9.1. Register custom markers in `tests/conftest.py` (`pytest_configure`), not in `pytest.ini`.
 - Every public module, class and function needs a docstring, because interrogate gates docstring coverage.
 - Give every dependency a lower bound (`uv add <pkg>` writes one).
+- Notebooks declare every package they import in their PEP 723 header, including numpy and pandas. Otherwise `marimo export --sandbox` tries to add them itself and fails. marimo and plotly are also in the `dev` group, so `make marimo-validate` and deptry can see them.
 - README code examples are ```` ```pycon ```` doctests with `>>>` prompts, since `make docs-examples` checks them.

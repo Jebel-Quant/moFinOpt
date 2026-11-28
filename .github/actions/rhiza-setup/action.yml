@@ -6,9 +6,10 @@
 # (mosek.lic).
 #
 # Least exposure: the license is written ONLY for the jobs that run code which solves:
-# the test suite, and rhiza-test (it executes the README's pycon examples).
+# the test suite, rhiza-test (it executes the README's pycon examples), the book build
+# (it exports the marimo notebooks) and the marimo notebook runs.
 # Every other job (typecheck, deptry, bandit, licence scan, dist-check, release,
-# benchmark, marimo, ...) gets nothing, so the third-party tools they run never see
+# benchmark, ...) gets nothing, so the third-party tools they run never see
 # it. Jobs are keyed on "<workflow name>/<job id>" because job ids alone collide
 # (BOOK and RELEASE both have a `build` job). Add an entry here if a new job starts
 # running code that solves with MOSEK.
@@ -39,7 +40,8 @@ runs:
       run: |
         case "$JOB_KEY" in
           "(RHIZA) CI/test" | "(RHIZA) CI/lowest-deps" | "(RHIZA) CI/rhiza-test" | \
-          "(RHIZA) BOOK/build" | "(RHIZA) WEEKLY/dep-compat-test") ;;
+          "(RHIZA) BOOK/build" | "(RHIZA) MARIMO/test-notebooks" | \
+          "(RHIZA) WEEKLY/dep-compat-test") ;;
           *)
             echo "No MOSEK license for $JOB_KEY (not a test-running job)."
             exit 0

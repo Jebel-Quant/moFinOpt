@@ -50,12 +50,12 @@ examples/         # compare_factor_formulations.py: size + timing of both factor
 - Risk-related limits are methods on the risk model, bound to it; `optimize` refuses a limit made by a different model.
 - Inputs: a `pd.Series`/`DataFrame` is aligned by label (an exact asset match is required); arrays are positional with `0..n-1` labels. Use `_problem.align`.
 - `examples/long_only_markowitz.py` and `examples/cash_neutral_factor.py` rebuild the cone-level functions with this API. `tests/test_api_equivalence.py` keeps them identical.
-- README `pycon` blocks run as doctests in `tests/test_readme_examples.py`, which needs a license. Keep printed numbers rounded well away from rounding boundaries.
+- README `pycon` blocks run as doctests in rhiza's `rhiza-test` job (`test_readme_pycon_transcripts_hold`), so that job is on the license allow-list. Keep printed numbers rounded well away from rounding boundaries.
 
 ## MOSEK license
 
 - Locally, MOSEK reads `MOSEKLM_LICENSE_FILE` or `~/mosek/mosek.lic`. The `mosek_license` fixture in `tests/conftest.py` skips the solver tests when there's no license, and fails them when `CI` is set.
-- On CI, `.github/actions/rhiza-setup/action.yml` (repo-owned, not synced) writes the `RHIZA_SETUP_CREDENTIALS` secret, which holds the full `mosek.lic` text, to a file and exports `MOSEKLM_LICENSE_FILE`. The template's CI runs it before every gate when the repo variable `RHIZA_SETUP_ENABLED=true` is set, but it writes the license **only** for the jobs that run tests (CI `test`/`lowest-deps`, BOOK `build`, WEEKLY `dep-compat-test`), keyed on workflow name plus job ID. If another job ever needs MOSEK, add it to the `case` list there. Fork PRs can't use it. There is deliberately no Dependabot copy of the secret, so Dependabot PRs fail CI until you review and merge them.
+- On CI, `.github/actions/rhiza-setup/action.yml` (repo-owned, not synced) writes the `RHIZA_SETUP_CREDENTIALS` secret, which holds the full `mosek.lic` text, to a file and exports `MOSEKLM_LICENSE_FILE`. The template's CI runs it before every gate when the repo variable `RHIZA_SETUP_ENABLED=true` is set, but it writes the license **only** for the jobs that run tests (CI `test`/`lowest-deps`/`rhiza-test`, BOOK `build`, WEEKLY `dep-compat-test`), keyed on workflow name plus job ID. If another job ever needs MOSEK, add it to the `case` list there. Fork PRs can't use it. There is deliberately no Dependabot copy of the secret, so Dependabot PRs fail CI until you review and merge them.
 - Coverage (90% floor) only passes with a license, because without one the solver code never runs.
 
 ## Rhiza template split

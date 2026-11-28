@@ -5,7 +5,8 @@
 # `credentials`. Here that secret holds the full text of a MOSEK license file
 # (mosek.lic).
 #
-# Least exposure: the license is written ONLY for the jobs that run the test suite.
+# Least exposure: the license is written ONLY for the jobs that run code which solves:
+# the test suite, and rhiza-test (it executes the README's pycon examples).
 # Every other job (typecheck, deptry, bandit, licence scan, dist-check, release,
 # benchmark, marimo, ...) gets nothing, so the third-party tools they run never see
 # it. Jobs are keyed on "<workflow name>/<job id>" because job ids alone collide
@@ -37,7 +38,7 @@ runs:
         JOB_KEY: ${{ github.workflow }}/${{ inputs.purpose }}
       run: |
         case "$JOB_KEY" in
-          "(RHIZA) CI/test" | "(RHIZA) CI/lowest-deps" | \
+          "(RHIZA) CI/test" | "(RHIZA) CI/lowest-deps" | "(RHIZA) CI/rhiza-test" | \
           "(RHIZA) BOOK/build" | "(RHIZA) WEEKLY/dep-compat-test") ;;
           *)
             echo "No MOSEK license for $JOB_KEY (not a test-running job)."

@@ -15,19 +15,7 @@ import mosek.fusion as mf
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-
-def _factor(covariance: NDArray[np.float64]) -> NDArray[np.float64]:
-    """Return ``G`` with ``G @ G.T == covariance`` for a symmetric PSD matrix.
-
-    An eigendecomposition is used rather than a Cholesky factorisation so that
-    singular (positive semi-definite) covariance matrices are accepted too.
-    """
-    eigenvalues, eigenvectors = np.linalg.eigh(covariance)  # ascending order
-    smallest, largest = float(eigenvalues[0]), float(eigenvalues[-1])
-    if smallest < -1e-10 * max(1.0, abs(smallest), abs(largest)):
-        msg = "covariance must be positive semi-definite"
-        raise ValueError(msg)
-    return eigenvectors * np.sqrt(np.clip(eigenvalues, 0.0, None))
+from pymosek._linalg import psd_factor
 
 
 def long_only_markowitz(
@@ -62,14 +50,11 @@ def long_only_markowitz(
     if sigma.shape != (n, n):
         msg = f"covariance must have shape ({n}, {n}), got {sigma.shape}"
         raise ValueError(msg)
-    if not np.allclose(sigma, sigma.T):
-        msg = "covariance must be symmetric"
-        raise ValueError(msg)
     if not risk_aversion > 0:
         msg = "risk_aversion must be positive"
         raise ValueError(msg)
 
-    g = _factor(sigma)
+    g = psd_factor(sigma)
 
     with mf.Model("long_only_markowitz") as model:
         weights = model.variable("w", n, mf.Domain.greaterThan(0.0))

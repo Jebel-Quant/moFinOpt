@@ -25,7 +25,10 @@ Run bare `make <target>`. Never call `.venv/bin/…` directly.
 ## Architecture
 
 ```
-src/pymosek/      # the package (src layout); portfolio.py = long-only Markowitz via Fusion
+src/pymosek/      # the package (src layout)
+  portfolio.py    # long-only Markowitz (risk-aversion objective)
+  factor.py       # cash-neutral, vol-capped (<=10%), leverage-capped (<=5) portfolio under a factor model
+  _linalg.py      # psd_factor: PSD square root via eigh (shared)
 tests/            # pytest suite (testpaths = tests)
 docs/             # MkDocs sources; docs/index.md includes README.md
 ```

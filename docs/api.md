@@ -1,0 +1,31 @@
+# API reference
+
+```python
+from pymosek import constraint, objective, optimize, risk
+```
+
+## Optimiser
+
+::: pymosek.optimizer.optimize
+
+::: pymosek.optimizer.PortfolioResult
+
+::: pymosek.errors.OptimizationError
+
+## Risk models
+
+::: pymosek.risk
+
+## Objectives
+
+::: pymosek.objective
+
+## Constraints
+
+::: pymosek.constraint
+
+## Cone-level functions
+
+::: pymosek.portfolio.long_only_markowitz
+
+::: pymosek.factor.cash_neutral_factor_portfolio

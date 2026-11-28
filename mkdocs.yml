@@ -5,3 +5,10 @@ site_description: "A Pythonic interface to the MOSEK optimization solver."
 site_url: "https://jebel-quant.github.io/pyMosek/"
 repo_url: "https://github.com/Jebel-Quant/pyMosek"
 repo_name: "Jebel-Quant/pyMosek"
+
+nav:
+  - Home: index.md
+  - Examples: examples.md
+  - API reference: api.md
+  - Development:
+      - Rhiza: development/rhiza.md

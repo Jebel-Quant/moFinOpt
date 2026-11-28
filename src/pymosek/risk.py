@@ -6,8 +6,9 @@ which it hands out as constraints for :func:`pymosek.optimize`:
 - ``model.max_volatility(0.10)``: expected standard deviation at most 10%;
 - ``factor_model.exposure_bounds({"market": (0, 0)})``: factor exposure limits.
 
-Inputs may be pandas objects labelled by ticker (and by factor name) or plain arrays,
-in which case assets (and factors) are labelled ``0 .. n-1``.
+Matrices are plain arrays; name their rows with ``assets=`` (and ``factors=``), or
+leave them out to get ``0 .. n-1``. Per-asset vectors are a mapping from asset to
+value, or an array in asset order.
 
 >>> import numpy as np
 >>> from pymosek import risk
@@ -19,12 +20,11 @@ in which case assets (and factors) are labelled ``0 .. n-1``.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Hashable, Iterable, Mapping
 from typing import TYPE_CHECKING
 
 import mosek.fusion as mf
 import numpy as np
-import pandas as pd
 from numpy.typing import ArrayLike, NDArray
 
 from pymosek._bounds import (
@@ -36,18 +36,11 @@ from pymosek._bounds import (
     check_specific_variance,
 )
 from pymosek._linalg import psd_factor
-from pymosek._problem import align
+from pymosek._problem import Labels, Vector, align, labelled, labels
 from pymosek.constraint import Constraint
 
 if TYPE_CHECKING:
     from pymosek._problem import Problem
-
-
-def _labels(values: object, size: int) -> pd.Index:
-    """Index of ``values`` if it is a pandas object, else ``0 .. size-1``."""
-    if isinstance(values, pd.Series | pd.DataFrame):
-        return values.index
-    return pd.RangeIndex(size)
 
 
 class RiskModel(ABC):
@@ -57,15 +50,12 @@ class RiskModel(ABC):
     affine expression in the weights whose Euclidean norm is the portfolio volatility.
     """
 
-    def __init__(self, assets: pd.Index) -> None:
-        """Remember the asset labels; they must be unique."""
-        if not assets.is_unique:
-            msg = "asset labels must be unique"
-            raise ValueError(msg)
+    def __init__(self, assets: Labels) -> None:
+        """Remember the asset labels (already validated by :func:`labels`)."""
         self._assets = assets
 
     @property
-    def assets(self) -> pd.Index:
+    def assets(self) -> Labels:
         """The asset labels, in the model's order."""
         return self._assets
 
@@ -74,20 +64,20 @@ class RiskModel(ABC):
         """Number of assets."""
         return len(self._assets)
 
-    def _weights(self, weights: ArrayLike | pd.Series) -> NDArray[np.float64]:
+    def _weights(self, weights: Vector) -> NDArray[np.float64]:
         """Align portfolio weights onto the model's assets."""
         return align(weights, self._assets, "weights")
 
     @abstractmethod
-    def covariance(self) -> pd.DataFrame:
-        """The full asset covariance matrix (dense; for reporting and checks)."""
+    def covariance(self) -> NDArray[np.float64]:
+        """The full asset covariance matrix, rows and columns in :attr:`assets` order."""
 
-    def variance(self, weights: ArrayLike | pd.Series) -> float:
+    def variance(self, weights: Vector) -> float:
         """Portfolio variance ``w' Sigma w``."""
         w = self._weights(weights)
-        return float(w @ self.covariance().to_numpy() @ w)
+        return float(w @ self.covariance() @ w)
 
-    def volatility(self, weights: ArrayLike | pd.Series) -> float:
+    def volatility(self, weights: Vector) -> float:
         """Portfolio volatility (expected standard deviation) ``sqrt(w' Sigma w)``."""
         return float(np.sqrt(max(self.variance(weights), 0.0)))
 
@@ -124,28 +114,27 @@ class _MaxVolatility(Constraint):
 
 
 class SampleCovariance(RiskModel):
-    """Risk from a full covariance matrix (``pd.DataFrame`` indexed by ticker, or array)."""
+    """Risk from a full covariance matrix.
 
-    def __init__(self, covariance: pd.DataFrame | ArrayLike) -> None:
+    Args:
+        covariance: The ``n x n`` covariance matrix, symmetric PSD.
+        assets: Labels for its rows (and columns), e.g. tickers; ``0 .. n-1`` if omitted.
+
+    """
+
+    def __init__(self, covariance: ArrayLike, assets: Iterable[Hashable] | None = None) -> None:
         """Validate the matrix (square, symmetric, PSD) and factor it."""
-        if isinstance(covariance, pd.DataFrame):
-            if not covariance.index.equals(covariance.columns):
-                msg = "covariance must have the same labels on rows and columns"
-                raise ValueError(msg)
-            assets = covariance.index
         sigma = np.asarray(covariance, dtype=np.float64)
         if sigma.ndim != 2 or sigma.shape[0] != sigma.shape[1] or sigma.shape[0] == 0:
             msg = f"covariance must be a non-empty square matrix, got shape {sigma.shape}"
             raise ValueError(msg)
-        if not isinstance(covariance, pd.DataFrame):
-            assets = pd.RangeIndex(sigma.shape[0])
-        super().__init__(assets)
+        super().__init__(labels(assets, sigma.shape[0], "asset"))
         self._sigma = sigma
         self._g = psd_factor(sigma)
 
-    def covariance(self) -> pd.DataFrame:
-        """The covariance matrix, labelled by asset."""
-        return pd.DataFrame(self._sigma, index=self.assets, columns=self.assets)
+    def covariance(self) -> NDArray[np.float64]:
+        """The covariance matrix (a copy), rows and columns in :attr:`assets` order."""
+        return self._sigma.copy()
 
     def _risk_vector(self, problem: Problem) -> mf.Expression:
         """``G' w`` with ``Sigma = G G'``."""
@@ -156,12 +145,14 @@ class FactorRiskModel(RiskModel):
     """Risk from a factor model ``Sigma = B F B' + diag(d)``.
 
     Args:
-        exposures: Factor exposures ``B``: a ``pd.DataFrame`` (tickers x factor names)
-            or an ``n x k`` array.
-        factor_covariance: Factor covariance ``F`` (``k x k``), symmetric PSD; a
-            ``pd.DataFrame`` labelled by factor is matched to ``exposures``' columns.
-        specific_variance: Idiosyncratic variances ``d`` (one per asset, >= 0); a
-            ``pd.Series`` is matched by ticker.
+        exposures: Factor exposures ``B``, an ``n x k`` array (assets x factors).
+        factor_covariance: Factor covariance ``F`` (``k x k``, in ``factors`` order),
+            symmetric PSD.
+        specific_variance: Idiosyncratic variances ``d`` (one per asset, >= 0): a
+            mapping from asset to variance, or an array in asset order.
+        assets: Labels for the rows of ``B``, e.g. tickers; ``0 .. n-1`` if omitted.
+        factors: Labels for the columns of ``B``, e.g. ``["market", "value"]``;
+            ``0 .. k-1`` if omitted.
 
     The covariance is never formed when optimising: factor exposures ``y = B' w`` get
     their own variables, so ``B`` stays sparse and only the small ``k x k`` factor
@@ -171,26 +162,19 @@ class FactorRiskModel(RiskModel):
 
     def __init__(
         self,
-        exposures: pd.DataFrame | ArrayLike,
-        factor_covariance: pd.DataFrame | ArrayLike,
-        specific_variance: pd.Series | ArrayLike,
+        exposures: ArrayLike,
+        factor_covariance: ArrayLike,
+        specific_variance: Vector,
+        assets: Iterable[Hashable] | None = None,
+        factors: Iterable[Hashable] | None = None,
     ) -> None:
-        """Validate and align the three inputs."""
+        """Validate and align the inputs."""
         b = np.asarray(exposures, dtype=np.float64)
         check_exposures(b)
         n, k = b.shape
-        super().__init__(_labels(exposures, n))
-        self._factors = exposures.columns if isinstance(exposures, pd.DataFrame) else pd.RangeIndex(k)
-        if not self._factors.is_unique:
-            msg = "factor labels must be unique"
-            raise ValueError(msg)
+        super().__init__(labels(assets, n, "asset"))
+        self._factors = labels(factors, k, "factor")
 
-        if isinstance(factor_covariance, pd.DataFrame):
-            try:
-                factor_covariance = factor_covariance.loc[self._factors, self._factors]
-            except KeyError as error:
-                msg = f"factor_covariance labels do not match the exposures' factors: {error}"
-                raise ValueError(msg) from None
         f = np.asarray(factor_covariance, dtype=np.float64)
         check_factor_covariance(f, k)
 
@@ -201,24 +185,23 @@ class FactorRiskModel(RiskModel):
         self._chol_t = psd_factor(f, "factor_covariance").T  # L', with F = L L'
 
     @property
-    def factors(self) -> pd.Index:
-        """The factor labels."""
+    def factors(self) -> Labels:
+        """The factor labels, in the model's order."""
         return self._factors
 
-    def covariance(self) -> pd.DataFrame:
-        """The implied dense covariance ``B F B' + diag(d)``."""
-        sigma = self._b @ self._f @ self._b.T + np.diag(self._d)
-        return pd.DataFrame(sigma, index=self.assets, columns=self.assets)
+    def covariance(self) -> NDArray[np.float64]:
+        """The implied dense covariance ``B F B' + diag(d)``, in :attr:`assets` order."""
+        return self._b @ self._f @ self._b.T + np.diag(self._d)
 
-    def variance(self, weights: ArrayLike | pd.Series) -> float:
+    def variance(self, weights: Vector) -> float:
         """Portfolio variance ``y' F y + w' diag(d) w`` with ``y = B' w``."""
         w = self._weights(weights)
         y = self._b.T @ w
         return float(y @ self._f @ y + self._d @ w**2)
 
-    def factor_exposures(self, weights: ArrayLike | pd.Series) -> pd.Series:
-        """Net factor exposures ``B' w`` of a portfolio, labelled by factor."""
-        return pd.Series(self._b.T @ self._weights(weights), index=self._factors, name="exposure")
+    def factor_exposures(self, weights: Vector) -> dict[Hashable, float]:
+        """Net factor exposures ``B' w`` of a portfolio, as ``{factor: exposure}``."""
+        return labelled(self._b.T @ self._weights(weights), self._factors)
 
     def exposure_bounds(self, bounds: Mapping[object, Bound]) -> Constraint:
         """Constraint: limits on factor exposures, e.g. ``{"market": (0, 0), "value": (None, 0.1)}``.
@@ -277,4 +260,4 @@ class _ExposureBounds(Constraint):
             raise ValueError(msg)
         y = self.model._factor_exposure(problem)
         for factor, bound in self.bounds.items():
-            bounded(problem, y.index(self.model.factors.get_loc(factor)), bound)
+            bounded(problem, y.index(self.model.factors.index(factor)), bound)

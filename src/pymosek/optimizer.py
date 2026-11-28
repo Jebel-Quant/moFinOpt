@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Hashable, Iterable
 from dataclasses import dataclass
 
 import mosek
 import mosek.fusion as mf
 import numpy as np
-import pandas as pd
 
-from pymosek._problem import Problem, align
+from pymosek._problem import Problem, align, labelled
 from pymosek.constraint import Constraint
 from pymosek.errors import LicenseError, OptimizationError
 from pymosek.objective import Objective
@@ -51,21 +50,21 @@ class PortfolioResult:
     """An optimal portfolio and its key statistics.
 
     Attributes:
-        weights: Optimal weights, labelled by asset.
+        weights: Optimal weights as ``{asset: weight}``, in the risk model's asset order.
         expected_return: ``mu' w`` if the objective used expected returns, else ``None``.
         volatility: Expected standard deviation under the risk model.
         gross_leverage: ``sum(|w|)``.
         net_exposure: ``sum(w)``.
-        factor_exposures: ``B' w`` labelled by factor, for factor risk models; else ``None``.
+        factor_exposures: ``B' w`` as ``{factor: exposure}``, for factor risk models; else ``None``.
 
     """
 
-    weights: pd.Series
+    weights: dict[Hashable, float]
     expected_return: float | None
     volatility: float
     gross_leverage: float
     net_exposure: float
-    factor_exposures: pd.Series | None
+    factor_exposures: dict[Hashable, float] | None
 
 
 def optimize(
@@ -117,7 +116,7 @@ def optimize(
             raise OptimizationError(msg)
         w = np.asarray(problem.weights.level(), dtype=np.float64)
 
-    weights = pd.Series(w, index=risk_model.assets, name="weight")
+    weights = labelled(w, risk_model.assets)
     expected_return = None
     if objective.expected_returns is not None:
         expected_return = float(align(objective.expected_returns, risk_model.assets, "expected_returns") @ w)

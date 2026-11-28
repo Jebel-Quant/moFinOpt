@@ -17,23 +17,22 @@ from __future__ import annotations
 import math
 import numbers
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Hashable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, TypeGuard
 
 import mosek.fusion as mf
 import numpy as np
-import pandas as pd
-from numpy.typing import ArrayLike
 
 from pymosek._bounds import Bound, bounded, check_bound
+from pymosek._problem import as_dict, is_mapping
 
 if TYPE_CHECKING:
-    from pymosek._problem import Problem
+    from pymosek._problem import Problem, Vector
 
 
 def _is_real(value: object) -> TypeGuard[float]:
-    """True for a plain real number (int, float, numpy scalar), False for arrays/Series."""
+    """True for a plain real number (int, float, numpy scalar), False for arrays and mappings."""
     return isinstance(value, numbers.Real)
 
 
@@ -106,12 +105,13 @@ class MaxLeverage(Constraint):
 class PositionBounds(Constraint):
     """Per-asset weight limits, e.g. ``PositionBounds(upper=0.05)`` or ``(-0.02, 0.02)``.
 
-    Each bound is a scalar for all assets, or a per-asset ``pd.Series`` (matched by
-    ticker) or array; ``None`` leaves that side open.
+    Each bound is a scalar for all assets, or per asset: a mapping from asset to bound
+    (matched by label, every asset required) or an array in asset order. ``None``
+    leaves that side open.
     """
 
-    lower: float | ArrayLike | pd.Series | None = None
-    upper: float | ArrayLike | pd.Series | None = None
+    lower: float | Vector | None = None
+    upper: float | Vector | None = None
 
     def __post_init__(self) -> None:
         """Require at least one side and, for scalars, ``lower <= upper``."""
@@ -121,7 +121,7 @@ class PositionBounds(Constraint):
         if _is_real(self.lower) and _is_real(self.upper):
             check_bound("PositionBounds", (float(self.lower), float(self.upper)))
 
-    def _side(self, problem: Problem, value: float | ArrayLike | pd.Series | None, name: str) -> np.ndarray:
+    def _side(self, problem: Problem, value: float | Vector | None, name: str) -> np.ndarray:
         """Expand a scalar to all assets or align a per-asset bound; ``None`` is unbounded."""
         if value is None:
             return np.full(len(problem.assets), np.inf if name == "upper" else -np.inf)
@@ -141,49 +141,57 @@ class PositionBounds(Constraint):
                 problem.model.constraint(problem.weights, domain)
 
 
+def _is_missing(group: object) -> bool:
+    """True for "no group": ``None`` or a float NaN."""
+    return group is None or (isinstance(group, float) and math.isnan(group))
+
+
 @dataclass(frozen=True, eq=False)
 class GroupLimits(Constraint):
     """Limits on the summed weight of asset groups (sectors, countries, ...).
 
-    ``groups`` maps each asset to its group (a ``pd.Series`` indexed by ticker, or an
-    array in asset order); assets may be left out. ``bounds`` maps a group to
-    ``(lower, upper)``, either side ``None`` for open, e.g.
-    ``GroupLimits(sectors, {"Tech": (None, 0.30), "Energy": (0, 0)})``.
+    ``groups`` maps each asset to its group: a mapping ``{asset: group}``, or a
+    sequence in asset order. Assets may be left out of the mapping, or given ``None``
+    in the sequence. ``bounds`` maps a group to ``(lower, upper)``, either side
+    ``None`` for open, e.g.
+    ``GroupLimits({"AAPL": "Tech", "XOM": "Energy"}, {"Tech": (None, 0.30), "Energy": (0, 0)})``.
     """
 
-    groups: pd.Series | ArrayLike
-    bounds: Mapping[object, Bound] = field(default_factory=dict)
+    groups: Mapping[Hashable, Hashable] | Sequence[Hashable]
+    bounds: Mapping[Hashable, Bound] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         """Validate every bound and that each bounded group exists."""
         if not self.bounds:
             msg = "GroupLimits: bounds must name at least one group"
             raise ValueError(msg)
-        labels = pd.Series(self.groups) if not isinstance(self.groups, pd.Series) else self.groups
-        known = set(labels.dropna().unique())
+        values = as_dict(self.groups).values() if is_mapping(self.groups) else self.groups
+        known = {group for group in values if not _is_missing(group)}
         for group, bound in self.bounds.items():
             if group not in known:
                 msg = f"GroupLimits: group {group!r} has no assets"
                 raise ValueError(msg)
             check_bound(f"GroupLimits[{group!r}]", bound)
 
-    def _membership(self, problem: Problem) -> pd.Series:
-        """Return each asset's group, ordered like the problem's assets (NaN if none)."""
-        if isinstance(self.groups, pd.Series):
-            extra = self.groups.index.difference(problem.assets)
-            if len(extra):
-                msg = f"GroupLimits: groups name unknown assets {list(extra)}"
+    def _membership(self, problem: Problem) -> list[Hashable]:
+        """Return each asset's group, ordered like the problem's assets (``None`` if none)."""
+        if is_mapping(self.groups):
+            mapping = as_dict(self.groups)
+            known = set(problem.assets)
+            extra = [asset for asset in mapping if asset not in known]
+            if extra:
+                msg = f"GroupLimits: groups name unknown assets {extra}"
                 raise ValueError(msg)
-            return self.groups.reindex(problem.assets)
-        labels = np.asarray(self.groups, dtype=object)
-        if labels.shape != (len(problem.assets),):
+            return [mapping.get(asset) for asset in problem.assets]
+        membership = list(self.groups)
+        if len(membership) != len(problem.assets):
             msg = f"GroupLimits: groups must have one entry per asset ({len(problem.assets)})"
             raise ValueError(msg)
-        return pd.Series(labels, index=problem.assets)
+        return membership
 
     def _apply(self, problem: Problem) -> None:
         """Add ``lower <= sum(w[group]) <= upper`` for every bounded group."""
-        membership = self._membership(problem).to_numpy()
+        membership = self._membership(problem)
         for group, bound in self.bounds.items():
-            members = np.flatnonzero(membership == group)
-            bounded(problem, mf.Expr.sum(problem.weights.pick(members.tolist())), bound)
+            members = [i for i, member in enumerate(membership) if not _is_missing(member) and member == group]
+            bounded(problem, mf.Expr.sum(problem.weights.pick(members)), bound)

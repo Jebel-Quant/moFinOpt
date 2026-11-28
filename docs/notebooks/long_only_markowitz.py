@@ -71,7 +71,7 @@ def data():
 @app.cell
 def risk_model(covariance):
     """Wrap the covariance in a risk model; it defines the asset universe."""
-    model = risk.SampleCovariance(covariance)
+    model = risk.SampleCovariance(covariance.to_numpy(), assets=covariance.index)
     return (model,)
 
 
@@ -89,7 +89,7 @@ def solve(expected_returns, max_weight, model, risk_aversion):
     """Optimise: one risk model, one objective, a list of constraints."""
     result = optimize(
         model,
-        objective.MeanVariance(expected_returns, risk_aversion=risk_aversion.value),
+        objective.MeanVariance(expected_returns.to_dict(), risk_aversion=risk_aversion.value),
         [
             constraint.LongOnly(),
             constraint.FullyInvested(),
@@ -107,7 +107,7 @@ def statistics(result):
             mo.stat(f"{result.expected_return:.2%}", label="expected return"),
             mo.stat(f"{result.volatility:.2%}", label="volatility"),
             mo.stat(f"{result.expected_return / result.volatility:.2f}", label="return / risk"),
-            mo.stat(f"{(result.weights > 1e-4).sum()}", label="assets held"),
+            mo.stat(f"{sum(w > 1e-4 for w in result.weights.values())}", label="assets held"),
         ],
         justify="start",
     )
@@ -116,7 +116,7 @@ def statistics(result):
 @app.cell
 def weights_chart(max_weight, result):
     """Bar chart of the optimal weights, with the cap drawn in."""
-    fig = go.Figure(go.Bar(x=result.weights.index, y=result.weights.to_numpy(), marker_color="#2a6f97"))
+    fig = go.Figure(go.Bar(x=list(result.weights), y=list(result.weights.values()), marker_color="#2a6f97"))
     if max_weight.value < 1.0:
         fig.add_hline(y=max_weight.value, line_dash="dot", annotation_text="cap")
     fig.update_layout(title="Optimal weights", yaxis_tickformat=".0%", height=360, margin={"t": 50, "b": 30})
@@ -130,7 +130,7 @@ def frontier(assets, covariance, expected_returns, max_weight, model, result):
     for gamma in np.geomspace(0.2, 200.0, 40):
         point = optimize(
             model,
-            objective.MeanVariance(expected_returns, risk_aversion=gamma),
+            objective.MeanVariance(expected_returns.to_dict(), risk_aversion=gamma),
             [constraint.LongOnly(), constraint.FullyInvested(), constraint.PositionBounds(upper=max_weight.value)],
         )
         points.append((point.volatility, point.expected_return))
@@ -170,15 +170,16 @@ def comparison(assets, covariance, expected_returns, model, risk_aversion):
     """Check the high-level API against the hand-written cone model."""
     api = optimize(
         model,
-        objective.MeanVariance(expected_returns, risk_aversion=risk_aversion.value),
+        objective.MeanVariance(expected_returns.to_dict(), risk_aversion=risk_aversion.value),
         [constraint.LongOnly(), constraint.FullyInvested()],
     )
     cone_level = long_only_markowitz(
         expected_returns.to_numpy(), covariance.to_numpy(), risk_aversion=risk_aversion.value
     )
-    gap = float(np.abs(api.weights.to_numpy() - cone_level).max())
+    api_weights = pd.Series(api.weights)
+    gap = float(np.abs(api_weights.to_numpy() - cone_level).max())
     assert gap < 1e-3, f"API and cone-level model disagree by {gap:.2e}"
-    table = pd.DataFrame({"high-level API": api.weights, "long_only_markowitz": cone_level}, index=assets)
+    table = pd.DataFrame({"high-level API": api_weights, "long_only_markowitz": cone_level}, index=assets)
     mo.vstack(
         [
             mo.md(

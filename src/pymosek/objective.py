@@ -12,18 +12,16 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import mosek.fusion as mf
-import pandas as pd
-from numpy.typing import ArrayLike
 
 if TYPE_CHECKING:
-    from pymosek._problem import Problem
+    from pymosek._problem import Problem, Vector
 
 
 class Objective(ABC):
     """What the optimiser aims for; build one with the names in this module."""
 
     #: Expected returns, if the objective uses them (reported back in the result).
-    expected_returns: ArrayLike | pd.Series | None = None
+    expected_returns: Vector | None = None
 
     @abstractmethod
     def _apply(self, problem: Problem) -> None:
@@ -34,11 +32,14 @@ class Objective(ABC):
 class MaximizeReturn(Objective):
     """Maximise expected return ``mu' w``.
 
+    ``expected_returns`` is a mapping from asset to expected return (matched by
+    label), or an array in the risk model's asset order.
+
     Pair it with a risk or leverage limit (e.g. ``model.max_volatility(0.10)``),
     otherwise the optimum is unbounded.
     """
 
-    expected_returns: ArrayLike | pd.Series
+    expected_returns: Vector
 
     def _apply(self, problem: Problem) -> None:
         """Maximise ``mu' w``."""
@@ -59,7 +60,7 @@ class MinimizeRisk(Objective):
 class MeanVariance(Objective):
     """Maximise ``mu' w - (risk_aversion / 2) * variance``."""
 
-    expected_returns: ArrayLike | pd.Series
+    expected_returns: Vector
     risk_aversion: float = 1.0
 
     def __post_init__(self) -> None:

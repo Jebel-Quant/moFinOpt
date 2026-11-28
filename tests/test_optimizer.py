@@ -10,9 +10,8 @@ from pathlib import Path
 import mosek
 import mosek.fusion as mf
 import numpy as np
-import pandas as pd
 import pytest
-from api_data import factor_model, sample_model
+from api_data import factor_model, sample_model, values
 
 from pymosek import LicenseError, OptimizationError, constraint, objective, optimize, risk
 
@@ -40,7 +39,8 @@ class TestArguments:
     def test_expected_returns_must_match_assets(self) -> None:
         """Missing and unexpected tickers are both named."""
         model, mean = sample_model()
-        wrong = mean.rename(index={mean.index[0]: "ZZZ"})
+        first = next(iter(mean))
+        wrong = {("ZZZ" if asset == first else asset): value for asset, value in mean.items()}
         with pytest.raises(ValueError, match=r"missing .*unexpected"):
             optimize(model, objective.MaximizeReturn(wrong), [model.max_volatility(0.1)])
 
@@ -61,13 +61,14 @@ class TestSolve:
         result = optimize(model, objective.MaximizeReturn(mean), [constraint.CashNeutral(), model.max_volatility(0.10)])
         w = result.weights
 
-        assert list(w.index) == list(model.assets)
-        assert result.expected_return == pytest.approx(float(mean @ w))
+        assert type(w) is dict
+        assert tuple(w) == model.assets
+        assert all(type(value) is float for value in w.values())
+        assert result.expected_return == pytest.approx(sum(mean[asset] * w[asset] for asset in w))
         assert result.volatility == pytest.approx(model.volatility(w))
-        assert result.gross_leverage == pytest.approx(float(w.abs().sum()))
-        assert result.net_exposure == pytest.approx(float(w.sum()))
-        assert result.factor_exposures is not None
-        pd.testing.assert_series_equal(result.factor_exposures, model.factor_exposures(w))
+        assert result.gross_leverage == pytest.approx(float(np.abs(values(w)).sum()))
+        assert result.net_exposure == pytest.approx(float(values(w).sum()))
+        assert result.factor_exposures == pytest.approx(model.factor_exposures(w))
 
     def test_sample_model_has_no_factor_exposures(self) -> None:
         """factor_exposures is None for a sample covariance."""
@@ -79,18 +80,19 @@ class TestSolve:
         model, mean = sample_model()
         constraints = [constraint.LongOnly(), constraint.FullyInvested()]
         a = optimize(model, objective.MeanVariance(mean, 5.0), constraints)
-        b = optimize(model, objective.MeanVariance(mean.iloc[::-1], 5.0), constraints)
+        b = optimize(model, objective.MeanVariance(dict(reversed(mean.items())), 5.0), constraints)
 
-        pd.testing.assert_series_equal(a.weights, b.weights, atol=1e-8)
+        assert list(a.weights) == list(b.weights)
+        np.testing.assert_allclose(values(a.weights), values(b.weights), atol=1e-8)
 
     def test_numpy_inputs(self) -> None:
         """Plain arrays work and give 0..n-1 labels."""
         model = risk.SampleCovariance(np.diag([0.04, 0.09, 0.16]))
         result = optimize(model, objective.MinimizeRisk(), [constraint.FullyInvested()])
 
-        assert list(result.weights.index) == [0, 1, 2]
+        assert list(result.weights) == [0, 1, 2]
         inverse = 1 / np.array([0.04, 0.09, 0.16])
-        np.testing.assert_allclose(result.weights.to_numpy(), inverse / inverse.sum(), atol=1e-6)
+        np.testing.assert_allclose(values(result.weights), inverse / inverse.sum(), atol=1e-6)
 
     def test_infeasible(self) -> None:
         """Contradictory constraints raise a readable OptimizationError."""

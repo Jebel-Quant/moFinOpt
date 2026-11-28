@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import numpy as np
-import pandas as pd
 import pytest
-from api_data import factor_model, sample_model
+from api_data import factor_model, sample_model, values
 
 from pymosek import constraint, objective, optimize
 
@@ -43,18 +42,18 @@ class TestCallSite:
     def test_group_limits_need_bounds(self) -> None:
         """At least one group must be bounded."""
         with pytest.raises(ValueError, match="at least one group"):
-            constraint.GroupLimits(pd.Series(["a", "b"]), {})
+            constraint.GroupLimits(["a", "b"], {})
 
     def test_group_limits_unknown_group(self) -> None:
         """A bounded group must have members."""
         with pytest.raises(ValueError, match="has no assets"):
-            constraint.GroupLimits(pd.Series(["a", "b"]), {"c": (0, 0)})
+            constraint.GroupLimits({"x": "a", "y": "b"}, {"c": (0, 0)})
 
     @pytest.mark.parametrize("bound", [(None, None), (0.3, 0.1)])
     def test_group_limits_invalid_bound(self, bound: tuple[float | None, float | None]) -> None:
         """Open or inverted group bounds are rejected."""
         with pytest.raises(ValueError, match="GroupLimits"):
-            constraint.GroupLimits(pd.Series(["a", "b"]), {"a": bound})
+            constraint.GroupLimits(["a", "b"], {"a": bound})
 
 
 @pytest.mark.usefixtures("mosek_license")
@@ -66,7 +65,7 @@ class TestSolve:
         model, mean = sample_model()
         result = optimize(model, objective.MeanVariance(mean, 5.0), [constraint.LongOnly(), constraint.FullyInvested()])
 
-        assert result.weights.min() >= -1e-8
+        assert min(result.weights.values()) >= -1e-8
         assert result.net_exposure == pytest.approx(1.0, abs=1e-8)
 
     def test_budget(self) -> None:
@@ -97,23 +96,24 @@ class TestSolve:
             [constraint.LongOnly(), constraint.FullyInvested(), constraint.PositionBounds(upper=0.2)],
         )
 
-        assert result.weights.max() == pytest.approx(0.2, abs=1e-6)
-        assert (result.weights > 0.2 - 1e-6).sum() == 5
+        w = values(result.weights)
+        assert w.max() == pytest.approx(0.2, abs=1e-6)
+        assert (w > 0.2 - 1e-6).sum() == 5
 
     def test_per_asset_position_bounds_by_label(self) -> None:
         """Per-asset bounds are matched by ticker, whatever their order."""
         model, mean = sample_model()
-        upper = pd.Series(0.5, index=model.assets)
-        upper.iloc[0] = 0.0  # exclude the first asset
+        first = model.assets[0]
+        upper = {asset: 0.0 if asset == first else 0.5 for asset in reversed(model.assets)}  # exclude the first
         result = optimize(
             model,
             objective.MeanVariance(mean, 1.0),
-            [constraint.FullyInvested(), constraint.PositionBounds(lower=-0.1, upper=upper.iloc[::-1])],
+            [constraint.FullyInvested(), constraint.PositionBounds(lower=-0.1, upper=upper)],
         )
 
-        assert result.weights.iloc[0] <= 1e-7
-        assert result.weights.min() >= -0.1 - 1e-7
-        assert result.weights.max() <= 0.5 + 1e-7
+        assert result.weights[first] <= 1e-7
+        assert min(result.weights.values()) >= -0.1 - 1e-7
+        assert max(result.weights.values()) <= 0.5 + 1e-7
 
     def test_inconsistent_per_asset_bounds(self) -> None:
         """Lower above upper for some asset is reported."""
@@ -126,7 +126,7 @@ class TestSolve:
     def test_group_limits(self) -> None:
         """Sector-neutral and capped sectors hold."""
         model, mean = factor_model(n=12)
-        sectors = pd.Series(["Tech", "Energy", "Health"] * 4, index=model.assets)
+        sectors = dict(zip(model.assets, ["Tech", "Energy", "Health"] * 4, strict=True))
         result = optimize(
             model,
             objective.MaximizeReturn(mean),
@@ -137,7 +137,10 @@ class TestSolve:
             ],
         )
 
-        sums = result.weights.groupby(sectors).sum()
+        sums = {
+            group: sum(w for asset, w in result.weights.items() if sectors[asset] == group)
+            for group in ("Tech", "Energy")
+        }
         assert sums["Tech"] == pytest.approx(0.0, abs=1e-7)
         assert sums["Energy"] <= -0.1 + 1e-7
 
@@ -151,12 +154,12 @@ class TestSolve:
             [constraint.FullyInvested(), constraint.GroupLimits(groups, {"x": (0.5, 0.5)})],
         )
 
-        assert result.weights.iloc[:2].sum() == pytest.approx(0.5, abs=1e-7)
+        assert values(result.weights)[:2].sum() == pytest.approx(0.5, abs=1e-7)
 
     def test_group_limits_reject_unknown_assets(self) -> None:
         """Groups naming assets outside the model are reported."""
         model, _ = sample_model(n=4)
-        groups = pd.Series(["x"] * 5, index=[*model.assets, "ZZZ"])
+        groups = dict.fromkeys([*model.assets, "ZZZ"], "x")
         with pytest.raises(ValueError, match="unknown assets"):
             optimize(model, objective.MinimizeRisk(), [constraint.GroupLimits(groups, {"x": (0, 1)})])
 
@@ -165,3 +168,15 @@ class TestSolve:
         model, _ = sample_model(n=4)
         with pytest.raises(ValueError, match="one entry per asset"):
             optimize(model, objective.MinimizeRisk(), [constraint.GroupLimits(["x", "x"], {"x": (0, 1)})])
+
+    def test_group_limits_mapping_may_leave_assets_out(self) -> None:
+        """Assets missing from a groups mapping are unconstrained."""
+        model, _ = sample_model(n=4)
+        groups = {model.assets[0]: "x", model.assets[1]: "x"}
+        result = optimize(
+            model,
+            objective.MinimizeRisk(),
+            [constraint.FullyInvested(), constraint.GroupLimits(groups, {"x": (0.5, 0.5)})],
+        )
+
+        assert result.weights[model.assets[0]] + result.weights[model.assets[1]] == pytest.approx(0.5, abs=1e-7)

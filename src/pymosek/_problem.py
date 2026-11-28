@@ -7,46 +7,94 @@ expressed in portfolio terms.
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from collections.abc import Callable, Hashable, Iterable, Mapping
+from typing import TYPE_CHECKING, Any, cast
 
 import mosek.fusion as mf
 import numpy as np
-import pandas as pd
 from numpy.typing import ArrayLike, NDArray
 
 if TYPE_CHECKING:
     from pymosek.risk import RiskModel
 
+#: Asset (or factor) labels, in model order.
+Labels = tuple[Hashable, ...]
 
-def align(values: ArrayLike | pd.Series, assets: pd.Index, name: str) -> NDArray[np.float64]:
+#: A per-asset vector: a mapping from asset label to value, or an array in asset order.
+Vector = Mapping[Hashable, float] | ArrayLike
+
+
+def is_mapping(values: object) -> bool:
+    """True for a ``Mapping``, or anything mapping-like with ``keys()`` (a ``pd.Series``, say)."""
+    return isinstance(values, Mapping) or (hasattr(values, "keys") and hasattr(values, "__getitem__"))
+
+
+def as_dict(values: object) -> dict[Hashable, Any]:
+    """Copy a mapping-like object (see :func:`is_mapping`) into a plain dict, keeping its order."""
+    return dict(cast("Mapping[Hashable, Any]", values))
+
+
+def labels(given: Iterable[Hashable] | None, size: int, name: str) -> Labels:
+    """Return ``given`` as a tuple of ``size`` unique labels, or ``0 .. size-1`` if ``None``.
+
+    Raises:
+        ValueError: If the count is wrong or a label repeats.
+
+    """
+    if given is None:
+        return tuple(range(size))
+    result = tuple(item.item() if isinstance(item, np.generic) else item for item in given)
+    if len(result) != size:
+        msg = f"{name} must have {size} labels, got {len(result)}"
+        raise ValueError(msg)
+    if len(set(result)) != len(result):
+        msg = f"{name} labels must be unique"
+        raise ValueError(msg)
+    return result
+
+
+def check_labels(given: Iterable[Hashable], assets: Labels, name: str) -> None:
+    """Raise if ``given`` is not exactly the set ``assets``, naming what is missing or extra."""
+    given = list(given)
+    given_set, asset_set = set(given), set(assets)
+    missing = [asset for asset in assets if asset not in given_set]
+    extra = [label for label in given if label not in asset_set]
+    if missing or extra:
+        parts = []
+        if missing:
+            parts.append(f"missing {missing}")
+        if extra:
+            parts.append(f"unexpected {extra}")
+        msg = f"{name} does not match the risk model's assets: {', '.join(parts)}"
+        raise ValueError(msg)
+
+
+def align(values: Vector, assets: Labels, name: str) -> NDArray[np.float64]:
     """Return ``values`` as a float array ordered like ``assets``.
 
-    A ``pd.Series`` is matched by label and must cover exactly the same assets; an
+    A mapping (``{"AAPL": 0.05, ...}``, or anything with ``keys()`` such as a
+    ``pd.Series``) is matched by label and must cover exactly the same assets; an
     array is taken positionally and must have one entry per asset.
 
     Raises:
         ValueError: If labels are missing or unexpected, or the length is wrong.
 
     """
-    if isinstance(values, pd.Series):
-        missing = assets.difference(values.index)
-        extra = values.index.difference(assets)
-        if len(missing) or len(extra):
-            parts = []
-            if len(missing):
-                parts.append(f"missing {list(missing)}")
-            if len(extra):
-                parts.append(f"unexpected {list(extra)}")
-            msg = f"{name} does not match the risk model's assets: {', '.join(parts)}"
-            raise ValueError(msg)
-        return values.reindex(assets).to_numpy(dtype=np.float64)
+    if is_mapping(values):
+        mapping = as_dict(values)
+        check_labels(mapping, assets, name)
+        return np.array([mapping[asset] for asset in assets], dtype=np.float64)
 
     array = np.asarray(values, dtype=np.float64)
     if array.shape != (len(assets),):
         msg = f"{name} must have one entry per asset ({len(assets)}), got shape {array.shape}"
         raise ValueError(msg)
     return array
+
+
+def labelled(values: NDArray[np.float64], labels: Labels) -> dict[Hashable, float]:
+    """Pair ``values`` with ``labels`` as a plain ``{label: float}`` dict, in model order."""
+    return {label: float(value) for label, value in zip(labels, values, strict=True)}
 
 
 class Problem:
@@ -66,7 +114,7 @@ class Problem:
             self._cache[key] = build()
         return self._cache[key]
 
-    def align(self, values: ArrayLike | pd.Series, name: str) -> NDArray[np.float64]:
+    def align(self, values: Vector, name: str) -> NDArray[np.float64]:
         """Align ``values`` onto this problem's assets; see :func:`align`."""
         return align(values, self.assets, name)
 

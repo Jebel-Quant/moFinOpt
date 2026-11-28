@@ -28,19 +28,22 @@ make install
 ### Quick start
 
 Describe the risk with a model from `risk`, pick an objective from `objective`, and
-list the constraints. Risk limits come from the risk model itself. Inputs are pandas
-objects labelled by ticker (plain arrays work too), and the result is labelled the
-same way. No cones are involved.
+list the constraints. Risk limits come from the risk model itself. Matrices are numpy
+arrays, with their rows named by `assets=` (and `factors=`). Per-asset vectors are
+plain `{ticker: value}` dicts (arrays in asset order work too). The result comes back
+as dicts keyed the same way. pandas is not required, though a `pd.Series` is accepted
+anywhere a dict is. No cones are involved.
 
 ```pycon
->>> import pandas as pd
 >>> from pymosek import constraint, objective, optimize, risk
 >>> assets = ["AAA", "BBB", "CCC", "DDD"]
->>> exposures = pd.DataFrame({"market": [1.2, 0.9, 1.0, 0.7], "value": [0.5, -0.3, 0.1, -0.6]}, index=assets)
->>> factor_covariance = pd.DataFrame([[0.03, 0.0], [0.0, 0.01]], index=["market", "value"], columns=["market", "value"])
->>> specific_variance = pd.Series([0.02, 0.03, 0.01, 0.02], index=assets)
->>> expected_returns = pd.Series([0.08, 0.04, 0.07, 0.03], index=assets)
->>> model = risk.FactorRiskModel(exposures, factor_covariance, specific_variance)
+>>> exposures = [[1.2, 0.5], [0.9, -0.3], [1.0, 0.1], [0.7, -0.6]]
+>>> factor_covariance = [[0.03, 0.0], [0.0, 0.01]]
+>>> specific_variance = {"AAA": 0.02, "BBB": 0.03, "CCC": 0.01, "DDD": 0.02}
+>>> expected_returns = {"AAA": 0.08, "BBB": 0.04, "CCC": 0.07, "DDD": 0.03}
+>>> model = risk.FactorRiskModel(
+...     exposures, factor_covariance, specific_variance, assets=assets, factors=["market", "value"]
+... )
 >>> result = optimize(
 ...     model,
 ...     objective.MaximizeReturn(expected_returns),
@@ -51,12 +54,8 @@ same way. No cones are involved.
 ...         model.exposure_bounds({"market": (0, 0)}),
 ...     ],
 ... )
->>> result.weights.round(2)
-AAA   -0.24
-BBB   -0.39
-CCC    0.65
-DDD   -0.03
-Name: weight, dtype: float64
+>>> {asset: round(weight, 2) for asset, weight in result.weights.items()}
+{'AAA': -0.24, 'BBB': -0.39, 'CCC': 0.65, 'DDD': -0.03}
 >>> round(result.expected_return, 4), round(result.volatility, 3), round(result.gross_leverage, 2)
 (0.0104, 0.1, 1.3)
 >>> bool(abs(result.factor_exposures["market"]) < 1e-6)
@@ -66,12 +65,13 @@ True
 
 | Namespace | Contents |
 |---|---|
-| `risk` | `SampleCovariance(cov)`, `FactorRiskModel(B, F, d)`. Their limits are `model.max_volatility(limit)` and, for factor models, `model.exposure_bounds({factor: (lo, hi)})`. |
+| `risk` | `SampleCovariance(cov, assets=...)`, `FactorRiskModel(B, F, d, assets=..., factors=...)`. Their limits are `model.max_volatility(limit)` and, for factor models, `model.exposure_bounds({factor: (lo, hi)})`. |
 | `objective` | `MaximizeReturn(mu)`, `MinimizeRisk()`, `MeanVariance(mu, risk_aversion)` |
 | `constraint` | `LongOnly()`, `FullyInvested()`, `Budget(total)`, `CashNeutral()`, `MaxLeverage(limit)`, `PositionBounds(lower, upper)`, `GroupLimits(groups, bounds)` |
 
-`optimize` returns a `PortfolioResult` with `weights`, `expected_return`, `volatility`,
-`gross_leverage`, `net_exposure` and, for factor models, `factor_exposures`. If no
+`optimize` returns a `PortfolioResult` with `weights` (a `{asset: weight}` dict),
+`expected_return`, `volatility`, `gross_leverage`, `net_exposure` and, for factor
+models, `factor_exposures` (a `{factor: exposure}` dict). If no
 optimal portfolio exists, it raises `OptimizationError` and says why (for example,
 infeasible constraints, or a missing risk limit). A missing or expired MOSEK license
 raises `LicenseError`, a subclass of `OptimizationError`, which says where MOSEK looks

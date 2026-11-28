@@ -1,0 +1,6 @@
+INHERIT: docs/mkdocs-base.yml
+
+site_name: "pyMosek"
+site_description: "A Pythonic interface to the MOSEK optimization solver."
+repo_url: "https://github.com/Jebel-Quant/pyMosek"
+repo_name: "Jebel-Quant/pyMosek"

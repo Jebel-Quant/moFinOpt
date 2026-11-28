@@ -25,7 +25,14 @@ make install
 
 ## Usage
 
-The `pymosek` package is a skeleton and has no public API yet.
+`pymosek.long_only_markowitz(mean, covariance, risk_aversion=1.0)` returns fully
+invested, long-only mean-variance weights. It maximises
+`mean' w - (risk_aversion / 2) * w' covariance w` subject to `sum(w) = 1` and `w >= 0`,
+solved as a conic program with MOSEK Fusion.
+
+MOSEK needs a license. Point `MOSEKLM_LICENSE_FILE` at your `mosek.lic`, or place the
+file at `~/mosek/mosek.lic`. Without one, the solver tests are skipped locally. On CI
+they fail.
 
 ## Development
 

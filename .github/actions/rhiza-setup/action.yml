@@ -1,0 +1,38 @@
+# Consumer-owned setup hook (not synced from rhiza).
+#
+# rhiza's reusable CI runs this before every gate when the repository variable
+# RHIZA_SETUP_ENABLED is "true", passing the RHIZA_SETUP_CREDENTIALS secret as
+# `credentials`. Here that secret holds the full text of a MOSEK license file
+# (mosek.lic); this writes it to the runner and points MOSEK at it.
+#
+#   gh variable set RHIZA_SETUP_ENABLED --body true
+#   gh secret set RHIZA_SETUP_CREDENTIALS < mosek.lic
+#   gh secret set RHIZA_SETUP_CREDENTIALS --app dependabot < mosek.lic
+name: Provision MOSEK license
+description: Write the MOSEK license from RHIZA_SETUP_CREDENTIALS and export MOSEKLM_LICENSE_FILE.
+inputs:
+  purpose:
+    description: Job requesting setup.
+    required: true
+  credentials:
+    description: Full text of the MOSEK license file (mosek.lic).
+    required: false
+runs:
+  using: composite
+  steps:
+    - name: Write MOSEK license
+      shell: bash
+      env:
+        MOSEK_LICENSE: ${{ inputs.credentials }}
+        PURPOSE: ${{ inputs.purpose }}
+      run: |
+        if [ -z "$MOSEK_LICENSE" ]; then
+          echo "::error::RHIZA_SETUP_CREDENTIALS is empty; it must hold the MOSEK license file (job: $PURPOSE)."
+          exit 1
+        fi
+        license_dir="$RUNNER_TEMP/mosek"
+        mkdir -p "$license_dir"
+        printf '%s\n' "$MOSEK_LICENSE" > "$license_dir/mosek.lic"
+        chmod 600 "$license_dir/mosek.lic"
+        echo "MOSEKLM_LICENSE_FILE=$license_dir/mosek.lic" >> "$GITHUB_ENV"
+        echo "MOSEK license provisioned for job: $PURPOSE"

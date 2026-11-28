@@ -26,42 +26,15 @@ import numpy as np
 import pandas as pd
 from numpy.typing import ArrayLike
 
+from pymosek._bounds import Bound, bounded, check_bound
+
 if TYPE_CHECKING:
     from pymosek._problem import Problem
-
-Bound = tuple[float | None, float | None]
-
-
-def _check_bound(name: str, bound: Bound) -> None:
-    """Validate a ``(lower, upper)`` pair where either side may be ``None``."""
-    lower, upper = bound
-    if lower is None and upper is None:
-        msg = f"{name}: give a lower bound, an upper bound, or both"
-        raise ValueError(msg)
-    for side in (lower, upper):
-        if side is not None and math.isnan(side):
-            msg = f"{name}: bounds must not be NaN"
-            raise ValueError(msg)
-    if lower is not None and upper is not None and lower > upper:
-        msg = f"{name}: lower bound {lower} exceeds upper bound {upper}"
-        raise ValueError(msg)
 
 
 def _is_real(value: object) -> TypeGuard[float]:
     """True for a plain real number (int, float, numpy scalar), False for arrays/Series."""
     return isinstance(value, numbers.Real)
-
-
-def _bounded(problem: Problem, expr: mf.Expression, bound: Bound) -> None:
-    """Constrain a scalar expression to ``bound``."""
-    lower, upper = bound
-    if lower is not None and upper is not None and lower == upper:
-        problem.model.constraint(expr, mf.Domain.equalsTo(lower))
-        return
-    if lower is not None:
-        problem.model.constraint(expr, mf.Domain.greaterThan(lower))
-    if upper is not None:
-        problem.model.constraint(expr, mf.Domain.lessThan(upper))
 
 
 class Constraint(ABC):
@@ -150,7 +123,7 @@ class PositionBounds(Constraint):
             msg = "PositionBounds: give lower, upper, or both"
             raise ValueError(msg)
         if _is_real(self.lower) and _is_real(self.upper):
-            _check_bound("PositionBounds", (float(self.lower), float(self.upper)))
+            check_bound("PositionBounds", (float(self.lower), float(self.upper)))
 
     def _side(self, problem: Problem, value: float | ArrayLike | pd.Series, name: str) -> np.ndarray:
         """Expand a scalar to all assets, or align a per-asset bound."""
@@ -195,7 +168,7 @@ class GroupLimits(Constraint):
             if group not in known:
                 msg = f"GroupLimits: group {group!r} has no assets"
                 raise ValueError(msg)
-            _check_bound(f"GroupLimits[{group!r}]", bound)
+            check_bound(f"GroupLimits[{group!r}]", bound)
 
     def _membership(self, problem: Problem) -> pd.Series:
         """Return each asset's group, ordered like the problem's assets (NaN if none)."""
@@ -216,4 +189,4 @@ class GroupLimits(Constraint):
         membership = self._membership(problem).to_numpy()
         for group, bound in self.bounds.items():
             members = np.flatnonzero(membership == group)
-            _bounded(problem, mf.Expr.sum(problem.weights.pick(members.tolist())), bound)
+            bounded(problem, mf.Expr.sum(problem.weights.pick(members.tolist())), bound)

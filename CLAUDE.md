@@ -36,6 +36,7 @@ src/pymosek/      # the package (src layout)
   portfolio.py    # long-only Markowitz (risk-aversion objective)
   factor.py       # cash-neutral, vol-capped (<=10%), leverage-capped (<=5) portfolio under a factor model;
                   #   formulation="exposure" (y = B'w, default) | "direct" (L'B'w in the cone); build_model() needs no license
+  _bounds.py      # shared (lower, upper) bound helpers and factor-input checks (constraint, risk, factor)
   _linalg.py      # psd_factor: PSD square root via eigh (shared)
 tests/            # pytest suite (testpaths = tests)
 docs/             # MkDocs sources; docs/index.md includes README.md

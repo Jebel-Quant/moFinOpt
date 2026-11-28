@@ -25,6 +25,62 @@ make install
 
 ## Usage
 
+### Quick start
+
+Describe the risk with a model from `risk`, pick an objective from `objective`, and
+list the constraints. Risk limits come from the risk model itself. Inputs are pandas
+objects labelled by ticker (plain arrays work too), and the result is labelled the
+same way. No cones are involved.
+
+```pycon
+>>> import pandas as pd
+>>> from pymosek import constraint, objective, optimize, risk
+>>> assets = ["AAA", "BBB", "CCC", "DDD"]
+>>> exposures = pd.DataFrame({"market": [1.2, 0.9, 1.0, 0.7], "value": [0.5, -0.3, 0.1, -0.6]}, index=assets)
+>>> factor_covariance = pd.DataFrame([[0.03, 0.0], [0.0, 0.01]], index=["market", "value"], columns=["market", "value"])
+>>> specific_variance = pd.Series([0.02, 0.03, 0.01, 0.02], index=assets)
+>>> expected_returns = pd.Series([0.08, 0.04, 0.07, 0.03], index=assets)
+>>> model = risk.FactorRiskModel(exposures, factor_covariance, specific_variance)
+>>> result = optimize(
+...     model,
+...     objective.MaximizeReturn(expected_returns),
+...     [
+...         constraint.CashNeutral(),
+...         constraint.MaxLeverage(2),
+...         model.max_volatility(0.10),
+...         model.exposure_bounds({"market": (0, 0)}),
+...     ],
+... )
+>>> result.weights.round(2)
+AAA   -0.24
+BBB   -0.39
+CCC    0.65
+DDD   -0.03
+Name: weight, dtype: float64
+>>> round(result.expected_return, 4), round(result.volatility, 3), round(result.gross_leverage, 2)
+(0.0104, 0.1, 1.3)
+>>> bool(abs(result.factor_exposures["market"]) < 1e-6)
+True
+
+```
+
+| Namespace | Contents |
+|---|---|
+| `risk` | `SampleCovariance(cov)`, `FactorRiskModel(B, F, d)`. Their limits are `model.max_volatility(limit)` and, for factor models, `model.exposure_bounds({factor: (lo, hi)})`. |
+| `objective` | `MaximizeReturn(mu)`, `MinimizeRisk()`, `MeanVariance(mu, risk_aversion)` |
+| `constraint` | `LongOnly()`, `FullyInvested()`, `Budget(total)`, `CashNeutral()`, `MaxLeverage(limit)`, `PositionBounds(lower, upper)`, `GroupLimits(groups, bounds)` |
+
+`optimize` returns a `PortfolioResult` with `weights`, `expected_return`, `volatility`,
+`gross_leverage`, `net_exposure` and, for factor models, `factor_exposures`. If no
+optimal portfolio exists, it raises `OptimizationError` and says why (for example,
+infeasible constraints, or a missing risk limit).
+
+`examples/long_only_markowitz.py` and `examples/cash_neutral_factor.py` rebuild the
+two cone-level functions below with this API. The tests check that they give the
+same portfolios.
+
+### Cone-level examples
+
 `pymosek.long_only_markowitz(mean, covariance, risk_aversion=1.0)` returns fully
 invested, long-only mean-variance weights. It maximises
 `mean' w - (risk_aversion / 2) * w' covariance w` subject to `sum(w) = 1` and `w >= 0`,

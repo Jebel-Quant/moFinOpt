@@ -37,6 +37,7 @@ import mosek.fusion as mf
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from pymosek._bounds import check_exposures, check_factor_covariance, check_specific_variance
 from pymosek._linalg import psd_factor
 
 Formulation = Literal["exposure", "direct"]
@@ -58,20 +59,9 @@ def _validate(
     if mu.ndim != 1 or mu.size < 2:
         msg = "mean must be a 1-D array with at least two assets"
         raise ValueError(msg)
-    n = mu.size
-    if b.ndim != 2 or b.shape[0] != n or b.shape[1] == 0:
-        msg = f"exposures must have shape ({n}, k) with k >= 1, got {b.shape}"
-        raise ValueError(msg)
-    k = b.shape[1]
-    if f.shape != (k, k):
-        msg = f"factor_covariance must have shape ({k}, {k}), got {f.shape}"
-        raise ValueError(msg)
-    if d.shape != (n,):
-        msg = f"specific_variance must have shape ({n},), got {d.shape}"
-        raise ValueError(msg)
-    if not np.all(d >= 0):
-        msg = "specific_variance must be non-negative"
-        raise ValueError(msg)
+    check_exposures(b, mu.size)
+    check_factor_covariance(f, b.shape[1])
+    check_specific_variance(d, mu.size)
     return mu, b, f, d
 
 

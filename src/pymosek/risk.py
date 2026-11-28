@@ -27,9 +27,17 @@ import numpy as np
 import pandas as pd
 from numpy.typing import ArrayLike, NDArray
 
+from pymosek._bounds import (
+    Bound,
+    bounded,
+    check_bound,
+    check_exposures,
+    check_factor_covariance,
+    check_specific_variance,
+)
 from pymosek._linalg import psd_factor
 from pymosek._problem import align
-from pymosek.constraint import Bound, Constraint, _bounded, _check_bound
+from pymosek.constraint import Constraint
 
 if TYPE_CHECKING:
     from pymosek._problem import Problem
@@ -169,9 +177,7 @@ class FactorRiskModel(RiskModel):
     ) -> None:
         """Validate and align the three inputs."""
         b = np.asarray(exposures, dtype=np.float64)
-        if b.ndim != 2 or 0 in b.shape:
-            msg = f"exposures must be a non-empty (assets x factors) matrix, got shape {b.shape}"
-            raise ValueError(msg)
+        check_exposures(b)
         n, k = b.shape
         super().__init__(_labels(exposures, n))
         self._factors = exposures.columns if isinstance(exposures, pd.DataFrame) else pd.RangeIndex(k)
@@ -186,14 +192,10 @@ class FactorRiskModel(RiskModel):
                 msg = f"factor_covariance labels do not match the exposures' factors: {error}"
                 raise ValueError(msg) from None
         f = np.asarray(factor_covariance, dtype=np.float64)
-        if f.shape != (k, k):
-            msg = f"factor_covariance must have shape ({k}, {k}), got {f.shape}"
-            raise ValueError(msg)
+        check_factor_covariance(f, k)
 
         d = align(specific_variance, self.assets, "specific_variance")
-        if not np.all(d >= 0):
-            msg = "specific_variance must be non-negative"
-            raise ValueError(msg)
+        check_specific_variance(d, n)
 
         self._b, self._f, self._d = b, f, d
         self._chol_t = psd_factor(f, "factor_covariance").T  # L', with F = L L'
@@ -260,7 +262,7 @@ class _ExposureBounds(Constraint):
             msg = f"exposure_bounds: unknown factors {unknown}; the model has {list(model.factors)}"
             raise ValueError(msg)
         for factor, bound in bounds.items():
-            _check_bound(f"exposure_bounds[{factor!r}]", bound)
+            check_bound(f"exposure_bounds[{factor!r}]", bound)
         self.model = model
         self.bounds = bounds
 
@@ -275,4 +277,4 @@ class _ExposureBounds(Constraint):
             raise ValueError(msg)
         y = self.model._factor_exposure(problem)
         for factor, bound in self.bounds.items():
-            _bounded(problem, y.index(self.model.factors.get_loc(factor)), bound)
+            bounded(problem, y.index(self.model.factors.get_loc(factor)), bound)

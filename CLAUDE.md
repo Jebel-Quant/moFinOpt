@@ -43,6 +43,7 @@ docs/             # MkDocs sources; docs/index.md includes README.md
   notebooks/      # marimo notebooks (PEP 723 headers, pymosek as a path source) for both new-API examples;
                   #   rhiza's MARIMO workflow runs them with `uv run --script`, the book exports them to HTML
 examples/         # compare_factor_formulations.py: size + timing of both factor formulations (needs a license)
+                  # min_variance.py: model-agnostic min-variance, incl. a user-defined RiskModel subclass
 ```
 
 ## High-level API rules

@@ -28,11 +28,12 @@ Run bare `make <target>`. Never call `.venv/bin/…` directly.
 src/pymosek/      # the package (src layout)
   risk.py         # high-level API: RiskModel ABC, SampleCovariance, FactorRiskModel; risk limits are methods
                   #   (model.max_volatility(x), factor_model.exposure_bounds({...})) returning Constraints
-  objective.py    # MaximizeReturn, MinimizeRisk, MeanVariance; penalties L1Penalty, L2Penalty, TradingCost,
-                  #   MarketImpact (power cone) combine as
+  objective.py    # MaximizeReturn, MinimizeRisk, MeanVariance, MeanVolatility (mu'w - delta * vol);
+                  #   penalties L1Penalty, L2Penalty, TradingCost, MarketImpact (power cone) combine as
                   #   `objective - penalty` (maximised) / `objective + penalty` (minimised) into Penalized
   constraint.py   # LongOnly, FullyInvested, Budget, CashNeutral, MaxLeverage (opt. margins), PositionBounds,
-                  #   GroupLimits, MaxTopHoldings, MaxConcentration, MaxTurnover, MaxShort (total short),
+                  #   GroupLimits, MaxTopHoldings, MaxConcentration, MaxTurnover, MinReturn (mu'w >= target),
+                  #   MaxShort (total short),
                   #   Collateral (shorts <= ratio * longs, ratio in [0, 1]); Cash (risk-free position, applied
                   #   first: budgets count it via Problem.total_weight, objectives earn it via Problem.expected_return)
                   #   SelfFinancing (weights + cash + costs = total; needs Cash; result charges the exact cost and

@@ -12,6 +12,7 @@ Penalized(objective=MinimizeRisk(), penalties=(L1Penalty(strength=0.01, target=N
 
 from __future__ import annotations
 
+import math
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -278,6 +279,40 @@ class MeanVariance(Objective):
         else:
             penalty = mf.Expr.mul(0.5, mf.Expr.mul(swept, problem.variance()))
         return mf.Expr.sub(problem.expected_return(mu), penalty)
+
+
+@dataclass(frozen=True, eq=False)
+class MeanVolatility(Objective):
+    """Maximise ``mu' w - risk_aversion * volatility``.
+
+    The penalty is on volatility, not variance (MOSEK Portfolio Cookbook, eq. 2.4 and its
+    conic form 2.9). For normally distributed returns with ``risk_aversion`` a z-score
+    (1.645 for 95%), the objective is a return quantile, minus the value at risk.
+
+    Every optimum is also a :class:`MeanVariance` optimum, with risk aversion
+    ``risk_aversion / volatility``. Both terms scale linearly with the weights, though,
+    which has two consequences. If some allowed direction earns more than
+    ``risk_aversion`` per unit of volatility, the optimum is unbounded unless a
+    leverage, position or risk limit stops it. And with
+    :class:`~pymosek.constraint.Cash` the optimum is at an end: all cash, or as much in
+    risky assets as the other constraints allow (Cookbook, section 13.3). Use
+    :class:`MeanVariance` to trade off cash against risky assets.
+    ``risk_aversion=0`` is :class:`MaximizeReturn`.
+    """
+
+    expected_returns: Vector
+    risk_aversion: float = 1.0
+
+    def __post_init__(self) -> None:
+        """Require a finite, non-negative risk aversion."""
+        if not (self.risk_aversion >= 0 and math.isfinite(self.risk_aversion)):
+            msg = "MeanVolatility: risk_aversion must be finite and non-negative"
+            raise ValueError(msg)
+
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return ``mu' w - delta t`` with ``t >= volatility``."""
+        mu = problem.align(self.expected_returns, "expected_returns")
+        return mf.Expr.sub(problem.expected_return(mu), mf.Expr.mul(float(self.risk_aversion), problem.volatility()))
 
 
 @dataclass(frozen=True, eq=False)

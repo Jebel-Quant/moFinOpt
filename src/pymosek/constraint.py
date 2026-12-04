@@ -283,6 +283,31 @@ class MaxConcentration(Constraint):
         problem.model.constraint(s, mf.Domain.lessThan(self.limit))
 
 
+@dataclass(frozen=True, eq=False)
+class MinReturn(Constraint):
+    """Expected return ``mu' w`` is at least ``target``.
+
+    ``expected_returns`` is a mapping from asset to expected return (matched by label),
+    or an array in asset order. With :class:`~pymosek.constraint.Cash` the cash earns
+    its rate here too. Paired with ``objective.MinimizeRisk()`` it gives the
+    minimum-risk portfolio for a target return (MOSEK Portfolio Cookbook, eq. 2.1).
+    """
+
+    expected_returns: Vector
+    target: float
+
+    def __post_init__(self) -> None:
+        """Require a finite target."""
+        if not math.isfinite(self.target):
+            msg = "MinReturn: target must be finite"
+            raise ValueError(msg)
+
+    def _apply(self, problem: Problem) -> None:
+        """Add ``mu' w (+ rate * cash) >= target``."""
+        mu = problem.align(self.expected_returns, "MinReturn.expected_returns")
+        problem.model.constraint(problem.expected_return(mu), mf.Domain.greaterThan(float(self.target)))
+
+
 @dataclass(frozen=True)
 class MaxTurnover(Constraint):
     """Turnover ``sum(|w - initial_weights|)`` is at most ``limit``.

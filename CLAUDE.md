@@ -32,7 +32,8 @@ src/pymosek/      # the package (src layout)
                   #   MarketImpact (power cone) combine as
                   #   `objective - penalty` (maximised) / `objective + penalty` (minimised) into Penalized
   constraint.py   # LongOnly, FullyInvested, Budget, CashNeutral, MaxLeverage (opt. margins), PositionBounds,
-                  #   GroupLimits, MaxTopHoldings, MaxConcentration, MaxTurnover; Cash (risk-free position, applied
+                  #   GroupLimits, MaxTopHoldings, MaxConcentration, MaxTurnover, MaxShort (total short),
+                  #   Collateral (shorts <= ratio * longs, ratio in [0, 1]); Cash (risk-free position, applied
                   #   first: budgets count it via Problem.total_weight, objectives earn it via Problem.expected_return)
                   #   SelfFinancing (weights + cash + costs = total; needs Cash; result charges the exact cost and
                   #   returns any solver overpayment to cash)

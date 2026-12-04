@@ -194,6 +194,17 @@ class Problem:
 
         return self.cached("gross", build)
 
+    def short_part(self) -> mf.Variable:
+        """Variable ``t`` with ``t >= max(-w, 0)`` elementwise (so ``sum(t)`` bounds the total short)."""
+
+        def build() -> mf.Variable:
+            """Create ``t >= 0`` and ``t >= -w``."""
+            t = self.model.variable("short", len(self.assets), mf.Domain.greaterThan(0.0))
+            self.model.constraint(mf.Expr.add(t, self.weights), mf.Domain.greaterThan(0.0))
+            return t
+
+        return self.cached("short", build)
+
     def absolute(self, expr: mf.Expression) -> mf.Variable:
         """New variable ``u`` with ``u >= |expr|`` elementwise, for a per-asset ``expr``."""
         u = self.model.variable(len(self.assets), mf.Domain.greaterThan(0.0))

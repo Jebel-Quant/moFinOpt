@@ -27,7 +27,8 @@ Run bare `make <target>`. Never call `.venv/bin/…` directly.
 ```
 src/pymosek/      # the package (src layout)
   risk.py         # high-level API: RiskModel ABC, SampleCovariance, FactorRiskModel; risk limits are methods
-                  #   (model.max_volatility(x), factor_model.exposure_bounds({...})) returning Constraints
+                  #   (model.max_volatility(x), factor_model.exposure_bounds({...}), max_factor_volatility,
+                  #   max_specific_volatility) returning Constraints; caps use Problem.cap_norm on the risk-vector parts
   objective.py    # MaximizeReturn, MinimizeRisk, MeanVariance; penalties L1Penalty, L2Penalty, TradingCost,
                   #   MarketImpact (power cone) combine as
                   #   `objective - penalty` (maximised) / `objective + penalty` (minimised) into Penalized

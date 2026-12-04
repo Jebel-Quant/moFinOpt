@@ -65,7 +65,7 @@ True
 
 | Namespace | Contents |
 |---|---|
-| `risk` | `SampleCovariance(cov, assets=...)`, `FactorRiskModel(B, F, d, assets=..., factors=...)`. Their limits are `model.max_volatility(limit)` and, for factor models, `model.exposure_bounds({factor: (lo, hi)})`. |
+| `risk` | `SampleCovariance(cov, assets=...)`, `FactorRiskModel(B, F, d, assets=..., factors=...)`. Their limits are `model.max_volatility(limit)` and, for factor models, `model.exposure_bounds({factor: (lo, hi)})`, `model.max_factor_volatility(limit)` and `model.max_specific_volatility(limit)`; `model.factor_volatility(w)` and `model.specific_volatility(w)` split a portfolio's risk. |
 | `objective` | `MaximizeReturn(mu)`, `MinimizeRisk()`, `MeanVariance(mu, risk_aversion)`. Penalties `L1Penalty(strength, target=None)` and `L2Penalty(strength, target=None)`, and the transaction costs `TradingCost(buy, sell=None)` and `MarketImpact(coefficient, exponent=1.5)`, are subtracted from a maximised objective (`MeanVariance(mu, 2) - TradingCost(0.001)`) or added to a minimised one (`MinimizeRisk() + L2Penalty(0.1)`). |
 | `constraint` | `LongOnly()`, `FullyInvested()`, `Budget(total)`, `CashNeutral()`, `MaxLeverage(limit, margins=None)`, `PositionBounds(lower, upper)`, `GroupLimits(groups, bounds)`, `MaxTopHoldings(count, limit)`, `MaxConcentration(limit)`, `MaxTurnover(limit)`, `MaxShort(limit)` (total short), `Collateral(ratio)` (shorts at most `ratio` times longs, `0 <= ratio <= 1`), `Cash(rate, lower=0, upper=None)` for a risk-free position that budget constraints count and return objectives earn interest on, and `SelfFinancing(costs, total=1)`, which replaces `FullyInvested` to pay `TradingCost`/`MarketImpact` out of the portfolio (needs `Cash`) |
 

@@ -9,6 +9,7 @@ repo_name: "Jebel-Quant/pyMosek"
 nav:
   - Home: index.md
   - Examples: examples.md
+  - MOSEK guide: guide.md
   - API reference: api.md
   - Development:
       - Rhiza: development/rhiza.md

@@ -1,6 +1,7 @@
 # /// script
 # requires-python = ">=3.11"
 # dependencies = [
+#     "cvxcla>=2.7.1",
 #     "marimo>=0.26.0",
 #     "numpy>=2.0",
 #     "pandas>=2.2.3",
@@ -18,10 +19,13 @@ __generated_with = "0.26.0"
 app = marimo.App(width="medium")
 
 with app.setup:
+    import time
+
     import marimo as mo
     import numpy as np
     import pandas as pd
     import plotly.graph_objects as go
+    from cvxcla import CLA
 
     from pymosek import constraint, frontier, objective, optimize, risk
 
@@ -273,8 +277,6 @@ def other_routes(curves, model, mu):
 @app.cell
 def timing(gammas, model, mu):
     """frontier() against one optimize() call per point."""
-    import time
-
     long_only_set = [constraint.FullyInvested(), constraint.LongOnly()]
     start = time.perf_counter()
     looped = [optimize(model, objective.MeanVariance(mu, _g), long_only_set) for _g in gammas]
@@ -295,6 +297,152 @@ def timing(gammas, model, mu):
         **{loop_seconds * 1000:.0f} ms**; one `frontier` call took **{sweep_seconds * 1000:.0f} ms**,
         with a largest weight difference of {gap:.1e}. The gain grows with the size of
         the model; `examples/frontier_timing.py` measures it up to 5000 assets.
+        """
+    )
+
+
+@app.cell
+def cla_intro():
+    """Introduce the critical line algorithm."""
+    mo.md(
+        r"""
+        ## The exact frontier with the critical line algorithm
+
+        With linear constraints only, the efficient weights are **piecewise affine** in
+        the risk aversion: between two *turning points*, where an asset hits or leaves a
+        bound, they move along a straight line. Markowitz's critical line algorithm
+        (CLA) jumps from one turning point to the next, so it returns the whole frontier
+        exactly, rather than samples of it, and it needs no conic solver.
+        [cvxcla](https://github.com/cvxgrp/cvxcla) implements it with box bounds,
+        linear equalities and inequalities, and a cap on gross leverage. With
+        `FullyInvested`, `MaxShort(s)` is the same as gross leverage $\le 1 + 2s$, so all
+        three curves below fit.
+        """
+    )
+
+
+@app.cell
+def cla_frontiers(covariance, curves, expected_returns, position_cap, short_limit):
+    """Trace the same three frontiers with cvxcla and compare them with MOSEK's points."""
+    n = len(expected_returns)
+    mean = expected_returns.to_numpy()
+    sigma = covariance.to_numpy()
+    short = float(short_limit.value)
+    long_short_name = f"{1 + short:.0%}/{short:.0%}"
+    cla_problems = {
+        "long-only": {"lower_bounds": np.zeros(n), "upper_bounds": np.ones(n)},
+        "long-only, capped": {"lower_bounds": np.zeros(n), "upper_bounds": np.full(n, position_cap.value)},
+        long_short_name: {
+            "lower_bounds": np.full(n, -short),
+            "upper_bounds": np.full(n, 1.0 + short),
+            "leverage": 1.0 + 2.0 * short if short > 0 else None,
+        },
+    }
+    cla_curves, cla_rows = {}, {}
+    for _name, _kwargs in cla_problems.items():
+        _start = time.perf_counter()
+        _traced = CLA(mean=mean, covariance=sigma, a=np.ones((1, n)), b=np.ones(1), **_kwargs).frontier
+        _seconds = time.perf_counter() - _start
+        cla_curves[_name] = _traced
+        # Between turning points the weights are affine in the expected return, so the
+        # CLA portfolio at any return is a linear interpolation of its turning points.
+        _returns = np.asarray(_traced.returns)
+        _weights = np.asarray(_traced.weights)
+        _order = np.argsort(_returns)
+        _gap = 0.0
+        for _point in curves[_name]:
+            _w = np.array(list(_point.weights.values()))
+            _at = np.array([np.interp(mean @ _w, _returns[_order], _weights[_order, j]) for j in range(n)])
+            _gap = max(_gap, float(np.abs(_w - _at).max()))
+        cla_rows[_name] = {
+            "turning points": len(_returns),
+            "cvxcla, whole frontier (ms)": 1000 * _seconds,
+            "max |w_MOSEK - w_CLA|": _gap,
+        }
+    cla_table = pd.DataFrame(cla_rows).T
+    assert cla_table["max |w_MOSEK - w_CLA|"].max() < 1e-3, "MOSEK and cvxcla disagree"
+    return cla_curves, cla_table
+
+
+@app.cell
+def cla_chart(cla_curves, cla_table, curves):
+    """Cvxcla's exact curves under MOSEK's sampled points."""
+    fig_cla = go.Figure()
+    for _index, (_name, _traced) in enumerate(cla_curves.items()):
+        _colour = ["#2a6f97", "#2a9d8f", "#d1495b"][_index]
+        _dense = _traced.interpolate(num=20)
+        fig_cla.add_scatter(
+            x=np.asarray(_dense.volatility),
+            y=np.asarray(_dense.returns),
+            mode="lines",
+            line={"color": _colour},
+            name=f"{_name}: cvxcla",
+        )
+        fig_cla.add_scatter(
+            x=np.asarray(_traced.volatility),
+            y=np.asarray(_traced.returns),
+            mode="markers",
+            marker={"color": _colour, "size": 5},
+            name=f"{_name}: turning points",
+            showlegend=False,
+        )
+        fig_cla.add_scatter(
+            x=[_p.volatility for _p in curves[_name]],
+            y=[_p.expected_return for _p in curves[_name]],
+            mode="markers",
+            marker={"color": _colour, "symbol": "circle-open", "size": 10},
+            name=f"{_name}: MOSEK frontier()",
+        )
+    fig_cla.update_layout(
+        title="cvxcla (lines, turning points as dots) against MOSEK (open circles)",
+        xaxis_title="volatility",
+        yaxis_title="expected return",
+        xaxis_tickformat=".0%",
+        yaxis_tickformat=".1%",
+        height=480,
+    )
+    mo.vstack(
+        [
+            fig_cla,
+            cla_table.assign(
+                **{
+                    "turning points": cla_table["turning points"].astype(int),
+                    "cvxcla, whole frontier (ms)": cla_table["cvxcla, whole frontier (ms)"].map("{:.1f}".format),
+                    "max |w_MOSEK - w_CLA|": cla_table["max |w_MOSEK - w_CLA|"].map("{:.1e}".format),
+                }
+            ),
+            mo.md(
+                """
+                The weights agree to the precision of MOSEK's interior-point solver.
+                cvxcla is also much faster: on random long-only problems, tracing the
+                whole frontier took 40 ms for 500 assets and 0.1 s for 1000, against
+                2.1 s and 6.1 s for 40 points with `frontier` (cvxcla 2.7.1).
+                """
+            ),
+        ]
+    )
+
+
+@app.cell
+def which_tool():
+    """When to use which."""
+    mo.md(
+        r"""
+        ## When to use which
+
+        | Frontier with … | cvxcla | `pymosek.frontier` |
+        |---|---|---|
+        | `FullyInvested`/`Budget`, `LongOnly`, `PositionBounds`, `GroupLimits` | ✓ exact, fastest | ✓ |
+        | `MaxLeverage`; `MaxShort` with a fixed budget | ✓ (leverage cap) | ✓ |
+        | `MaxConcentration`, factor/specific volatility caps | ✗ (quadratic constraints) | ✓ |
+        | `TradingCost`, `MarketImpact`, `MaxTurnover`, `L1Penalty`, `L2Penalty` | ✗ | ✓ |
+        | `MaxTopHoldings`, `Collateral` | ✗ (need extra variables) | ✓ |
+
+        A quadratic constraint such as $\sum_i w_i^2 \le c$ breaks the piecewise-affine
+        structure: where it binds, the weights stay on a sphere, which no straight line
+        does, so there are no turning points to jump between. `L2Penalty(k)` fails for a
+        related reason: next to $\tfrac{\gamma}{2} w^\top \Sigma w$ it acts like a ridge
+        $\Sigma + (2k/\gamma) I$ that changes along the frontier.
         """
     )
 

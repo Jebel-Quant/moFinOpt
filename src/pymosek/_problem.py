@@ -7,6 +7,7 @@ expressed in portfolio terms.
 
 from __future__ import annotations
 
+import numbers
 from collections.abc import Callable, Hashable, Iterable, Mapping
 from typing import TYPE_CHECKING, Any, cast
 
@@ -156,6 +157,12 @@ class Problem:
         """The solved cash position, or ``None`` without one (call after solving)."""
         return None if self.cash is None else float(self.cash.level()[0])
 
+    def per_asset(self, values: float | Vector, name: str) -> NDArray[np.float64]:
+        """Expand a single number to every asset, or align a per-asset ``values``; see :func:`align`."""
+        if isinstance(values, numbers.Real):
+            return np.full(len(self.assets), float(values))
+        return self.align(values, name)
+
     def gross(self) -> mf.Variable:
         """Variable ``z`` with ``z >= |w|`` elementwise (so ``sum(z)`` is gross leverage)."""
 
@@ -196,6 +203,37 @@ class Problem:
     def trade_size(self, who: str) -> mf.Variable:
         """Variable ``u`` with ``u >= |w - initial_weights|`` (so ``sum(u)`` is turnover)."""
         return self.cached("trade_size", lambda: self.absolute(self.trades(who)))
+
+    def trade_parts(self, who: str) -> tuple[mf.Variable, mf.Variable]:
+        """Variables ``(buys, sells) >= 0`` with ``buys - sells = w - initial_weights``.
+
+        The split is not unique, but any cost with positive rates on both parts is
+        smallest when an asset is only bought or only sold, so minimising it recovers
+        the real trades.
+        """
+
+        def build() -> tuple[mf.Variable, mf.Variable]:
+            """Create the two parts and tie them to the trade."""
+            n = len(self.assets)
+            buys = self.model.variable("buys", n, mf.Domain.greaterThan(0.0))
+            sells = self.model.variable("sells", n, mf.Domain.greaterThan(0.0))
+            self.model.constraint(mf.Expr.sub(mf.Expr.sub(buys, sells), self.trades(who)), mf.Domain.equalsTo(0.0))
+            return buys, sells
+
+        return self.cached("trade_parts", build)
+
+    def power_of_abs(self, expr: mf.Expression, exponent: float) -> mf.Variable:
+        """New variable ``s`` with ``s_i >= |expr_i|^exponent`` (``exponent > 1``), per asset.
+
+        Each row ``(s_i, 1, expr_i)`` is in the power cone ``s^(1/p) * 1^(1 - 1/p) >= |x|``.
+        """
+        n = len(self.assets)
+        s = self.model.variable(n, mf.Domain.greaterThan(0.0))
+        self.model.constraint(
+            mf.Expr.hstack(s, mf.Expr.constTerm(n, 1.0), expr),
+            mf.Domain.inPPowerCone(1.0 / exponent),
+        )
+        return s
 
     def squared_norm(self, expr: mf.Expression) -> mf.Variable:
         """New variable ``s`` with ``s >= ||expr||^2``: ``(s, 1/2, expr) in Qr``."""

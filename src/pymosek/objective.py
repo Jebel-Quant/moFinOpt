@@ -18,6 +18,8 @@ from typing import TYPE_CHECKING
 
 import mosek.fusion as mf
 
+from pymosek._bounds import check_non_negative
+
 if TYPE_CHECKING:
     from pymosek._problem import Problem, Vector
 
@@ -90,6 +92,67 @@ class L2Penalty(Penalty):
         """Return ``strength * s`` with ``s >= ||w - target||^2``."""
         s = problem.squared_norm(problem.offset(self.target, "L2Penalty.target"))
         return mf.Expr.mul(float(self.strength), s)
+
+
+@dataclass(frozen=True, eq=False)
+class TradingCost(Penalty):
+    """Linear transaction cost ``buy' (bought) + sell' (sold)`` on the trade ``w - initial_weights``.
+
+    ``buy`` and ``sell`` are costs per unit of weight traded (``0.001`` is 10 basis
+    points): one number for every asset, or per asset (a mapping matched by label,
+    every asset required, or an array in asset order). ``sell`` defaults to ``buy``.
+    Needs the current holdings: pass ``initial_weights=`` to :func:`pymosek.optimize`.
+
+    The cost is charged in the objective, in the same units as returns (MOSEK
+    Portfolio Cookbook, section 6.1). It is not deducted from the budget.
+    """
+
+    buy: float | Vector
+    sell: float | Vector | None = None
+
+    def __post_init__(self) -> None:
+        """Require finite, non-negative rates."""
+        check_non_negative("TradingCost: buy", self.buy)
+        check_non_negative("TradingCost: sell", self.sell)
+
+    def _cost(self, problem: Problem) -> mf.Expression:
+        """Return ``buy' buys + sell' sells`` with ``buys - sells = w - initial_weights``."""
+        buys, sells = problem.trade_parts("TradingCost")
+        buy = problem.per_asset(self.buy, "TradingCost.buy")
+        sell = buy if self.sell is None else problem.per_asset(self.sell, "TradingCost.sell")
+        return mf.Expr.add(mf.Expr.dot(buy, buys), mf.Expr.dot(sell, sells))
+
+
+@dataclass(frozen=True, eq=False)
+class MarketImpact(Penalty):
+    """Market impact cost ``sum(coefficient_i * |w_i - initial_i|^exponent)``.
+
+    Large trades move the price against you, so their cost grows faster than the
+    trade: with the default ``exponent=1.5`` (the square-root impact law), doubling a
+    trade costs 2.8 times as much. ``coefficient`` is one number for every asset or
+    per asset (a mapping matched by label, every asset required, or an array in asset
+    order); the cookbook sets it to ``c * sigma_i / (daily volume_i / portfolio
+    value)^(exponent - 1)``. Needs the current holdings: pass ``initial_weights=`` to
+    :func:`pymosek.optimize`.
+
+    Each asset's cost is a power cone (MOSEK Portfolio Cookbook, section 6.3).
+    """
+
+    coefficient: float | Vector
+    exponent: float = 1.5
+
+    def __post_init__(self) -> None:
+        """Require finite, non-negative coefficients and an exponent above one."""
+        check_non_negative("MarketImpact: coefficient", self.coefficient)
+        if not 1 < self.exponent < float("inf"):
+            msg = "MarketImpact: exponent must be finite and above 1 (use TradingCost for a linear cost)"
+            raise ValueError(msg)
+
+    def _cost(self, problem: Problem) -> mf.Expression:
+        """Return ``coefficient' s`` with ``s >= |w - initial_weights|^exponent``."""
+        coefficient = problem.per_asset(self.coefficient, "MarketImpact.coefficient")
+        s = problem.power_of_abs(problem.trades("MarketImpact"), float(self.exponent))
+        return mf.Expr.dot(coefficient, s)
 
 
 class Objective(ABC):

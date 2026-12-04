@@ -28,7 +28,8 @@ Run bare `make <target>`. Never call `.venv/bin/…` directly.
 src/pymosek/      # the package (src layout)
   risk.py         # high-level API: RiskModel ABC, SampleCovariance, FactorRiskModel; risk limits are methods
                   #   (model.max_volatility(x), factor_model.exposure_bounds({...})) returning Constraints
-  objective.py    # MaximizeReturn, MinimizeRisk, MeanVariance; penalties L1Penalty, L2Penalty combine as
+  objective.py    # MaximizeReturn, MinimizeRisk, MeanVariance; penalties L1Penalty, L2Penalty, TradingCost,
+                  #   MarketImpact (power cone) combine as
                   #   `objective - penalty` (maximised) / `objective + penalty` (minimised) into Penalized
   constraint.py   # LongOnly, FullyInvested, Budget, CashNeutral, MaxLeverage (opt. margins), PositionBounds,
                   #   GroupLimits, MaxTopHoldings, MaxConcentration, MaxTurnover; Cash (risk-free position, applied
@@ -36,8 +37,8 @@ src/pymosek/      # the package (src layout)
   optimizer.py    # optimize(risk_model, objective, constraints, *, initial_weights=None) -> PortfolioResult;
                   #   OptimizationError on failure. frontier(..., risk_aversions= | max_volatilities=) builds once
                   #   and re-solves with the value as a Fusion parameter (Problem.parameters)
-  _problem.py     # internal Fusion context: weights, current holdings, cached gross/trade_size/risk_vector/
-                  #   volatility/variance, absolute/squared_norm helpers, label alignment
+  _problem.py     # internal Fusion context: weights, current holdings, cash, cached gross/trade_size/trade_parts/
+                  #   risk_vector/volatility/variance, absolute/squared_norm/power_of_abs helpers, label alignment
   errors.py       # OptimizationError; LicenseError (subclass) when MOSEK can't check out a license
   portfolio.py    # long-only Markowitz (risk-aversion objective)
   factor.py       # cash-neutral, vol-capped (<=10%), leverage-capped (<=5) portfolio under a factor model;

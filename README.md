@@ -66,7 +66,7 @@ True
 | Namespace | Contents |
 |---|---|
 | `risk` | `SampleCovariance(cov, assets=...)`, `FactorRiskModel(B, F, d, assets=..., factors=...)`. Their limits are `model.max_volatility(limit)` and, for factor models, `model.exposure_bounds({factor: (lo, hi)})`. |
-| `objective` | `MaximizeReturn(mu)`, `MinimizeRisk()`, `MeanVariance(mu, risk_aversion)`. Penalties `L1Penalty(strength, target=None)` and `L2Penalty(strength, target=None)` are subtracted from a maximised objective (`MeanVariance(mu, 2) - L1Penalty(0.002)`) or added to a minimised one (`MinimizeRisk() + L2Penalty(0.1)`). |
+| `objective` | `MaximizeReturn(mu)`, `MinimizeRisk()`, `MeanVariance(mu, risk_aversion)`. Penalties `L1Penalty(strength, target=None)` and `L2Penalty(strength, target=None)`, and the transaction costs `TradingCost(buy, sell=None)` and `MarketImpact(coefficient, exponent=1.5)`, are subtracted from a maximised objective (`MeanVariance(mu, 2) - TradingCost(0.001)`) or added to a minimised one (`MinimizeRisk() + L2Penalty(0.1)`). |
 | `constraint` | `LongOnly()`, `FullyInvested()`, `Budget(total)`, `CashNeutral()`, `MaxLeverage(limit, margins=None)`, `PositionBounds(lower, upper)`, `GroupLimits(groups, bounds)`, `MaxTopHoldings(count, limit)`, `MaxConcentration(limit)`, `MaxTurnover(limit)` |
 
 `optimize` returns a `PortfolioResult` with `weights` (a `{asset: weight}` dict),
@@ -81,8 +81,9 @@ for `mosek.lic`.
 #### Rebalancing
 
 Pass the current holdings as `initial_weights=`. `constraint.MaxTurnover` then caps
-how much is traded, and `objective.L1Penalty(cost, target=current)` charges a linear
-cost per unit traded instead:
+how much is traded. Alternatively, charge for trading: `objective.TradingCost(rate)` is a
+linear cost per unit traded (with an optional separate `sell` rate), and
+`objective.MarketImpact(coefficient)` makes large trades disproportionately expensive:
 
 ```pycon
 >>> cov = [
@@ -104,7 +105,7 @@ cost per unit traded instead:
 ({'AAA': 0.2, 'BBB': 0.1, 'CCC': 0.3, 'DDD': 0.4}, 0.2)
 >>> costed = optimize(
 ...     model,
-...     objective.MeanVariance(expected_returns, 4.0) - objective.L1Penalty(0.01, target=current),
+...     objective.MeanVariance(expected_returns, 4.0) - objective.TradingCost(0.01),
 ...     long_only,
 ...     initial_weights=current,
 ... )

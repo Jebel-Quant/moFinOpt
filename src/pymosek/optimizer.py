@@ -11,7 +11,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from pymosek._problem import Problem, Vector, align, labelled
-from pymosek.constraint import Constraint
+from pymosek.constraint import Cash, Constraint
 from pymosek.errors import LicenseError, OptimizationError
 from pymosek.objective import MeanVariance, Objective, Penalized
 from pymosek.risk import FactorRiskModel, RiskModel
@@ -59,6 +59,8 @@ class PortfolioResult:
         factor_exposures: ``B' w`` as ``{factor: exposure}``, for factor risk models; else ``None``.
         turnover: ``sum(|w - initial_weights|)`` if ``optimize`` was given current
             holdings, else ``None``.
+        cash: The cash position if ``constraint.Cash`` allowed one, else ``None``.
+            ``expected_return`` includes the interest it earns.
 
     """
 
@@ -69,6 +71,7 @@ class PortfolioResult:
     net_exposure: float
     factor_exposures: dict[Hashable, float] | None
     turnover: float | None = None
+    cash: float | None = None
 
 
 def optimize(
@@ -105,7 +108,7 @@ def optimize(
     with mf.Model("pymosek") as model:
         problem = _build(model, risk_model, objective, constraints, initial_weights)
         w = _solved_weights(model, problem)
-        return _result(risk_model, objective, w, problem.initial)
+        return _result(risk_model, objective, w, problem)
 
 
 def frontier(
@@ -166,7 +169,7 @@ def frontier(
         for value in values:
             parameter.setValue(value)
             w = _solved_weights(model, problem, f" at {name}={value:g}")
-            results.append(_result(risk_model, objective, w, problem.initial))
+            results.append(_result(risk_model, objective, w, problem))
         return results
 
 
@@ -219,7 +222,8 @@ def _build(
     problem.parameters.update(parameters or {})
     if "max_volatility" in problem.parameters:
         problem.cap_volatility(problem.parameters["max_volatility"])
-    for item in constraints:
+    # The cash position must exist before any budget constraint counts it.
+    for item in sorted(constraints, key=lambda item: not isinstance(item, Cash)):
         item._apply(problem)
     objective._apply(problem)
     return problem
@@ -236,13 +240,15 @@ def _solved_weights(model: mf.Model, problem: Problem, where: str = "") -> NDArr
     return np.asarray(problem.weights.level(), dtype=np.float64)
 
 
-def _result(
-    risk_model: RiskModel, objective: Objective, w: NDArray[np.float64], initial: NDArray[np.float64] | None
-) -> PortfolioResult:
-    """Summarise the weights ``w`` as a :class:`PortfolioResult`."""
+def _result(risk_model: RiskModel, objective: Objective, w: NDArray[np.float64], problem: Problem) -> PortfolioResult:
+    """Summarise the solved weights ``w`` (and ``problem``'s cash) as a :class:`PortfolioResult`."""
+    initial = problem.initial
+    cash = problem.cash_level()
     expected_return = None
     if objective.expected_returns is not None:
         expected_return = float(align(objective.expected_returns, risk_model.assets, "expected_returns") @ w)
+        if cash is not None:
+            expected_return += problem.cash_rate * cash
     return PortfolioResult(
         weights=labelled(w, risk_model.assets),
         expected_return=expected_return,
@@ -251,4 +257,5 @@ def _result(
         net_exposure=float(w.sum()),
         factor_exposures=risk_model.factor_exposures(w) if isinstance(risk_model, FactorRiskModel) else None,
         turnover=None if initial is None else float(np.abs(w - initial).sum()),
+        cash=cash,
     )

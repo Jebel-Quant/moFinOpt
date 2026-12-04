@@ -55,7 +55,10 @@ class LongOnly(Constraint):
 
 @dataclass(frozen=True)
 class Budget(Constraint):
-    """Weights sum to ``total`` (1 for fully invested, 0 for cash-neutral)."""
+    """Weights sum to ``total`` (1 for fully invested, 0 for cash-neutral).
+
+    With a cash position (``constraint.Cash``), the weights plus cash sum to ``total``.
+    """
 
     total: float
 
@@ -66,15 +69,57 @@ class Budget(Constraint):
             raise ValueError(msg)
 
     def _apply(self, problem: Problem) -> None:
-        """Add ``sum(w) = total``."""
-        problem.model.constraint(mf.Expr.sum(problem.weights), mf.Domain.equalsTo(self.total))
+        """Add ``sum(w) (+ cash) = total``."""
+        problem.model.constraint(problem.total_weight(), mf.Domain.equalsTo(self.total))
 
 
 @dataclass(frozen=True)
 class FullyInvested(Budget):
-    """Weights sum to one."""
+    """Weights sum to one (with ``constraint.Cash``, weights plus cash do)."""
 
     total: float = field(default=1.0, init=False, repr=False)
+
+
+@dataclass(frozen=True)
+class Cash(Constraint):
+    """Let the portfolio hold cash, between ``lower`` and ``upper``, earning ``rate``.
+
+    Cash is a risk-free position next to the risky weights (MOSEK Portfolio Cookbook,
+    section 2.2.1). Budget constraints count it, so with ``FullyInvested`` the risky
+    weights plus cash sum to one; return objectives earn ``rate * cash``; it adds no
+    risk. ``PortfolioResult.cash`` reports it, while ``weights`` stay the risky
+    positions only.
+
+    The default ``lower=0`` forbids borrowing. ``lower=None`` (or a negative bound)
+    allows borrowing at the same ``rate``, which turns ``FullyInvested`` into a
+    leveraged long position when the risky assets beat the rate.
+
+    Put it anywhere in the constraint list; it is applied first. Expect the
+    two-fund result: with a mean-variance objective and no other limits, the risky
+    part has the same mix for every risk aversion, only scaled up or down against
+    cash.
+    """
+
+    rate: float = 0.0
+    lower: float | None = 0.0
+    upper: float | None = None
+
+    def __post_init__(self) -> None:
+        """Require a finite rate and ordered, non-NaN bounds."""
+        if not math.isfinite(self.rate):
+            msg = "Cash: rate must be finite"
+            raise ValueError(msg)
+        for side in (self.lower, self.upper):
+            if side is not None and math.isnan(side):
+                msg = "Cash: bounds must not be NaN"
+                raise ValueError(msg)
+        if self.lower is not None and self.upper is not None and self.lower > self.upper:
+            msg = f"Cash: lower bound {self.lower} exceeds upper bound {self.upper}"
+            raise ValueError(msg)
+
+    def _apply(self, problem: Problem) -> None:
+        """Create the cash position on ``problem``."""
+        problem.add_cash(float(self.rate), self.lower, self.upper)
 
 
 @dataclass(frozen=True)

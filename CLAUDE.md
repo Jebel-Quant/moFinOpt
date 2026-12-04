@@ -52,8 +52,10 @@ src/pymosek/      # the package (src layout)
   _linalg.py      # psd_factor: PSD square root via eigh (shared)
 tests/            # pytest suite (testpaths = tests)
 docs/             # MkDocs sources; docs/index.md includes README.md
-  notebooks/      # marimo notebooks (PEP 723 headers, pymosek as a path source) for both new-API examples;
-                  #   rhiza's MARIMO workflow runs them with `uv run --script`, the book exports them to HTML
+  notebooks/      # marimo notebooks (PEP 723 headers, pymosek as a path source): the two new-API examples,
+                  #   efficient_frontier (frontier, MinReturn, MeanVolatility) and rebalancing_costs (costs,
+                  #   short/turnover/factor limits, SelfFinancing); rhiza's MARIMO workflow runs them with
+                  #   `uv run --script`, the book exports them to HTML
 examples/         # compare_factor_formulations.py: size + timing of both factor formulations (needs a license)
                   # frontier_timing.py: optimize per point vs one frontier() call (needs a license)
                   # min_variance.py: model-agnostic min-variance, incl. a user-defined RiskModel subclass

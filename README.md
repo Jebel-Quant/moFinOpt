@@ -138,13 +138,19 @@ same portfolios.
 
 ### Notebooks
 
-Two interactive [marimo](https://marimo.io) notebooks in `docs/notebooks/` cover the
-same examples with sliders and charts:
+Interactive [marimo](https://marimo.io) notebooks in `docs/notebooks/` cover the
+examples with sliders and charts:
 
 - `long_only_markowitz.py`: mean-variance with a weight cap, plus the efficient frontier.
 - `cash_neutral_factor.py`: a long/short book under a factor model, with volatility and
   leverage limits, an optional market-neutral constraint, and a plot showing which
   limit binds.
+- `efficient_frontier.py`: `frontier` under different constraints (long-only, capped,
+  130/30), the capital market line with cash, and the same frontier reached with
+  `MinReturn` and with `MeanVolatility`.
+- `rebalancing_costs.py`: rebalancing a 130/30 book under a factor model with trading
+  costs and market impact, short-side, turnover and factor/specific risk limits, and
+  costs paid out of the portfolio with `SelfFinancing`.
 
 Each has a PEP 723 header, so it brings its own environment. Open one with
 `uvx marimo edit --sandbox docs/notebooks/long_only_markowitz.py`, or run it as a script

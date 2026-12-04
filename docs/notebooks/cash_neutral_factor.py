@@ -23,7 +23,7 @@ with app.setup:
     import pandas as pd
     import plotly.graph_objects as go
 
-    from pymosek import cash_neutral_factor_portfolio, constraint, objective, optimize, risk
+    from pymosek import cash_neutral_factor_portfolio, constraint, frontier, objective, optimize, risk
 
 
 @app.cell
@@ -140,14 +140,13 @@ def tradeoff(expected_returns, model):
     vol_grid = np.linspace(0.02, 0.30, 15)
     fig_tradeoff = go.Figure()
     for leverage in (1.0, 2.0, 5.0, 10.0):
-        returns = [
-            optimize(
-                model,
-                objective.MaximizeReturn(expected_returns.to_dict()),
-                [constraint.CashNeutral(), constraint.MaxLeverage(leverage), model.max_volatility(vol)],
-            ).expected_return
-            for vol in vol_grid
-        ]
+        points = frontier(
+            model,
+            objective.MaximizeReturn(expected_returns.to_dict()),
+            [constraint.CashNeutral(), constraint.MaxLeverage(leverage)],
+            max_volatilities=vol_grid,
+        )
+        returns = [point.expected_return for point in points]
         fig_tradeoff.add_scatter(x=vol_grid, y=returns, mode="lines+markers", name=f"leverage ≤ {leverage:g}")
     fig_tradeoff.update_layout(
         title="Which limit binds? Expected return vs volatility limit",

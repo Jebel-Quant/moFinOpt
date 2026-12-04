@@ -114,6 +114,11 @@ class Problem:
         if initial_weights is not None:
             self.initial = self.align(initial_weights, "initial_weights")
         self.weights = model.variable("w", len(self.assets), mf.Domain.unbounded())
+        #: Fusion parameters swept by ``frontier``, by name (``"risk_aversion"``, ``"max_volatility"``).
+        self.parameters: dict[str, mf.Parameter] = {}
+        #: The cash position, if ``constraint.Cash`` allows one, and the rate it earns.
+        self.cash: mf.Variable | None = None
+        self.cash_rate = 0.0
         self._cache: dict[str, Any] = {}
 
     def cached(self, key: str, build: Callable[[], Any]) -> Any:
@@ -125,6 +130,32 @@ class Problem:
     def align(self, values: Vector, name: str) -> NDArray[np.float64]:
         """Align ``values`` onto this problem's assets; see :func:`align`."""
         return align(values, self.assets, name)
+
+    def add_cash(self, rate: float, lower: float | None, upper: float | None) -> None:
+        """Create the cash position, ``lower <= cash <= upper`` (``None`` leaves a side open), earning ``rate``."""
+        if self.cash is not None:
+            msg = "constraint.Cash: give at most one cash position"
+            raise ValueError(msg)
+        self.cash = self.model.variable("cash", 1, mf.Domain.unbounded())
+        self.cash_rate = rate
+        if lower is not None:
+            self.model.constraint(self.cash, mf.Domain.greaterThan(lower))
+        if upper is not None:
+            self.model.constraint(self.cash, mf.Domain.lessThan(upper))
+
+    def total_weight(self) -> mf.Expression:
+        """``sum(w)``, plus the cash position if there is one: what budget constraints fix."""
+        total = mf.Expr.sum(self.weights)
+        return total if self.cash is None else mf.Expr.add(total, self.cash)
+
+    def expected_return(self, mu: NDArray[np.float64]) -> mf.Expression:
+        """``mu' w``, plus ``rate * cash`` if there is a cash position."""
+        risky = mf.Expr.dot(mu, self.weights)
+        return risky if self.cash is None else mf.Expr.add(risky, mf.Expr.mul(self.cash_rate, self.cash))
+
+    def cash_level(self) -> float | None:
+        """The solved cash position, or ``None`` without one (call after solving)."""
+        return None if self.cash is None else float(self.cash.level()[0])
 
     def per_asset(self, values: float | Vector, name: str) -> NDArray[np.float64]:
         """Expand a single number to every asset, or align a per-asset ``values``; see :func:`align`."""
@@ -239,9 +270,10 @@ class Problem:
 
         return self.cached("variance", build)
 
-    def cap_volatility(self, limit: float) -> None:
-        """Add ``volatility <= limit``: ``(limit, risk_vector) in Q``."""
+    def cap_volatility(self, limit: float | mf.Parameter) -> None:
+        """Add ``volatility <= limit``: ``(limit, risk_vector) in Q``; ``limit`` may be a parameter."""
+        bound = limit if isinstance(limit, mf.Parameter) else mf.Expr.constTerm(limit)
         self.model.constraint(
-            mf.Expr.vstack([mf.Expr.constTerm(limit), self.risk_vector()]),
+            mf.Expr.vstack([bound, self.risk_vector()]),
             mf.Domain.inQCone(),
         )

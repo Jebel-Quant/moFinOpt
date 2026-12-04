@@ -32,10 +32,12 @@ src/pymosek/      # the package (src layout)
                   #   MarketImpact (power cone) combine as
                   #   `objective - penalty` (maximised) / `objective + penalty` (minimised) into Penalized
   constraint.py   # LongOnly, FullyInvested, Budget, CashNeutral, MaxLeverage (opt. margins), PositionBounds,
-                  #   GroupLimits, MaxTopHoldings, MaxConcentration, MaxTurnover
+                  #   GroupLimits, MaxTopHoldings, MaxConcentration, MaxTurnover; Cash (risk-free position, applied
+                  #   first: budgets count it via Problem.total_weight, objectives earn it via Problem.expected_return)
   optimizer.py    # optimize(risk_model, objective, constraints, *, initial_weights=None) -> PortfolioResult;
-                  #   OptimizationError on failure
-  _problem.py     # internal Fusion context: weights, current holdings, cached gross/trade_size/trade_parts/
+                  #   OptimizationError on failure. frontier(..., risk_aversions= | max_volatilities=) builds once
+                  #   and re-solves with the value as a Fusion parameter (Problem.parameters)
+  _problem.py     # internal Fusion context: weights, current holdings, cash, cached gross/trade_size/trade_parts/
                   #   risk_vector/volatility/variance, absolute/squared_norm/power_of_abs helpers, label alignment
   errors.py       # OptimizationError; LicenseError (subclass) when MOSEK can't check out a license
   portfolio.py    # long-only Markowitz (risk-aversion objective)
@@ -48,6 +50,7 @@ docs/             # MkDocs sources; docs/index.md includes README.md
   notebooks/      # marimo notebooks (PEP 723 headers, pymosek as a path source) for both new-API examples;
                   #   rhiza's MARIMO workflow runs them with `uv run --script`, the book exports them to HTML
 examples/         # compare_factor_formulations.py: size + timing of both factor formulations (needs a license)
+                  # frontier_timing.py: optimize per point vs one frontier() call (needs a license)
                   # min_variance.py: model-agnostic min-variance, incl. a user-defined RiskModel subclass
 ```
 

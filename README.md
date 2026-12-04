@@ -67,12 +67,13 @@ True
 |---|---|
 | `risk` | `SampleCovariance(cov, assets=...)`, `FactorRiskModel(B, F, d, assets=..., factors=...)`. Their limits are `model.max_volatility(limit)` and, for factor models, `model.exposure_bounds({factor: (lo, hi)})`. |
 | `objective` | `MaximizeReturn(mu)`, `MinimizeRisk()`, `MeanVariance(mu, risk_aversion)`. Penalties `L1Penalty(strength, target=None)` and `L2Penalty(strength, target=None)`, and the transaction costs `TradingCost(buy, sell=None)` and `MarketImpact(coefficient, exponent=1.5)`, are subtracted from a maximised objective (`MeanVariance(mu, 2) - TradingCost(0.001)`) or added to a minimised one (`MinimizeRisk() + L2Penalty(0.1)`). |
-| `constraint` | `LongOnly()`, `FullyInvested()`, `Budget(total)`, `CashNeutral()`, `MaxLeverage(limit, margins=None)`, `PositionBounds(lower, upper)`, `GroupLimits(groups, bounds)`, `MaxTopHoldings(count, limit)`, `MaxConcentration(limit)`, `MaxTurnover(limit)` |
+| `constraint` | `LongOnly()`, `FullyInvested()`, `Budget(total)`, `CashNeutral()`, `MaxLeverage(limit, margins=None)`, `PositionBounds(lower, upper)`, `GroupLimits(groups, bounds)`, `MaxTopHoldings(count, limit)`, `MaxConcentration(limit)`, `MaxTurnover(limit)`, and `Cash(rate, lower=0, upper=None)` for a risk-free position that budget constraints count and return objectives earn interest on |
 
 `optimize` returns a `PortfolioResult` with `weights` (a `{asset: weight}` dict),
 `expected_return`, `volatility`, `gross_leverage`, `net_exposure` and, for factor
 models, `factor_exposures` (a `{factor: exposure}` dict). When `optimize` is given the
-current holdings (`initial_weights=`), it also reports `turnover`. If no
+current holdings (`initial_weights=`), it also reports `turnover`, and with `constraint.Cash`
+the `cash` position (`weights` stay the risky positions). If no
 optimal portfolio exists, it raises `OptimizationError` and says why (for example,
 infeasible constraints, or a missing risk limit). A missing or expired MOSEK license
 raises `LicenseError`, a subclass of `OptimizationError`, which says where MOSEK looks
@@ -113,6 +114,22 @@ linear cost per unit traded (with an optional separate `sell` rate), and
 0.49
 
 ```
+
+#### Efficient frontier
+
+`frontier` solves the same problem for a list of risk aversions (with a `MeanVariance`
+objective) or volatility limits (`max_volatilities=`). It builds the model once and
+re-solves it for each value, instead of rebuilding it each time:
+
+```pycon
+>>> from pymosek import frontier
+>>> points = frontier(model, objective.MeanVariance(expected_returns), long_only, risk_aversions=[1, 4, 16])
+>>> [(round(p.volatility, 2), round(p.expected_return, 2)) for p in points]
+[(0.17, 0.08), (0.13, 0.06), (0.12, 0.05)]
+
+```
+
+`examples/frontier_timing.py` compares it with calling `optimize` once per point.
 
 `examples/long_only_markowitz.py` and `examples/cash_neutral_factor.py` rebuild the
 two cone-level functions below with this API. The tests check that they give the

@@ -8,6 +8,8 @@ from pymosek import constraint, objective, optimize, risk
 
 ::: pymosek.optimizer.optimize
 
+::: pymosek.optimizer.frontier
+
 ::: pymosek.optimizer.PortfolioResult
 
 ::: pymosek.errors.OptimizationError

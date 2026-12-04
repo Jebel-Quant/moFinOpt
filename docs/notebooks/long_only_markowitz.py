@@ -23,7 +23,7 @@ with app.setup:
     import pandas as pd
     import plotly.graph_objects as go
 
-    from pymosek import constraint, long_only_markowitz, objective, optimize, risk
+    from pymosek import constraint, frontier, long_only_markowitz, objective, optimize, risk
 
 
 @app.cell
@@ -124,17 +124,16 @@ def weights_chart(max_weight, result):
 
 
 @app.cell
-def frontier(assets, covariance, expected_returns, max_weight, model, result):
-    """Trace the efficient frontier by sweeping the risk aversion."""
-    points = []
-    for gamma in np.geomspace(0.2, 200.0, 40):
-        point = optimize(
-            model,
-            objective.MeanVariance(expected_returns.to_dict(), risk_aversion=gamma),
-            [constraint.LongOnly(), constraint.FullyInvested(), constraint.PositionBounds(upper=max_weight.value)],
-        )
-        points.append((point.volatility, point.expected_return))
-    vols, rets = zip(*points, strict=True)
+def efficient_frontier(assets, covariance, expected_returns, max_weight, model, result):
+    """Trace the efficient frontier by sweeping the risk aversion (one model, re-solved per point)."""
+    points = frontier(
+        model,
+        objective.MeanVariance(expected_returns.to_dict()),
+        [constraint.LongOnly(), constraint.FullyInvested(), constraint.PositionBounds(upper=max_weight.value)],
+        risk_aversions=np.geomspace(0.2, 200.0, 40),
+    )
+    vols = [point.volatility for point in points]
+    rets = [point.expected_return for point in points]
 
     fig_frontier = go.Figure()
     fig_frontier.add_scatter(x=vols, y=rets, mode="lines", name="efficient frontier", line_color="#2a6f97")

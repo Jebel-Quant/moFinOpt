@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, TypeGuard
 import mosek.fusion as mf
 import numpy as np
 
-from pymosek._bounds import Bound, bounded, check_bound
+from pymosek._bounds import Bound, bounded, check_bound, check_non_negative
 from pymosek._problem import as_dict, is_mapping
 
 if TYPE_CHECKING:
@@ -84,20 +84,6 @@ class CashNeutral(Budget):
     total: float = field(default=0.0, init=False, repr=False)
 
 
-def _check_per_asset(name: str, values: Vector | None) -> None:
-    """Require per-asset ``values`` (mapping or array, not a scalar) to be finite and non-negative."""
-    if values is None:
-        return
-    if _is_real(values):
-        msg = f"{name} must be per asset (a mapping or an array), not a single number"
-        raise ValueError(msg)
-    raw = list(as_dict(values).values()) if is_mapping(values) else values
-    array = np.asarray(raw, dtype=np.float64)
-    if not np.all(np.isfinite(array)) or np.any(array < 0):
-        msg = f"{name} must be finite and non-negative"
-        raise ValueError(msg)
-
-
 @dataclass(frozen=True, eq=False)
 class MaxLeverage(Constraint):
     """Gross leverage ``sum(|w|)`` is at most ``limit``.
@@ -118,7 +104,7 @@ class MaxLeverage(Constraint):
         if not self.limit > 0:
             msg = "MaxLeverage: limit must be positive"
             raise ValueError(msg)
-        _check_per_asset("MaxLeverage: margins", self.margins)
+        check_non_negative("MaxLeverage: margins", self.margins, allow_scalar=False)
 
     def _apply(self, problem: Problem) -> None:
         """Add ``sum(m * z) <= limit`` with ``z >= |w|`` (``m = 1`` without margins)."""
@@ -245,9 +231,7 @@ class PositionBounds(Constraint):
         """Expand a scalar to all assets or align a per-asset bound; ``None`` is unbounded."""
         if value is None:
             return np.full(len(problem.assets), np.inf if name == "upper" else -np.inf)
-        if _is_real(value):
-            return np.full(len(problem.assets), float(value))
-        return problem.align(value, f"PositionBounds.{name}")
+        return problem.per_asset(value, f"PositionBounds.{name}")
 
     def _apply(self, problem: Problem) -> None:
         """Add ``lower <= w <= upper`` elementwise, skipping an open side."""

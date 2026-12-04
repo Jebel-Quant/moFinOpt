@@ -7,14 +7,17 @@ each rule and its error message exist exactly once.
 from __future__ import annotations
 
 import math
+import numbers
 from typing import TYPE_CHECKING
 
 import mosek.fusion as mf
 import numpy as np
 from numpy.typing import NDArray
 
+from pymosek._problem import as_dict, is_mapping
+
 if TYPE_CHECKING:
-    from pymosek._problem import Problem
+    from pymosek._problem import Problem, Vector
 
 Bound = tuple[float | None, float | None]
 
@@ -31,6 +34,23 @@ def check_bound(name: str, bound: Bound) -> None:
             raise ValueError(msg)
     if lower is not None and upper is not None and lower > upper:
         msg = f"{name}: lower bound {lower} exceeds upper bound {upper}"
+        raise ValueError(msg)
+
+
+def check_non_negative(name: str, values: float | Vector | None, *, allow_scalar: bool = True) -> None:
+    """Require ``values`` (a number, mapping or array; ``None`` passes) to be finite and non-negative.
+
+    With ``allow_scalar=False`` a single number is rejected: the input must be per asset.
+    """
+    if values is None:
+        return
+    if isinstance(values, numbers.Real) and not allow_scalar:
+        msg = f"{name} must be per asset (a mapping or an array), not a single number"
+        raise ValueError(msg)
+    raw = list(as_dict(values).values()) if is_mapping(values) else values
+    array = np.asarray(raw, dtype=np.float64)
+    if not np.all(np.isfinite(array)) or np.any(array < 0):
+        msg = f"{name} must be finite and non-negative"
         raise ValueError(msg)
 
 

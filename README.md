@@ -123,6 +123,15 @@ MOSEK needs a license. Point `MOSEKLM_LICENSE_FILE` at your `mosek.lic`, or plac
 file at `~/mosek/mosek.lic`. Without one, the solver tests are skipped locally. On CI
 they fail.
 
+### Further reading
+
+pyMosek's formulations follow MOSEK's
+[Portfolio Optimization Cookbook](https://docs.mosek.com/portfolio-cookbook/index.html),
+with the conic background in the
+[Modeling Cookbook](https://docs.mosek.com/modeling-cookbook/index.html).
+`docs/guide.md` (the "MOSEK guide" page of the docs site) maps each cookbook chapter to
+the pyMosek feature that implements it, and lists the chapters not covered yet.
+
 ## Development
 
 Run `make help` to see all available targets:

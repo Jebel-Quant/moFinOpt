@@ -305,6 +305,65 @@ class MaxTurnover(Constraint):
         problem.model.constraint(mf.Expr.sum(problem.trade_size("MaxTurnover")), mf.Domain.lessThan(self.limit))
 
 
+@dataclass(frozen=True)
+class MaxShort(Constraint):
+    """The total short position ``sum(max(-w_i, 0))`` is at most ``limit``.
+
+    Per-asset short limits are ``PositionBounds(lower=...)``; this caps their sum.
+    ``MaxShort(0)`` is :class:`LongOnly`; with :class:`FullyInvested`,
+    ``MaxShort(0.3)`` gives a 130/30 portfolio (MOSEK Portfolio Cookbook, section
+    2.2.3.2).
+    """
+
+    limit: float
+
+    def __post_init__(self) -> None:
+        """Require a finite, non-negative limit."""
+        if not (self.limit >= 0 and math.isfinite(self.limit)):
+            msg = "MaxShort: limit must be finite and non-negative"
+            raise ValueError(msg)
+
+    def _apply(self, problem: Problem) -> None:
+        """Add ``sum(t) <= limit`` with ``t >= max(-w, 0)``."""
+        problem.model.constraint(mf.Expr.sum(problem.short_part()), mf.Domain.lessThan(float(self.limit)))
+
+
+@dataclass(frozen=True)
+class Collateral(Constraint):
+    """Short positions are at most ``ratio`` times the long ones: ``sum(w^-) <= ratio * sum(w^+)``.
+
+    The long positions serve as collateral for the shorts (MOSEK Portfolio Cookbook,
+    section 2.2.3.3). ``Collateral(0)`` is :class:`LongOnly`, and ``Collateral(1)``
+    asks for a net exposure of at least zero.
+
+    The ratio must lie in ``[0, 1]``: only then is the constraint convex. Per asset,
+    ``max(-w, 0) - ratio * max(w, 0)`` equals ``max(-w, -ratio * w)``, a maximum of two
+    linear functions, so it is written exactly as ``u >= -w``, ``u >= -ratio * w``,
+    ``sum(u) <= 0``. For a ratio above one the set of allowed portfolios is not convex:
+    at ratio 1.5, ``(-1, 0.7)`` and ``(0.7, -1)`` are allowed but their midpoint
+    ``(-0.15, -0.15)``, all short, is not. No conic solver can enforce that.
+    """
+
+    ratio: float
+
+    def __post_init__(self) -> None:
+        """Require ``0 <= ratio <= 1``; larger ratios make the constraint non-convex."""
+        if not 0 <= self.ratio <= 1:
+            msg = (
+                "Collateral: ratio must lie in [0, 1]; above one, shorts <= ratio * longs "
+                "is not convex and cannot be solved by MOSEK"
+            )
+            raise ValueError(msg)
+
+    def _apply(self, problem: Problem) -> None:
+        """Add ``sum(u) <= 0`` with ``u >= -w`` and ``u >= -ratio * w``."""
+        w = problem.weights
+        u = problem.model.variable(len(problem.assets), mf.Domain.unbounded())
+        problem.model.constraint(mf.Expr.add(u, w), mf.Domain.greaterThan(0.0))
+        problem.model.constraint(mf.Expr.add(u, mf.Expr.mul(float(self.ratio), w)), mf.Domain.greaterThan(0.0))
+        problem.model.constraint(mf.Expr.sum(u), mf.Domain.lessThan(0.0))
+
+
 @dataclass(frozen=True, eq=False)
 class PositionBounds(Constraint):
     """Per-asset weight limits, e.g. ``PositionBounds(upper=0.05)`` or ``(-0.02, 0.02)``.

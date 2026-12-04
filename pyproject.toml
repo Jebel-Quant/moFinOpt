@@ -31,6 +31,7 @@ Repository = "https://github.com/Jebel-Quant/pyMosek"
 
 [dependency-groups]
 dev = [
+    "cvxcla>=2.7.1",
     "marimo>=0.26.0",
     "pandas>=2.2.3",
     "plotly>=7.2.0",
@@ -44,6 +45,10 @@ test = [
 # The book's mkdocstrings needs to import pymosek (src layout), so install the project
 # into the docs build environment alongside the default plugin.
 mkdocs-extra-packages = ["mkdocstrings[python]", "."]
+# scipy (dev only, via cvxcla in the frontier notebook) is BSD-3-Clause. Its licence text also
+# lists the runtime libraries its wheels bundle: libgfortran (GPL-3.0 WITH GCC-exception-3.1)
+# and libquadmath (LGPL-2.1). The license gate's partial "GPL" match fires on that text.
+license-ignore-packages = ["scipy"]
 
 [tool.bumpversion]
 current_version = "0.3.0"

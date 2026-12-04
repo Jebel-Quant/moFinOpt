@@ -8,8 +8,8 @@ Risk limits are not here: they belong to the risk model
 (``model.max_volatility(0.10)``, ``factor_model.exposure_bounds({...})``).
 
 >>> from pymosek import constraint
->>> constraint.MaxLeverage(5)
-MaxLeverage(limit=5)
+>>> constraint.MaxTurnover(0.2)
+MaxTurnover(limit=0.2)
 """
 
 from __future__ import annotations
@@ -84,21 +84,119 @@ class CashNeutral(Budget):
     total: float = field(default=0.0, init=False, repr=False)
 
 
-@dataclass(frozen=True)
+def _check_per_asset(name: str, values: Vector | None) -> None:
+    """Require per-asset ``values`` (mapping or array, not a scalar) to be finite and non-negative."""
+    if values is None:
+        return
+    if _is_real(values):
+        msg = f"{name} must be per asset (a mapping or an array), not a single number"
+        raise ValueError(msg)
+    raw = list(as_dict(values).values()) if is_mapping(values) else values
+    array = np.asarray(raw, dtype=np.float64)
+    if not np.all(np.isfinite(array)) or np.any(array < 0):
+        msg = f"{name} must be finite and non-negative"
+        raise ValueError(msg)
+
+
+@dataclass(frozen=True, eq=False)
 class MaxLeverage(Constraint):
-    """Gross leverage ``sum(|w|)`` is at most ``limit``."""
+    """Gross leverage ``sum(|w|)`` is at most ``limit``.
+
+    With ``margins``, each position counts by its margin requirement instead:
+    ``sum(margins_i * |w_i|) <= limit``. ``margins`` is a mapping from asset to
+    margin (matched by label, every asset required) or an array in asset order.
+    Regulation T, for example, is ``MaxLeverage(1, margins=...)`` with a margin of
+    0.5 on every stock, the same as ``MaxLeverage(2)``; per-asset margins let
+    riskier names use up more of the limit.
+    """
 
     limit: float
+    margins: Vector | None = None
+
+    def __post_init__(self) -> None:
+        """Require a positive limit and finite, non-negative per-asset margins."""
+        if not self.limit > 0:
+            msg = "MaxLeverage: limit must be positive"
+            raise ValueError(msg)
+        _check_per_asset("MaxLeverage: margins", self.margins)
+
+    def _apply(self, problem: Problem) -> None:
+        """Add ``sum(m * z) <= limit`` with ``z >= |w|`` (``m = 1`` without margins)."""
+        gross = problem.gross()
+        if self.margins is None:
+            total = mf.Expr.sum(gross)
+        else:
+            total = mf.Expr.dot(problem.align(self.margins, "MaxLeverage.margins"), gross)
+        problem.model.constraint(total, mf.Domain.lessThan(self.limit))
+
+
+@dataclass(frozen=True)
+class MaxTopHoldings(Constraint):
+    """The ``count`` largest weights sum to at most ``limit``.
+
+    ``MaxTopHoldings(5, 0.4)`` keeps the five biggest positions at or below 40% of the
+    portfolio together: a concentration limit that per-asset bounds cannot express.
+    With ``absolute=True`` positions are ranked by size ``|w|``, so short positions
+    count too, which is what a long/short book usually wants.
+    """
+
+    count: int
+    limit: float
+    absolute: bool = False
+
+    def __post_init__(self) -> None:
+        """Require a positive whole count and a positive limit."""
+        if isinstance(self.count, bool) or not isinstance(self.count, numbers.Integral) or self.count < 1:
+            msg = "MaxTopHoldings: count must be a positive whole number"
+            raise ValueError(msg)
+        if not self.limit > 0:
+            msg = "MaxTopHoldings: limit must be positive"
+            raise ValueError(msg)
+
+    def _apply(self, problem: Problem) -> None:
+        """Add ``count * t + sum(u) <= limit`` with ``u + t >= x``, ``u >= 0`` (sum of largest)."""
+        n = len(problem.assets)
+        if self.count > n:
+            msg = f"MaxTopHoldings: count ({self.count}) exceeds the number of assets ({n})"
+            raise ValueError(msg)
+        x = problem.gross() if self.absolute else problem.weights
+        t = problem.model.variable(1, mf.Domain.unbounded())
+        u = problem.model.variable(n, mf.Domain.greaterThan(0.0))
+        problem.model.constraint(mf.Expr.sub(mf.Expr.add(u, mf.Var.repeat(t, n)), x), mf.Domain.greaterThan(0.0))
+        problem.model.constraint(
+            mf.Expr.add(mf.Expr.mul(float(self.count), t), mf.Expr.sum(u)),
+            mf.Domain.lessThan(self.limit),
+        )
+
+
+@dataclass(frozen=True, eq=False)
+class MaxConcentration(Constraint):
+    """The sum of squared weights ``sum(w_i^2)`` is at most ``limit``.
+
+    The sum of squared weights is the Herfindahl index of the portfolio; its inverse is
+    the effective number of holdings. For a fully invested long-only portfolio,
+    ``MaxConcentration(1 / 20)`` asks for at least 20 effective holdings, and
+    ``1 / n_assets`` forces equal weights. Bounding it acts like shrinking the
+    covariance towards the identity (MOSEK Portfolio Cookbook, section 4.3).
+
+    With ``target`` the bound is on ``sum((w_i - target_i)^2)``: how far the
+    portfolio may move from a reference such as a benchmark (mapping matched by label,
+    or an array in asset order).
+    """
+
+    limit: float
+    target: Vector | None = None
 
     def __post_init__(self) -> None:
         """Require a positive limit."""
         if not self.limit > 0:
-            msg = "MaxLeverage: limit must be positive"
+            msg = "MaxConcentration: limit must be positive"
             raise ValueError(msg)
 
     def _apply(self, problem: Problem) -> None:
-        """Add ``sum(z) <= limit`` with ``z >= |w|``."""
-        problem.model.constraint(mf.Expr.sum(problem.gross()), mf.Domain.lessThan(self.limit))
+        """Add ``s <= limit`` with ``s >= ||w - target||^2``."""
+        s = problem.squared_norm(problem.offset(self.target, "MaxConcentration.target"))
+        problem.model.constraint(s, mf.Domain.lessThan(self.limit))
 
 
 @dataclass(frozen=True)

@@ -31,7 +31,8 @@ src/pymosek/      # the package (src layout)
   objective.py    # MaximizeReturn, MinimizeRisk, MeanVariance; penalties L1Penalty, L2Penalty combine as
                   #   `objective - penalty` (maximised) / `objective + penalty` (minimised) into Penalized
   constraint.py   # LongOnly, FullyInvested, Budget, CashNeutral, MaxLeverage (opt. margins), PositionBounds,
-                  #   GroupLimits, MaxTopHoldings, MaxConcentration, MaxTurnover
+                  #   GroupLimits, MaxTopHoldings, MaxConcentration, MaxTurnover; Cash (risk-free position, applied
+                  #   first: budgets count it via Problem.total_weight, objectives earn it via Problem.expected_return)
   optimizer.py    # optimize(risk_model, objective, constraints, *, initial_weights=None) -> PortfolioResult;
                   #   OptimizationError on failure. frontier(..., risk_aversions= | max_volatilities=) builds once
                   #   and re-solves with the value as a Fusion parameter (Problem.parameters)

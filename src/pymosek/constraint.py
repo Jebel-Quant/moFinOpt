@@ -101,6 +101,28 @@ class MaxLeverage(Constraint):
         problem.model.constraint(mf.Expr.sum(problem.gross()), mf.Domain.lessThan(self.limit))
 
 
+@dataclass(frozen=True)
+class MaxTurnover(Constraint):
+    """Turnover ``sum(|w - initial_weights|)`` is at most ``limit``.
+
+    Needs the current holdings: pass ``initial_weights=`` to :func:`pymosek.optimize`.
+    Turnover counts buys and sells, so moving 10% from one asset to another is 0.2.
+    ``MaxTurnover(0)`` keeps the current portfolio.
+    """
+
+    limit: float
+
+    def __post_init__(self) -> None:
+        """Require a non-negative limit."""
+        if not self.limit >= 0:
+            msg = "MaxTurnover: limit must be non-negative"
+            raise ValueError(msg)
+
+    def _apply(self, problem: Problem) -> None:
+        """Add ``sum(u) <= limit`` with ``u >= |w - initial_weights|``."""
+        problem.model.constraint(mf.Expr.sum(problem.trade_size("MaxTurnover")), mf.Domain.lessThan(self.limit))
+
+
 @dataclass(frozen=True, eq=False)
 class PositionBounds(Constraint):
     """Per-asset weight limits, e.g. ``PositionBounds(upper=0.05)`` or ``(-0.02, 0.02)``.

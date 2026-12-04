@@ -19,13 +19,14 @@ import numbers
 from abc import ABC, abstractmethod
 from collections.abc import Hashable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, TypeGuard
+from typing import TYPE_CHECKING, TypeGuard, cast
 
 import mosek.fusion as mf
 import numpy as np
 
 from pymosek._bounds import Bound, bounded, check_bound, check_non_negative
 from pymosek._problem import as_dict, is_mapping
+from pymosek.objective import MarketImpact, TradingCost
 
 if TYPE_CHECKING:
     from pymosek._problem import Problem, Vector
@@ -70,6 +71,7 @@ class Budget(Constraint):
 
     def _apply(self, problem: Problem) -> None:
         """Add ``sum(w) (+ cash) = total``."""
+        problem.claim_budget("budget")
         problem.model.constraint(problem.total_weight(), mf.Domain.equalsTo(self.total))
 
 
@@ -120,6 +122,57 @@ class Cash(Constraint):
     def _apply(self, problem: Problem) -> None:
         """Create the cash position on ``problem``."""
         problem.add_cash(float(self.rate), self.lower, self.upper)
+
+
+@dataclass(frozen=True, eq=False)
+class SelfFinancing(Constraint):
+    """Pay transaction costs out of the portfolio: ``sum(w) + cash + costs = total``.
+
+    Use it instead of ``FullyInvested`` (or ``Budget``/``CashNeutral``) when trading
+    costs should cost real money rather than only lower the objective: whatever is
+    spent on ``costs`` is no longer invested (MOSEK Portfolio Cookbook, sections 6.1
+    and 6.6). ``costs`` is one ``objective.TradingCost`` or ``objective.MarketImpact``,
+    or a sequence of them; ``total`` is the portfolio's value as a fraction of the
+    starting wealth (1 by default, 0 for a cash-neutral book).
+
+    Needs ``constraint.Cash``, so that money not spent on positions or costs has
+    somewhere to go, and the current holdings (``initial_weights=`` in
+    :func:`pymosek.optimize`). ``PortfolioResult.trading_cost`` reports the cost,
+    computed exactly from the trades, and ``PortfolioResult.cash`` is what remains:
+    ``sum(weights) + cash + trading_cost == total``.
+
+    The same costs may also be charged in the objective (``objective - cost``) to
+    discourage trading beyond what the budget effect alone does.
+    """
+
+    costs: TradingCost | MarketImpact | Sequence[TradingCost | MarketImpact]
+    total: float = 1.0
+
+    def __post_init__(self) -> None:
+        """Store the costs as a tuple; require at least one and a finite total."""
+        costs = (self.costs,) if isinstance(self.costs, TradingCost | MarketImpact) else tuple(self.costs)
+        if not costs or not all(isinstance(cost, TradingCost | MarketImpact) for cost in costs):
+            msg = "SelfFinancing: costs must be one or more objective.TradingCost or objective.MarketImpact"
+            raise TypeError(msg)
+        object.__setattr__(self, "costs", costs)
+        if not math.isfinite(self.total):
+            msg = "SelfFinancing: total must be finite"
+            raise ValueError(msg)
+
+    def _apply(self, problem: Problem) -> None:
+        """Add ``sum(w) + cash + sum(costs) = total``."""
+        if problem.cash is None:
+            msg = (
+                "SelfFinancing needs constraint.Cash: money not spent on positions or costs has to go somewhere "
+                "(constraint.Cash() holds it at a zero rate)"
+            )
+            raise ValueError(msg)
+        problem.claim_budget("self-financing")
+        costs = cast("tuple[TradingCost | MarketImpact, ...]", self.costs)
+        spent = mf.Expr.add([problem.total_weight(), *(cost._cost(problem) for cost in costs)])
+        problem.model.constraint(spent, mf.Domain.equalsTo(float(self.total)))
+        problem.financing_costs = costs
+        problem.financing_total = float(self.total)
 
 
 @dataclass(frozen=True)

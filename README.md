@@ -67,13 +67,14 @@ True
 |---|---|
 | `risk` | `SampleCovariance(cov, assets=...)`, `FactorRiskModel(B, F, d, assets=..., factors=...)`. Their limits are `model.max_volatility(limit)` and, for factor models, `model.exposure_bounds({factor: (lo, hi)})`, `model.max_factor_volatility(limit)` and `model.max_specific_volatility(limit)`; `model.factor_volatility(w)` and `model.specific_volatility(w)` split a portfolio's risk. |
 | `objective` | `MaximizeReturn(mu)`, `MinimizeRisk()`, `MeanVariance(mu, risk_aversion)`. Penalties `L1Penalty(strength, target=None)` and `L2Penalty(strength, target=None)`, and the transaction costs `TradingCost(buy, sell=None)` and `MarketImpact(coefficient, exponent=1.5)`, are subtracted from a maximised objective (`MeanVariance(mu, 2) - TradingCost(0.001)`) or added to a minimised one (`MinimizeRisk() + L2Penalty(0.1)`). |
-| `constraint` | `LongOnly()`, `FullyInvested()`, `Budget(total)`, `CashNeutral()`, `MaxLeverage(limit, margins=None)`, `PositionBounds(lower, upper)`, `GroupLimits(groups, bounds)`, `MaxTopHoldings(count, limit)`, `MaxConcentration(limit)`, `MaxTurnover(limit)`, and `Cash(rate, lower=0, upper=None)` for a risk-free position that budget constraints count and return objectives earn interest on |
+| `constraint` | `LongOnly()`, `FullyInvested()`, `Budget(total)`, `CashNeutral()`, `MaxLeverage(limit, margins=None)`, `PositionBounds(lower, upper)`, `GroupLimits(groups, bounds)`, `MaxTopHoldings(count, limit)`, `MaxConcentration(limit)`, `MaxTurnover(limit)`, `Cash(rate, lower=0, upper=None)` for a risk-free position that budget constraints count and return objectives earn interest on, and `SelfFinancing(costs, total=1)`, which replaces `FullyInvested` to pay `TradingCost`/`MarketImpact` out of the portfolio (needs `Cash`) |
 
 `optimize` returns a `PortfolioResult` with `weights` (a `{asset: weight}` dict),
 `expected_return`, `volatility`, `gross_leverage`, `net_exposure` and, for factor
 models, `factor_exposures` (a `{factor: exposure}` dict). When `optimize` is given the
 current holdings (`initial_weights=`), it also reports `turnover`, and with `constraint.Cash`
-the `cash` position (`weights` stay the risky positions). If no
+the `cash` position (`weights` stay the risky positions); with `constraint.SelfFinancing`,
+the `trading_cost` paid, so that `sum(weights) + cash + trading_cost` is the total. If no
 optimal portfolio exists, it raises `OptimizationError` and says why (for example,
 infeasible constraints, or a missing risk limit). A missing or expired MOSEK license
 raises `LicenseError`, a subclass of `OptimizationError`, which says where MOSEK looks

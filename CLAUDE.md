@@ -35,6 +35,8 @@ src/pymosek/      # the package (src layout)
   constraint.py   # LongOnly, FullyInvested, Budget, CashNeutral, MaxLeverage (opt. margins), PositionBounds,
                   #   GroupLimits, MaxTopHoldings, MaxConcentration, MaxTurnover; Cash (risk-free position, applied
                   #   first: budgets count it via Problem.total_weight, objectives earn it via Problem.expected_return)
+                  #   SelfFinancing (weights + cash + costs = total; needs Cash; result charges the exact cost and
+                  #   returns any solver overpayment to cash)
   optimizer.py    # optimize(risk_model, objective, constraints, *, initial_weights=None) -> PortfolioResult;
                   #   OptimizationError on failure. frontier(..., risk_aversions= | max_volatilities=) builds once
                   #   and re-solves with the value as a Fusion parameter (Problem.parameters)

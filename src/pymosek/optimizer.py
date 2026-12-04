@@ -61,6 +61,8 @@ class PortfolioResult:
             holdings, else ``None``.
         cash: The cash position if ``constraint.Cash`` allowed one, else ``None``.
             ``expected_return`` includes the interest it earns.
+        trading_cost: The transaction costs paid out of the portfolio under
+            ``constraint.SelfFinancing``, computed exactly from the trades; else ``None``.
 
     """
 
@@ -72,6 +74,7 @@ class PortfolioResult:
     factor_exposures: dict[Hashable, float] | None
     turnover: float | None = None
     cash: float | None = None
+    trading_cost: float | None = None
 
 
 def optimize(
@@ -244,6 +247,13 @@ def _result(risk_model: RiskModel, objective: Objective, w: NDArray[np.float64],
     """Summarise the solved weights ``w`` (and ``problem``'s cash) as a :class:`PortfolioResult`."""
     initial = problem.initial
     cash = problem.cash_level()
+    trading_cost = None
+    if problem.financing_costs:
+        # The solver bounds each cost from above; where holding cash and overpaying cost
+        # it nothing (a zero cash rate, say), it may overpay. Charge the exact cost and
+        # return the rest to cash, so the budget identity holds exactly.
+        trading_cost = sum(cost._actual(problem, w) for cost in problem.financing_costs)
+        cash = problem.financing_total - float(w.sum()) - trading_cost
     expected_return = None
     if objective.expected_returns is not None:
         expected_return = float(align(objective.expected_returns, risk_model.assets, "expected_returns") @ w)
@@ -258,4 +268,5 @@ def _result(risk_model: RiskModel, objective: Objective, w: NDArray[np.float64],
         factor_exposures=risk_model.factor_exposures(w) if isinstance(risk_model, FactorRiskModel) else None,
         turnover=None if initial is None else float(np.abs(w - initial).sum()),
         cash=cash,
+        trading_cost=trading_cost,
     )

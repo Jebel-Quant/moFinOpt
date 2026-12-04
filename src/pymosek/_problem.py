@@ -119,6 +119,11 @@ class Problem:
         #: The cash position, if ``constraint.Cash`` allows one, and the rate it earns.
         self.cash: mf.Variable | None = None
         self.cash_rate = 0.0
+        #: Which kind of budget constraint was applied (``"budget"`` or ``"self-financing"``).
+        self.budget_kind: str | None = None
+        #: Costs paid out of the portfolio by ``constraint.SelfFinancing``, and its total.
+        self.financing_costs: tuple[Any, ...] = ()
+        self.financing_total = 0.0
         self._cache: dict[str, Any] = {}
 
     def cached(self, key: str, build: Callable[[], Any]) -> Any:
@@ -143,15 +148,29 @@ class Problem:
         if upper is not None:
             self.model.constraint(self.cash, mf.Domain.lessThan(upper))
 
+    def claim_budget(self, kind: str) -> None:
+        """Record a budget constraint of ``kind``; ``SelfFinancing`` cannot be mixed with ``Budget``.
+
+        ``SelfFinancing`` already fixes ``sum(w) + cash + costs``, so a ``Budget``
+        (``FullyInvested``, ``CashNeutral``) on top would force the costs to zero.
+        """
+        if self.budget_kind is not None and self.budget_kind != kind:
+            msg = (
+                "constraint.SelfFinancing replaces Budget, FullyInvested and CashNeutral (it fixes "
+                "weights + cash + costs); use one or the other"
+            )
+            raise ValueError(msg)
+        self.budget_kind = kind
+
     def total_weight(self) -> mf.Expression:
         """``sum(w)``, plus the cash position if there is one: what budget constraints fix."""
         total = mf.Expr.sum(self.weights)
-        return total if self.cash is None else mf.Expr.add(total, self.cash)
+        return total if self.cash is None else mf.Expr.add(total, mf.Expr.sum(self.cash))
 
     def expected_return(self, mu: NDArray[np.float64]) -> mf.Expression:
         """``mu' w``, plus ``rate * cash`` if there is a cash position."""
         risky = mf.Expr.dot(mu, self.weights)
-        return risky if self.cash is None else mf.Expr.add(risky, mf.Expr.mul(self.cash_rate, self.cash))
+        return risky if self.cash is None else mf.Expr.add(risky, mf.Expr.mul(self.cash_rate, mf.Expr.sum(self.cash)))
 
     def cash_level(self) -> float | None:
         """The solved cash position, or ``None`` without one (call after solving)."""
@@ -188,8 +207,8 @@ class Problem:
             return self.weights
         return mf.Expr.sub(self.weights, self.align(target, name))
 
-    def trades(self, who: str) -> mf.Expression:
-        """The trade ``w - initial_weights``; ``who`` names the caller in the error.
+    def require_initial(self, who: str) -> NDArray[np.float64]:
+        """The current holdings; ``who`` names the caller in the error.
 
         Raises:
             ValueError: If ``optimize`` was not given ``initial_weights``.
@@ -198,7 +217,11 @@ class Problem:
         if self.initial is None:
             msg = f"{who} needs the current holdings: pass initial_weights= to optimize"
             raise ValueError(msg)
-        return mf.Expr.sub(self.weights, self.initial)
+        return self.initial
+
+    def trades(self, who: str) -> mf.Expression:
+        """The trade ``w - initial_weights``; ``who`` names the caller in the error (see :meth:`require_initial`)."""
+        return mf.Expr.sub(self.weights, self.require_initial(who))
 
     def trade_size(self, who: str) -> mf.Variable:
         """Variable ``u`` with ``u >= |w - initial_weights|`` (so ``sum(u)`` is turnover)."""

@@ -17,10 +17,13 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import mosek.fusion as mf
+import numpy as np
 
 from pymosek._bounds import check_non_negative
 
 if TYPE_CHECKING:
+    from numpy.typing import NDArray
+
     from pymosek._problem import Problem, Vector
 
 
@@ -103,8 +106,9 @@ class TradingCost(Penalty):
     every asset required, or an array in asset order). ``sell`` defaults to ``buy``.
     Needs the current holdings: pass ``initial_weights=`` to :func:`pymosek.optimize`.
 
-    The cost is charged in the objective, in the same units as returns (MOSEK
-    Portfolio Cookbook, section 6.1). It is not deducted from the budget.
+    As a penalty the cost is charged in the objective, in the same units as returns
+    (MOSEK Portfolio Cookbook, section 6.1). To pay it out of the portfolio instead,
+    pass it to ``constraint.SelfFinancing``.
     """
 
     buy: float | Vector
@@ -122,6 +126,13 @@ class TradingCost(Penalty):
         sell = buy if self.sell is None else problem.per_asset(self.sell, "TradingCost.sell")
         return mf.Expr.add(mf.Expr.dot(buy, buys), mf.Expr.dot(sell, sells))
 
+    def _actual(self, problem: Problem, w: NDArray[np.float64]) -> float:
+        """The exact cost of moving from the current holdings to the solved weights ``w``."""
+        trade = w - problem.require_initial("TradingCost")
+        buy = problem.per_asset(self.buy, "TradingCost.buy")
+        sell = buy if self.sell is None else problem.per_asset(self.sell, "TradingCost.sell")
+        return float(buy @ np.maximum(trade, 0.0) + sell @ np.maximum(-trade, 0.0))
+
 
 @dataclass(frozen=True, eq=False)
 class MarketImpact(Penalty):
@@ -135,7 +146,9 @@ class MarketImpact(Penalty):
     value)^(exponent - 1)``. Needs the current holdings: pass ``initial_weights=`` to
     :func:`pymosek.optimize`.
 
-    Each asset's cost is a power cone (MOSEK Portfolio Cookbook, section 6.3).
+    Each asset's cost is a power cone (MOSEK Portfolio Cookbook, section 6.3). As a
+    penalty it is charged in the objective; to pay it out of the portfolio instead,
+    pass it to ``constraint.SelfFinancing``.
     """
 
     coefficient: float | Vector
@@ -153,6 +166,12 @@ class MarketImpact(Penalty):
         coefficient = problem.per_asset(self.coefficient, "MarketImpact.coefficient")
         s = problem.power_of_abs(problem.trades("MarketImpact"), float(self.exponent))
         return mf.Expr.dot(coefficient, s)
+
+    def _actual(self, problem: Problem, w: NDArray[np.float64]) -> float:
+        """The exact cost of moving from the current holdings to the solved weights ``w``."""
+        trade = w - problem.require_initial("MarketImpact")
+        coefficient = problem.per_asset(self.coefficient, "MarketImpact.coefficient")
+        return float(coefficient @ np.abs(trade) ** float(self.exponent))
 
 
 class Objective(ABC):

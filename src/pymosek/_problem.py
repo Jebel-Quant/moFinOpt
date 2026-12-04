@@ -100,11 +100,18 @@ def labelled(values: NDArray[np.float64], labels: Labels) -> dict[Hashable, floa
 class Problem:
     """A Fusion model under construction, plus lazily created shared building blocks."""
 
-    def __init__(self, model: mf.Model, risk_model: RiskModel) -> None:
-        """Create the weight variable for ``risk_model``'s assets inside ``model``."""
+    def __init__(self, model: mf.Model, risk_model: RiskModel, initial_weights: Vector | None = None) -> None:
+        """Create the weight variable for ``risk_model``'s assets inside ``model``.
+
+        ``initial_weights`` are the current holdings, aligned onto the assets; trade-based
+        constraints and penalties measure ``w - initial_weights``.
+        """
         self.model = model
         self.risk_model = risk_model
         self.assets = risk_model.assets
+        self.initial: NDArray[np.float64] | None = None
+        if initial_weights is not None:
+            self.initial = self.align(initial_weights, "initial_weights")
         self.weights = model.variable("w", len(self.assets), mf.Domain.unbounded())
         self._cache: dict[str, Any] = {}
 
@@ -129,6 +136,41 @@ class Problem:
             return z
 
         return self.cached("gross", build)
+
+    def absolute(self, expr: mf.Expression) -> mf.Variable:
+        """New variable ``u`` with ``u >= |expr|`` elementwise, for a per-asset ``expr``."""
+        u = self.model.variable(len(self.assets), mf.Domain.greaterThan(0.0))
+        self.model.constraint(mf.Expr.sub(u, expr), mf.Domain.greaterThan(0.0))
+        self.model.constraint(mf.Expr.add(u, expr), mf.Domain.greaterThan(0.0))
+        return u
+
+    def offset(self, target: Vector | None, name: str) -> mf.Expression:
+        """The weights minus ``target`` (aligned onto the assets), or the weights if ``None``."""
+        if target is None:
+            return self.weights
+        return mf.Expr.sub(self.weights, self.align(target, name))
+
+    def trades(self, who: str) -> mf.Expression:
+        """The trade ``w - initial_weights``; ``who`` names the caller in the error.
+
+        Raises:
+            ValueError: If ``optimize`` was not given ``initial_weights``.
+
+        """
+        if self.initial is None:
+            msg = f"{who} needs the current holdings: pass initial_weights= to optimize"
+            raise ValueError(msg)
+        return mf.Expr.sub(self.weights, self.initial)
+
+    def trade_size(self, who: str) -> mf.Variable:
+        """Variable ``u`` with ``u >= |w - initial_weights|`` (so ``sum(u)`` is turnover)."""
+        return self.cached("trade_size", lambda: self.absolute(self.trades(who)))
+
+    def squared_norm(self, expr: mf.Expression) -> mf.Variable:
+        """New variable ``s`` with ``s >= ||expr||^2``: ``(s, 1/2, expr) in Qr``."""
+        s = self.model.variable(1, mf.Domain.greaterThan(0.0))
+        self.model.constraint(mf.Expr.vstack([s, mf.Expr.constTerm(0.5), expr]), mf.Domain.inRotatedQCone())
+        return s
 
     def risk_vector(self) -> mf.Expression:
         """Affine expression whose Euclidean norm is the portfolio volatility."""

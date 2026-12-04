@@ -1,8 +1,13 @@
 """Portfolio objectives, used as ``objective.MaximizeReturn(mu)`` etc.
 
+An objective can carry penalty terms: subtract a penalty from an objective that is
+maximised, or add it to one that is minimised.
+
 >>> from pymosek import objective
 >>> objective.MinimizeRisk()
 MinimizeRisk()
+>>> objective.MinimizeRisk() + objective.L1Penalty(0.01)
+Penalized(objective=MinimizeRisk(), penalties=(L1Penalty(strength=0.01, target=None),))
 """
 
 from __future__ import annotations
@@ -17,15 +22,116 @@ if TYPE_CHECKING:
     from pymosek._problem import Problem, Vector
 
 
+class Penalty(ABC):
+    """A cost term for an objective; build one with the penalty names in this module.
+
+    Penalties are non-negative costs. ``objective - penalty`` charges the cost to an
+    objective that is maximised (such as ``MeanVariance``), ``objective + penalty`` to
+    one that is minimised (``MinimizeRisk``).
+    """
+
+    @abstractmethod
+    def _cost(self, problem: Problem) -> mf.Expression:
+        """Return the cost as a scalar Fusion expression (adding variables to ``problem`` as needed)."""
+
+
+def _check_strength(name: str, strength: float) -> None:
+    """Require a finite, non-negative penalty strength."""
+    if not 0 <= strength < float("inf"):
+        msg = f"{name}: strength must be finite and non-negative"
+        raise ValueError(msg)
+
+
+@dataclass(frozen=True, eq=False)
+class L1Penalty(Penalty):
+    """Cost ``strength * sum(|w_i - target_i|)``; ``target`` defaults to zero.
+
+    Without a target it penalises gross leverage and pushes small positions to zero.
+    With the current holdings as the target it is a linear transaction cost:
+    ``strength`` is the cost per unit traded, on buys and sells alike. ``target`` is a
+    mapping from asset to weight (matched by label, every asset required) or an array
+    in asset order.
+    """
+
+    strength: float
+    target: Vector | None = None
+
+    def __post_init__(self) -> None:
+        """Require a finite, non-negative strength."""
+        _check_strength("L1Penalty", self.strength)
+
+    def _cost(self, problem: Problem) -> mf.Expression:
+        """Return ``strength * sum(u)`` with ``u >= |w - target|``."""
+        if self.target is None:
+            size = problem.gross()
+        else:
+            size = problem.absolute(problem.offset(self.target, "L1Penalty.target"))
+        return mf.Expr.mul(float(self.strength), mf.Expr.sum(size))
+
+
+@dataclass(frozen=True, eq=False)
+class L2Penalty(Penalty):
+    """Cost ``strength * sum((w_i - target_i)^2)``; ``target`` defaults to zero.
+
+    Without a target it spreads the portfolio out, much like shrinking the
+    covariance towards the identity (ridge regularisation). With a target it pulls the
+    portfolio towards it. ``target`` is a mapping from asset to weight (matched by
+    label, every asset required) or an array in asset order.
+    """
+
+    strength: float
+    target: Vector | None = None
+
+    def __post_init__(self) -> None:
+        """Require a finite, non-negative strength."""
+        _check_strength("L2Penalty", self.strength)
+
+    def _cost(self, problem: Problem) -> mf.Expression:
+        """Return ``strength * s`` with ``s >= ||w - target||^2``."""
+        s = problem.squared_norm(problem.offset(self.target, "L2Penalty.target"))
+        return mf.Expr.mul(float(self.strength), s)
+
+
 class Objective(ABC):
     """What the optimiser aims for; build one with the names in this module."""
 
     #: Expected returns, if the objective uses them (reported back in the result).
     expected_returns: Vector | None = None
 
+    def _maximizes(self) -> bool:
+        """True if the objective is maximised (the default), False if minimised."""
+        return True
+
     @abstractmethod
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return the quantity to maximise or minimise (adding variables to ``problem`` as needed)."""
+
     def _apply(self, problem: Problem) -> None:
         """Set this objective on ``problem``."""
+        sense = mf.ObjectiveSense.Maximize if self._maximizes() else mf.ObjectiveSense.Minimize
+        problem.model.objective(sense, self._expression(problem))
+
+    def _with_penalty(self, penalty: Penalty) -> Penalized:
+        """Return this objective with ``penalty`` charged as well."""
+        return Penalized(self, (penalty,))
+
+    def __sub__(self, other: object) -> Objective:
+        """``objective - penalty``: charge a penalty to an objective that is maximised."""
+        if not isinstance(other, Penalty):
+            return NotImplemented
+        if not self._maximizes():
+            msg = f"{type(self).__name__} is minimised: add a penalty with +, not -"
+            raise TypeError(msg)
+        return self._with_penalty(other)
+
+    def __add__(self, other: object) -> Objective:
+        """``objective + penalty``: charge a penalty to an objective that is minimised."""
+        if not isinstance(other, Penalty):
+            return NotImplemented
+        if self._maximizes():
+            msg = f"{type(self).__name__} is maximised: subtract a penalty with -, not +"
+            raise TypeError(msg)
+        return self._with_penalty(other)
 
 
 @dataclass(frozen=True, eq=False)
@@ -41,19 +147,27 @@ class MaximizeReturn(Objective):
 
     expected_returns: Vector
 
-    def _apply(self, problem: Problem) -> None:
-        """Maximise ``mu' w``."""
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return ``mu' w``."""
         mu = problem.align(self.expected_returns, "expected_returns")
-        problem.model.objective(mf.ObjectiveSense.Maximize, mf.Expr.dot(mu, problem.weights))
+        return mf.Expr.dot(mu, problem.weights)
 
 
 @dataclass(frozen=True)
 class MinimizeRisk(Objective):
-    """Minimise portfolio volatility (equivalently, variance)."""
+    """Minimise portfolio volatility (equivalently, variance).
 
-    def _apply(self, problem: Problem) -> None:
-        """Minimise the volatility bound ``t``."""
-        problem.model.objective(mf.ObjectiveSense.Minimize, problem.volatility())
+    Penalties added to it (``MinimizeRisk() + objective.L1Penalty(0.01)``) are added to
+    the volatility, so their strength is in units of volatility.
+    """
+
+    def _maximizes(self) -> bool:
+        """Risk is minimised."""
+        return False
+
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return the volatility bound ``t``."""
+        return problem.volatility()
 
 
 @dataclass(frozen=True, eq=False)
@@ -69,10 +183,45 @@ class MeanVariance(Objective):
             msg = "MeanVariance: risk_aversion must be positive"
             raise ValueError(msg)
 
-    def _apply(self, problem: Problem) -> None:
-        """Maximise ``mu' w - (gamma / 2) v`` with ``v >= variance``."""
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return ``mu' w - (gamma / 2) v`` with ``v >= variance``."""
         mu = problem.align(self.expected_returns, "expected_returns")
-        problem.model.objective(
-            mf.ObjectiveSense.Maximize,
-            mf.Expr.sub(mf.Expr.dot(mu, problem.weights), mf.Expr.mul(0.5 * self.risk_aversion, problem.variance())),
-        )
+        return mf.Expr.sub(mf.Expr.dot(mu, problem.weights), mf.Expr.mul(0.5 * self.risk_aversion, problem.variance()))
+
+
+@dataclass(frozen=True, eq=False)
+class Penalized(Objective):
+    """An objective with penalty terms charged to it.
+
+    Made by ``objective - penalty`` (for an objective that is maximised) or
+    ``objective + penalty`` (minimised); further penalties chain:
+    ``objective.MeanVariance(mu, 2.0) - objective.L1Penalty(0.002, target=x0) -
+    objective.L2Penalty(0.1)``.
+    """
+
+    objective: Objective
+    penalties: tuple[Penalty, ...]
+
+    def __post_init__(self) -> None:
+        """Check the parts and report the inner objective's expected returns."""
+        if not isinstance(self.objective, Objective):
+            msg = f"Penalized: objective must come from pymosek.objective, got {type(self.objective).__name__}"
+            raise TypeError(msg)
+        if not self.penalties or not all(isinstance(penalty, Penalty) for penalty in self.penalties):
+            msg = "Penalized: penalties must be a non-empty tuple of penalties from pymosek.objective"
+            raise TypeError(msg)
+        object.__setattr__(self, "expected_returns", self.objective.expected_returns)
+
+    def _maximizes(self) -> bool:
+        """Same direction as the inner objective."""
+        return self.objective._maximizes()
+
+    def _with_penalty(self, penalty: Penalty) -> Penalized:
+        """Append ``penalty`` rather than nesting."""
+        return Penalized(self.objective, (*self.penalties, penalty))
+
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return the inner objective minus (maximised) or plus (minimised) the costs."""
+        cost = mf.Expr.add([penalty._cost(problem) for penalty in self.penalties])
+        base = self.objective._expression(problem)
+        return mf.Expr.sub(base, cost) if self._maximizes() else mf.Expr.add(base, cost)

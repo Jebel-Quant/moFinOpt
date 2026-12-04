@@ -113,6 +113,22 @@ cost per unit traded instead:
 
 ```
 
+#### Efficient frontier
+
+`frontier` solves the same problem for a list of risk aversions (with a `MeanVariance`
+objective) or volatility limits (`max_volatilities=`). It builds the model once and
+re-solves it for each value, instead of rebuilding it each time:
+
+```pycon
+>>> from pymosek import frontier
+>>> points = frontier(model, objective.MeanVariance(expected_returns), long_only, risk_aversions=[1, 4, 16])
+>>> [(round(p.volatility, 2), round(p.expected_return, 2)) for p in points]
+[(0.17, 0.08), (0.13, 0.06), (0.12, 0.05)]
+
+```
+
+`examples/frontier_timing.py` compares it with calling `optimize` once per point.
+
 `examples/long_only_markowitz.py` and `examples/cash_neutral_factor.py` rebuild the
 two cone-level functions below with this API. The tests check that they give the
 same portfolios.

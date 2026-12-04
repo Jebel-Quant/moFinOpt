@@ -113,6 +113,8 @@ class Problem:
         if initial_weights is not None:
             self.initial = self.align(initial_weights, "initial_weights")
         self.weights = model.variable("w", len(self.assets), mf.Domain.unbounded())
+        #: Fusion parameters swept by ``frontier``, by name (``"risk_aversion"``, ``"max_volatility"``).
+        self.parameters: dict[str, mf.Parameter] = {}
         self._cache: dict[str, Any] = {}
 
     def cached(self, key: str, build: Callable[[], Any]) -> Any:
@@ -201,9 +203,10 @@ class Problem:
 
         return self.cached("variance", build)
 
-    def cap_volatility(self, limit: float) -> None:
-        """Add ``volatility <= limit``: ``(limit, risk_vector) in Q``."""
+    def cap_volatility(self, limit: float | mf.Parameter) -> None:
+        """Add ``volatility <= limit``: ``(limit, risk_vector) in Q``; ``limit`` may be a parameter."""
+        bound = limit if isinstance(limit, mf.Parameter) else mf.Expr.constTerm(limit)
         self.model.constraint(
-            mf.Expr.vstack([mf.Expr.constTerm(limit), self.risk_vector()]),
+            mf.Expr.vstack([bound, self.risk_vector()]),
             mf.Domain.inQCone(),
         )

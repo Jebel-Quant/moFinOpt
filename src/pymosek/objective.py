@@ -184,9 +184,18 @@ class MeanVariance(Objective):
             raise ValueError(msg)
 
     def _expression(self, problem: Problem) -> mf.Expression:
-        """Return ``mu' w - (gamma / 2) v`` with ``v >= variance``."""
+        """Return ``mu' w - (gamma / 2) v`` with ``v >= variance``.
+
+        Inside ``frontier(..., risk_aversions=...)``, ``gamma`` is the swept parameter
+        instead of ``risk_aversion``.
+        """
         mu = problem.align(self.expected_returns, "expected_returns")
-        return mf.Expr.sub(mf.Expr.dot(mu, problem.weights), mf.Expr.mul(0.5 * self.risk_aversion, problem.variance()))
+        swept = problem.parameters.get("risk_aversion")
+        if swept is None:
+            penalty = mf.Expr.mul(0.5 * self.risk_aversion, problem.variance())
+        else:
+            penalty = mf.Expr.mul(0.5, mf.Expr.mul(swept, problem.variance()))
+        return mf.Expr.sub(mf.Expr.dot(mu, problem.weights), penalty)
 
 
 @dataclass(frozen=True, eq=False)

@@ -66,16 +66,52 @@ True
 | Namespace | Contents |
 |---|---|
 | `risk` | `SampleCovariance(cov, assets=...)`, `FactorRiskModel(B, F, d, assets=..., factors=...)`. Their limits are `model.max_volatility(limit)` and, for factor models, `model.exposure_bounds({factor: (lo, hi)})`. |
-| `objective` | `MaximizeReturn(mu)`, `MinimizeRisk()`, `MeanVariance(mu, risk_aversion)` |
-| `constraint` | `LongOnly()`, `FullyInvested()`, `Budget(total)`, `CashNeutral()`, `MaxLeverage(limit)`, `PositionBounds(lower, upper)`, `GroupLimits(groups, bounds)` |
+| `objective` | `MaximizeReturn(mu)`, `MinimizeRisk()`, `MeanVariance(mu, risk_aversion)`. Penalties `L1Penalty(strength, target=None)` and `L2Penalty(strength, target=None)` are subtracted from a maximised objective (`MeanVariance(mu, 2) - L1Penalty(0.002)`) or added to a minimised one (`MinimizeRisk() + L2Penalty(0.1)`). |
+| `constraint` | `LongOnly()`, `FullyInvested()`, `Budget(total)`, `CashNeutral()`, `MaxLeverage(limit, margins=None)`, `PositionBounds(lower, upper)`, `GroupLimits(groups, bounds)`, `MaxTopHoldings(count, limit)`, `MaxConcentration(limit)`, `MaxTurnover(limit)` |
 
 `optimize` returns a `PortfolioResult` with `weights` (a `{asset: weight}` dict),
 `expected_return`, `volatility`, `gross_leverage`, `net_exposure` and, for factor
-models, `factor_exposures` (a `{factor: exposure}` dict). If no
+models, `factor_exposures` (a `{factor: exposure}` dict). When `optimize` is given the
+current holdings (`initial_weights=`), it also reports `turnover`. If no
 optimal portfolio exists, it raises `OptimizationError` and says why (for example,
 infeasible constraints, or a missing risk limit). A missing or expired MOSEK license
 raises `LicenseError`, a subclass of `OptimizationError`, which says where MOSEK looks
 for `mosek.lic`.
+
+#### Rebalancing
+
+Pass the current holdings as `initial_weights=`. `constraint.MaxTurnover` then caps
+how much is traded, and `objective.L1Penalty(cost, target=current)` charges a linear
+cost per unit traded instead:
+
+```pycon
+>>> cov = [
+...     [0.04, 0.006, 0.01, 0.002],
+...     [0.006, 0.09, 0.012, 0.004],
+...     [0.01, 0.012, 0.0625, 0.003],
+...     [0.002, 0.004, 0.003, 0.0225],
+... ]
+>>> model = risk.SampleCovariance(cov, assets=assets)
+>>> current = {"AAA": 0.10, "BBB": 0.10, "CCC": 0.40, "DDD": 0.40}
+>>> long_only = [constraint.LongOnly(), constraint.FullyInvested()]
+>>> capped = optimize(
+...     model,
+...     objective.MeanVariance(expected_returns, 4.0),
+...     [*long_only, constraint.MaxTurnover(0.2)],
+...     initial_weights=current,
+... )
+>>> {asset: round(weight, 2) for asset, weight in capped.weights.items()}, round(capped.turnover, 2)
+({'AAA': 0.2, 'BBB': 0.1, 'CCC': 0.3, 'DDD': 0.4}, 0.2)
+>>> costed = optimize(
+...     model,
+...     objective.MeanVariance(expected_returns, 4.0) - objective.L1Penalty(0.01, target=current),
+...     long_only,
+...     initial_weights=current,
+... )
+>>> round(costed.turnover, 2)
+0.49
+
+```
 
 `examples/long_only_markowitz.py` and `examples/cash_neutral_factor.py` rebuild the
 two cone-level functions below with this API. The tests check that they give the

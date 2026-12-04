@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Hashable, Iterable, Mapping
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import mosek.fusion as mf
 import numpy as np
@@ -93,23 +93,30 @@ class RiskModel(ABC):
 class _MaxVolatility(Constraint):
     """``volatility <= limit``, bound to the risk model that created it."""
 
+    #: The method name that made it, for messages and the repr.
+    _name = "max_volatility"
+
     def __init__(self, model: RiskModel, limit: float) -> None:
         """Require a positive limit."""
         if not limit > 0:
-            msg = "max_volatility: limit must be positive"
+            msg = f"{self._name}: limit must be positive"
             raise ValueError(msg)
         self.model = model
         self.limit = limit
 
     def __repr__(self) -> str:
         """Read like the call that made it."""
-        return f"{type(self.model).__name__}.max_volatility({self.limit!r})"
+        return f"{type(self.model).__name__}.{self._name}({self.limit!r})"
+
+    def _check_model(self, problem: Problem) -> None:
+        """Refuse a limit made by a different model."""
+        if problem.risk_model is not self.model:
+            msg = f"{self._name} was created by a different risk model than the one being optimised"
+            raise ValueError(msg)
 
     def _apply(self, problem: Problem) -> None:
         """Cap the volatility; refuse a limit made by a different model."""
-        if problem.risk_model is not self.model:
-            msg = "max_volatility was created by a different risk model than the one being optimised"
-            raise ValueError(msg)
+        self._check_model(problem)
         problem.cap_volatility(self.limit)
 
 
@@ -203,6 +210,33 @@ class FactorRiskModel(RiskModel):
         """Net factor exposures ``B' w`` of a portfolio, as ``{factor: exposure}``."""
         return labelled(self._b.T @ self._weights(weights), self._factors)
 
+    def factor_volatility(self, weights: Vector) -> float:
+        """The volatility from factor risk alone, ``sqrt(y' F y)`` with ``y = B' w``."""
+        y = self._b.T @ self._weights(weights)
+        return float(np.sqrt(max(float(y @ self._f @ y), 0.0)))
+
+    def specific_volatility(self, weights: Vector) -> float:
+        """The volatility from specific (idiosyncratic) risk alone, ``sqrt(sum(d * w^2))``."""
+        w = self._weights(weights)
+        return float(np.sqrt(self._d @ w**2))
+
+    def max_factor_volatility(self, limit: float) -> Constraint:
+        """Constraint: the factor part of the volatility, ``sqrt(y' F y)``, is at most ``limit``.
+
+        Total variance is factor variance plus specific variance, so this caps the
+        risk the portfolio takes through its factor exposures while leaving the
+        stock-specific bets free (MOSEK Portfolio Cookbook, section 5.3.2).
+        """
+        return _MaxFactorVolatility(self, limit)
+
+    def max_specific_volatility(self, limit: float) -> Constraint:
+        """Constraint: the specific part of the volatility, ``sqrt(sum(d * w^2))``, is at most ``limit``.
+
+        Caps the stock-specific (idiosyncratic) risk, which factor exposures cannot
+        hedge, while leaving the factor bets free (MOSEK Portfolio Cookbook, section 5.3.2).
+        """
+        return _MaxSpecificVolatility(self, limit)
+
     def exposure_bounds(self, bounds: Mapping[object, Bound]) -> Constraint:
         """Constraint: limits on factor exposures, e.g. ``{"market": (0, 0), "value": (None, 0.1)}``.
 
@@ -224,12 +258,41 @@ class FactorRiskModel(RiskModel):
 
         return problem.cached("factor_exposure", build)
 
+    def _factor_risk_vector(self, problem: Problem) -> mf.Expression:
+        """``L' y`` with ``y = B' w`` and ``F = L L'``: its norm is the factor volatility."""
+        return mf.Expr.mul(mf.Matrix.dense(self._chol_t), self._factor_exposure(problem))
+
+    def _specific_risk_vector(self, problem: Problem) -> mf.Expression:
+        """``sqrt(d) * w``: its norm is the specific volatility."""
+        return mf.Expr.mulElm(np.sqrt(self._d), problem.weights)
+
     def _risk_vector(self, problem: Problem) -> mf.Expression:
-        """``(L' y, sqrt(d) * w)`` with ``y = B' w`` and ``F = L L'``."""
-        return mf.Expr.vstack(
-            mf.Expr.mul(mf.Matrix.dense(self._chol_t), self._factor_exposure(problem)),
-            mf.Expr.mulElm(np.sqrt(self._d), problem.weights),
-        )
+        """``(L' y, sqrt(d) * w)``: the factor and specific parts stacked."""
+        return mf.Expr.vstack(self._factor_risk_vector(problem), self._specific_risk_vector(problem))
+
+
+class _MaxFactorVolatility(_MaxVolatility):
+    """``factor volatility <= limit``, bound to the factor model that created it."""
+
+    _name = "max_factor_volatility"
+
+    def _apply(self, problem: Problem) -> None:
+        """Cap ``||L' y||``; refuse a limit made by a different model."""
+        self._check_model(problem)
+        model = cast("FactorRiskModel", self.model)
+        problem.cap_norm(model._factor_risk_vector(problem), self.limit)
+
+
+class _MaxSpecificVolatility(_MaxVolatility):
+    """``specific volatility <= limit``, bound to the factor model that created it."""
+
+    _name = "max_specific_volatility"
+
+    def _apply(self, problem: Problem) -> None:
+        """Cap ``||sqrt(d) * w||``; refuse a limit made by a different model."""
+        self._check_model(problem)
+        model = cast("FactorRiskModel", self.model)
+        problem.cap_norm(model._specific_risk_vector(problem), self.limit)
 
 
 class _ExposureBounds(Constraint):

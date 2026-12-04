@@ -306,8 +306,9 @@ class Problem:
 
     def cap_volatility(self, limit: float | mf.Parameter) -> None:
         """Add ``volatility <= limit``: ``(limit, risk_vector) in Q``; ``limit`` may be a parameter."""
+        self.cap_norm(self.risk_vector(), limit)
+
+    def cap_norm(self, expr: mf.Expression, limit: float | mf.Parameter) -> None:
+        """Add ``||expr|| <= limit``: ``(limit, expr) in Q``; ``limit`` may be a parameter."""
         bound = limit if isinstance(limit, mf.Parameter) else mf.Expr.constTerm(limit)
-        self.model.constraint(
-            mf.Expr.vstack([bound, self.risk_vector()]),
-            mf.Domain.inQCone(),
-        )
+        self.model.constraint(mf.Expr.vstack([bound, expr]), mf.Domain.inQCone())

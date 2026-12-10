@@ -20,3 +20,22 @@ All notebooks need a MOSEK license.
 
 The first two end by checking their portfolio against the cone-level function they
 rebuild (`long_only_markowitz` / `cash_neutral_factor_portfolio`).
+
+## Portfolio Optimization Cookbook
+
+The examples of MOSEK's
+[Portfolio Optimization Cookbook](https://docs.mosek.com/portfolio-cookbook/index.html),
+rewritten with pyMosek's API, one notebook per chapter. They use the cookbook's data
+(the eight stocks of its section 2.4) and assert agreement where the cookbook prints a
+result. Parts that need features pyMosek doesn't have yet (estimators, integer
+variables, benchmark-relative and scenario-based objectives) are left out. The
+[MOSEK guide](guide.md) lists them per chapter.
+
+| Notebook | Cookbook sections |
+|---|---|
+| [Chapter 2: Markowitz](notebooks/cookbook_markowitz.html) | The four forms (2.1)-(2.4) of the mean-variance problem; the constraints of 2.2 (bounds, groups, top-m holdings, short limits, collateral, leverage, turnover); 2.4.1 maximising return, checked against the printed solution; 2.4.2 the efficient frontier. |
+| [Chapter 3: long-short portfolios](notebooks/cookbook_long_short.html) | 3.3.3: gross leverage, Reg T and per-asset margins, 130/30, dollar and beta neutrality; why the volatility penalty gives zero or full leverage. |
+| [Chapter 4: estimation error](notebooks/cookbook_estimation_error.html) | 4.3, problem (4.8): the 1-norm as a short-sale budget, the 2-norm as `MaxConcentration`, and `L2Penalty` as shrinkage of the covariance towards the identity. |
+| [Chapter 5: factor models](notebooks/cookbook_factor_models.html) | 5.5.1 the single-factor (SPY) model and its frontier; 5.3.2 the models (5.2) and (5.3) with separate factor and specific risk caps; 5.5.2 runtimes of the sample covariance against the factor model. |
+| [Chapter 6: transaction costs](notebooks/cookbook_transaction_costs.html) | 6.6.1 market impact paid out of the budget, with cash at 1%; 6.6.2 variable costs on a 130/30 book (without the fixed costs and buy-in thresholds). |
+| [Chapter 12: regularization](notebooks/cookbook_regularization.html) | 12.2 the ridge, LASSO and 3/2 penalties on the trade, attached to a mean-variance problem (the tracking objective of 12.3 is not covered). |

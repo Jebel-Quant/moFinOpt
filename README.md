@@ -151,6 +151,11 @@ examples with sliders and charts:
 - `rebalancing_costs.py`: rebalancing a 130/30 book under a factor model with trading
   costs and market impact, short-side, turnover and factor/specific risk limits, and
   costs paid out of the portfolio with `SelfFinancing`.
+- `cookbook_*.py`: the examples of MOSEK's Portfolio Optimization Cookbook, rewritten
+  with this API, one notebook per chapter: Markowitz (2), long-short portfolios (3),
+  estimation error (4), factor models (5), transaction costs (6) and regularization
+  (12). They use the cookbook's data and check pyMosek against its printed results.
+  Parts that need features pyMosek doesn't have yet are left out.
 
 Each has a PEP 723 header, so it brings its own environment. Open one with
 `uvx marimo edit --sandbox docs/notebooks/long_only_markowitz.py`, or run it as a script

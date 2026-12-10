@@ -54,7 +54,9 @@ tests/            # pytest suite (testpaths = tests)
 docs/             # MkDocs sources; docs/index.md includes README.md
   notebooks/      # marimo notebooks (PEP 723 headers, pymosek as a path source): the two new-API examples,
                   #   efficient_frontier (frontier, MinReturn, MeanVolatility) and rebalancing_costs (costs,
-                  #   short/turnover/factor limits, SelfFinancing); rhiza's MARIMO workflow runs them with
+                  #   short/turnover/factor limits, SelfFinancing); cookbook_*.py rework MOSEK's Portfolio
+                  #   Cookbook chapters 2-6 and 12 on its section 2.4 data (uncovered parts left out, see
+                  #   docs/guide.md) and assert against its printed results; rhiza's MARIMO workflow runs them with
                   #   `uv run --script`, the book exports them to HTML
 examples/         # compare_factor_formulations.py: size + timing of both factor formulations (needs a license)
                   # frontier_timing.py: optimize per point vs one frontier() call (needs a license)

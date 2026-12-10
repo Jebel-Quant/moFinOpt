@@ -17,9 +17,10 @@
 # Secrets:
 #   gh variable set RHIZA_SETUP_ENABLED --body true
 #   gh secret set RHIZA_SETUP_CREDENTIALS < mosek.lic
-# Deliberately NOT set as a Dependabot secret: dependency-bump PRs run new,
-# unreviewed package versions, so they fail the solver tests until reviewed; the
-# post-merge run on main has the license.
+#   gh secret set RHIZA_SETUP_CREDENTIALS --app dependabot < mosek.lic
+# Dependabot runs read only Dependabot secrets, hence the second copy, so bump PRs
+# get a green CI. The trade-off: a bump PR runs new, unreviewed package versions in
+# a job that can read the license file.
 name: Provision MOSEK license
 description: Write the MOSEK license for test-running jobs and export MOSEKLM_LICENSE_FILE.
 inputs:
@@ -49,7 +50,7 @@ runs:
         esac
         if [ -z "$MOSEK_LICENSE" ]; then
           echo "::error::RHIZA_SETUP_CREDENTIALS is empty; it must hold the MOSEK license file ($JOB_KEY)."
-          echo "::error::Dependabot PRs have no license by design; review the bump, then merge."
+          echo "::error::Dependabot PRs read the Dependabot copy: gh secret set RHIZA_SETUP_CREDENTIALS --app dependabot."
           exit 1
         fi
         license_dir="$RUNNER_TEMP/mosek"

@@ -203,6 +203,8 @@ class Problem:
         #: The cash position, if ``constraint.Cash`` allows one, and the rate it earns.
         self.cash: mf.Variable | None = None
         self.cash_rate = 0.0
+        #: The cash position's upper bound, ``None`` when open; checked again by the result (#137).
+        self.cash_upper: float | None = None
         #: Which kind of budget constraint was applied (``"budget"`` or ``"self-financing"``).
         self.budget_kind: str | None = None
         #: Costs paid out of the portfolio by ``constraint.SelfFinancing``, and its total.
@@ -349,6 +351,7 @@ class Problem:
             raise ValueError(msg)
         self.cash = self.model.variable(self.name("cash"), 1, mf.Domain.unbounded())
         self.cash_rate = rate
+        self.cash_upper = upper
 
         # The cash bounds constrain no weight: a zero gradient in the weights.
         def no_gradient(w: NDArray[np.float64]) -> NDArray[np.float64]:

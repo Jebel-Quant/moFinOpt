@@ -192,6 +192,12 @@ class SelfFinancing(Constraint):
     computed exactly from the trades, and ``PortfolioResult.cash`` is what remains:
     ``sum(weights) + cash + trading_cost == total``.
 
+    The model only bounds each cost from below, so the solver can pay more than the
+    trades cost to get rid of money it would rather not invest, at high risk aversion
+    say. The overpayment goes back to cash; when that would put cash above the cap of
+    ``Cash(upper=...)``, :func:`pymosek.optimize` raises ``OptimizationError`` instead
+    of returning a portfolio that breaks it (#137).
+
     The same costs may also be charged in the objective (``objective - cost``) to
     discourage trading beyond what the budget effect alone does.
 

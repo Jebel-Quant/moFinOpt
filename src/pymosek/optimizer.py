@@ -116,6 +116,10 @@ def _primal_violation(model: mf.Model) -> float:
 #: solution. Correct solves in the test suite stay below ``3e-6`` (mixed-integer ones
 #: at MOSEK's integrality tolerance); the contradictions of #129 are of order ``0.1``.
 _VIOLATION_TOLERANCE = 1e-4
+#: Cash above its cap, after returning overpaid costs, that counts as an overpayment (#137).
+#: Correct solves in the notebooks reach 7e-7 (the solver's tolerance on the cost bounds);
+#: the overpayments of #137 are of order 0.1 to 1. Matches ``_VIOLATION_TOLERANCE``.
+_OVERPAYMENT_TOLERANCE = 1e-4
 
 #: MOSEK solution statuses that carry a primal solution worth checking.
 _PRIMAL_SOLUTION = frozenset(
@@ -798,6 +802,29 @@ def _solved_weights(
     raise OptimizationError(msg, conflicting)
 
 
+def _check_overpayment(problem: Problem, cash: float, trading_cost: float) -> None:
+    """Refuse a self-financed solution whose costs were overpaid past the cash cap (#137).
+
+    The model bounds each cost from below by its true value, so the solver may pay more
+    than the trades cost: with cash capped, that is how it disposes of budget it would
+    rather not invest (say, at high risk aversion). Returning the overpayment to cash
+    keeps the budget identity but breaks the cap, so no portfolio within the
+    constraints pays exactly its costs, and :func:`optimize` raises rather than return one.
+    """
+    upper = problem.cash_upper
+    if upper is None or cash <= upper + _OVERPAYMENT_TOLERANCE:
+        return
+    overpaid = cash - (problem.cash_level() or 0.0)  # a cap implies a cash position
+    msg = (
+        f"No portfolio within Cash(upper={upper:g}): the optimum overpays its trading costs "
+        f"by {overpaid:.3g} (it charges {trading_cost + overpaid:.3g} "
+        f"for trades costing {trading_cost:.3g}) to dispose of budget it would not invest, and "
+        f"returning that to cash gives {cash:.3g}. Raise Cash(upper=...), lower the "
+        "SelfFinancing total, or lower the risk aversion."
+    )
+    raise OptimizationError(msg)
+
+
 def _result(
     risk_model: RiskModel, objective: Objective | None, solution: _Solution, problem: Problem
 ) -> PortfolioResult:
@@ -812,6 +839,7 @@ def _result(
         # return the rest to cash, so the budget identity holds exactly.
         trading_cost = sum(cost._actual(problem, w) for cost in problem.financing_costs)
         cash = problem.financing_total - float(w.sum()) - trading_cost
+        _check_overpayment(problem, cash, trading_cost)
     expected_return = None
     if objective is not None and objective.expected_returns is not None:
         expected_return = float(align(objective.expected_returns, risk_model.assets, "expected_returns") @ w)

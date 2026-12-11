@@ -1,4 +1,4 @@
-"""Tests for pymosek.objective against closed forms."""
+"""Tests for mofinopt.objective against closed forms."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from api_data import factor_model, sample_model, values
 
-from pymosek import constraint, objective, optimize
+from mofinopt import constraint, objective, optimize
 
 
 def test_mean_variance_risk_aversion_positive() -> None:

@@ -1,7 +1,7 @@
 """Contradictory rows and MOSEK's conic presolve (#129).
 
 MOSEK 11.2.9's presolve can call a conic problem with two parallel equality rows of
-different right-hand sides optimal. pyMosek refuses contradictory budgets when the
+different right-hand sides optimal. moFinOpt refuses contradictory budgets when the
 problem is built, and checks every reported solution against its constraints,
 solving again without presolve when one is violated.
 """
@@ -12,8 +12,8 @@ import mosek.fusion as mf
 import numpy as np
 import pytest
 
-import pymosek.optimizer as optimizer_module
-from pymosek import OptimizationError, constraint, objective, optimize, risk
+import mofinopt.optimizer as optimizer_module
+from mofinopt import OptimizationError, constraint, objective, optimize, risk
 
 ASSETS = ("a", "b", "c", "d", "e", "f")
 _A = np.random.default_rng(0).normal(size=(6, 6))

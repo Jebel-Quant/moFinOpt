@@ -5,11 +5,11 @@
 #     "numpy>=2.0",
 #     "pandas>=2.2.3",
 #     "plotly>=7.2.0",
-#     "pymosek",
+#     "mofinopt",
 # ]
 #
 # [tool.uv.sources]
-# pymosek = { path = "../..", editable = true }
+# mofinopt = { path = "../..", editable = true }
 # ///
 
 import marimo
@@ -23,7 +23,7 @@ with app.setup:
     import pandas as pd
     import plotly.graph_objects as go
 
-    from pymosek import constraint, frontier, objective, optimize, risk
+    from mofinopt import constraint, frontier, objective, optimize, risk
 
     # Cookbook, section 2.4: one-year expected linear returns and covariance of eight US stocks.
     ASSETS = [f"S{i}" for i in range(1, 9)]
@@ -58,10 +58,10 @@ def intro():
         Chapter 8 of the
         [MOSEK Portfolio Optimization Cookbook](https://docs.mosek.com/portfolio-cookbook/riskmeasures.html)
         replaces the variance with risk measures computed from return scenarios or
-        from a Gaussian mixture. In pyMosek they are methods and objectives of two risk
+        from a Gaussian mixture. In moFinOpt they are methods and objectives of two risk
         models:
 
-        | Cookbook | Measure | pyMosek |
+        | Cookbook | Measure | moFinOpt |
         |---|---|---|
         | 8.1.1.2 | $\alpha$-shortfall | `model.alpha_shortfall`, `objective.MinimizeAlphaShortfall(alpha)` |
         | 8.1.1.3 | mean absolute deviation | `model.mad`, `objective.MinimizeMAD()`, `objective.MeanMAD` |
@@ -158,7 +158,7 @@ def cvar_intro():
         $$
 
         with $\alpha = 0.95$ and 20 values of $\delta$ from 100 down to 0.1. In
-        pyMosek this is `objective.MeanCVaR(mu, delta, confidence)`, built in
+        moFinOpt this is `objective.MeanCVaR(mu, delta, confidence)`, built in
         Rockafellar and Uryasev's linear form (8.14): one auxiliary variable per
         scenario.
 
@@ -240,7 +240,7 @@ def compare_intro():
 
         A `ScenarioRiskModel` is also a covariance model (the scenario covariance), so
         the mean-variance frontier of chapter 2 runs on the same scenarios with
-        `pymosek.frontier`. The table takes some of its portfolios and recomputes the
+        `mofinopt.frontier`. The table takes some of its portfolios and recomputes the
         minimum CVaR at (at least) their return, with `objective.MinimizeCVaR` and
         `constraint.MinReturn`.
 

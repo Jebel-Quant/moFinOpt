@@ -5,11 +5,11 @@
 #     "numpy>=2.0",
 #     "pandas>=2.2.3",
 #     "plotly>=7.2.0",
-#     "pymosek",
+#     "mofinopt",
 # ]
 #
 # [tool.uv.sources]
-# pymosek = { path = "../..", editable = true }
+# mofinopt = { path = "../..", editable = true }
 # ///
 
 import marimo
@@ -23,7 +23,7 @@ with app.setup:
     import pandas as pd
     import plotly.graph_objects as go
 
-    from pymosek import constraint, frontier, objective, optimize, risk
+    from mofinopt import constraint, frontier, objective, optimize, risk
 
     # Cookbook, section 2.4: expected returns and covariance of eight US stocks.
     ASSETS = [f"S{i}" for i in range(1, 9)]
@@ -62,7 +62,7 @@ def intro():
         \mathbf{1}^\top x + \sum_i C_i(\tilde x_i) = \mathbf{1}^\top x_0 .
         $$
 
-        | Cookbook | Cost | pyMosek |
+        | Cookbook | Cost | moFinOpt |
         |---|---|---|
         | 6.1 variable, (6.2) | $v_i^+ \tilde x_i^+ + v_i^- \tilde x_i^-$ | `objective.TradingCost(v_plus, v_minus)` |
         | 6.2 fixed, (6.3) | $f_i^+ y_i^+ + f_i^- y_i^-$ | `objective.FixedTradingCost(f_plus, f_minus)` |

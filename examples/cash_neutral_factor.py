@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from pymosek import cash_neutral_factor_portfolio, constraint, objective, optimize, risk
+from mofinopt import cash_neutral_factor_portfolio, constraint, objective, optimize, risk
 
 
 def main() -> None:

@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from api_data import factor_data, values
 
-from pymosek import constraint, frontier, multiperiod, objective, optimize, risk, risk_budgeting
+from mofinopt import constraint, frontier, multiperiod, objective, optimize, risk, risk_budgeting
 
 N, K = 8, 2
 LONG_ONLY = [constraint.LongOnly(), constraint.FullyInvested()]

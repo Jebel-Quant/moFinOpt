@@ -1,4 +1,4 @@
-"""Tests for ``pymosek.risk_budgeting`` and ``RiskModel.risk_contributions`` (cookbook ch. 9)."""
+"""Tests for ``mofinopt.risk_budgeting`` and ``RiskModel.risk_contributions`` (cookbook ch. 9)."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ import itertools
 import numpy as np
 import pytest
 
-from pymosek import OptimizationError, estimate, risk, risk_budgeting
-from pymosek.optimizer import _polish
+from mofinopt import OptimizationError, estimate, risk, risk_budgeting
+from mofinopt.optimizer import _polish
 
 
 def _weights(result) -> np.ndarray:
@@ -58,7 +58,7 @@ class TestCallSite:
 
     def test_rejects_a_non_model(self) -> None:
         """The first argument must be a risk model."""
-        with pytest.raises(TypeError, match=r"risk_model must be a pymosek\.risk model"):
+        with pytest.raises(TypeError, match=r"risk_model must be a mofinopt\.risk model"):
             risk_budgeting(np.eye(2))  # type: ignore[arg-type]
 
     @pytest.mark.parametrize("budgets", [[1.0, 0.0], [1.0, -1.0], [1.0, np.inf], [np.nan, 1.0]])

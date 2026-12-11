@@ -1,5 +1,5 @@
 % A companion to the MOSEK Portfolio Optimization Cookbook: each model twice,
-% in MOSEK Fusion (red) and in pyMosek (blue). The listings are the files in
+% in MOSEK Fusion (red) and in moFinOpt (blue). The listings are the files in
 % snippets/, which tests/test_companion.py runs and compares. Build with
 % `make companion` (see local.mk); plain pdflatex, no shell escape.
 \documentclass[11pt,a4paper]{article}
@@ -17,8 +17,8 @@
 
 \definecolor{fusion}{RGB}{176,32,32}
 \definecolor{fusionbg}{RGB}{253,244,244}
-\definecolor{pymosek}{RGB}{24,72,168}
-\definecolor{pymosekbg}{RGB}{243,246,253}
+\definecolor{mofinopt}{RGB}{24,72,168}
+\definecolor{mofinoptbg}{RGB}{243,246,253}
 
 \lstdefinestyle{code}{
   language=Python,
@@ -45,9 +45,9 @@
 \lstdefinestyle{fusion}{style=code,
   basicstyle=\ttfamily\footnotesize\color{fusion},
   rulecolor=\color{fusion}, backgroundcolor=\color{fusionbg}}
-\lstdefinestyle{pymosek}{style=code,
-  basicstyle=\ttfamily\footnotesize\color{pymosek},
-  rulecolor=\color{pymosek}, backgroundcolor=\color{pymosekbg}}
+\lstdefinestyle{mofinopt}{style=code,
+  basicstyle=\ttfamily\footnotesize\color{mofinopt},
+  rulecolor=\color{mofinopt}, backgroundcolor=\color{mofinoptbg}}
 
 \newcommand{\cookbook}{https://docs.mosek.com/portfolio-cookbook}
 \newcommand{\chapterlink}[2]{\href{\cookbook/#1}{#2}}
@@ -58,14 +58,14 @@
   \lstinputlisting[style=#3]{snippets/#4.py}
   \end{minipage}\par\medskip}
 \newcommand{\fusionlisting}[1]{\snippet{fusion}{MOSEK Fusion}{fusion}{#1}}
-\newcommand{\pymoseklisting}[1]{\snippet{pymosek}{pyMosek}{pymosek}{#1}}
+\newcommand{\mofinoptlisting}[1]{\snippet{mofinopt}{moFinOpt}{mofinopt}{#1}}
 \newcommand{\code}[1]{\texttt{#1}}
 \emergencystretch=3em % long \code names may otherwise run into the margin
 \newcommand{\one}{\mathbf{1}}
 
 \title{The MOSEK Portfolio Cookbook in two APIs\\[4pt]
-  \large Every model in \textcolor{fusion}{MOSEK Fusion} and in \textcolor{pymosek}{pyMosek}}
-\author{pyMosek}
+  \large Every model in \textcolor{fusion}{MOSEK Fusion} and in \textcolor{mofinopt}{moFinOpt}}
+\author{moFinOpt}
 \date{}
 
 \begin{document}
@@ -74,19 +74,19 @@
 \section*{About this document}
 
 The \href{\cookbook/index.html}{MOSEK Portfolio Optimization Cookbook} writes
-portfolio models as conic programs and builds them in MOSEK Fusion. pyMosek states
+portfolio models as conic programs and builds them in MOSEK Fusion. moFinOpt states
 the same models as a risk model, an objective and a list of constraints, and adds
 the cones itself. This companion follows the cookbook chapter by chapter and shows
 each model both ways:
 \textcolor{fusion}{\textbf{red}} listings are Fusion, written out by hand, and
-\textcolor{pymosek}{\textbf{blue}} listings are pyMosek.
+\textcolor{mofinopt}{\textbf{blue}} listings are moFinOpt.
 
 It is a companion, not a copy: read the cookbook for the derivations. The
 explanations here are short and the Fusion code is our own. Section and equation
 numbers refer to the cookbook's online edition.
 
 \textbf{The code is tested.} Every listing is a file in \code{docs/companion/snippets}.
-\code{tests/test\_companion.py} runs each Fusion model and its pyMosek version and
+\code{tests/test\_companion.py} runs each Fusion model and its moFinOpt version and
 checks that they find the same portfolio: weights within $10^{-4}$, objective values
 within $10^{-7}$ ($10^{-6}$ for the mixed-integer model). A listing shows the lines
 between the file's \code{\# start} and \code{\# end} markers.
@@ -112,7 +112,7 @@ G^\top x\rVert^2$ becomes a quadratic cone, and the variance a rotated one.
 \begin{center}\small
 \begin{tabular}{@{}lll@{}}
 \toprule
-Cookbook & Model & pyMosek \\
+Cookbook & Model & moFinOpt \\
 \midrule
 (2.1) & $\min x^\top\Sigma x$ s.t.\ $\mu^\top x \ge r$ & \code{MinimizeRisk()}, \code{MinReturn(mu, r)} \\
 (2.2) & $\max \mu^\top x$ s.t.\ $x^\top\Sigma x \le \gamma^2$ & \code{MaximizeReturn(mu)}, \code{max\_volatility(gamma)} \\
@@ -130,24 +130,24 @@ $0.05$,
   \max_x\ \mu^\top x \quad\text{s.t.}\quad \lVert G^\top x\rVert \le \sqrt{0.05},\
   \one^\top x = 1,\ x \ge 0 .
 \]
-pyMosek takes a volatility limit, $\sqrt{0.05}$, not the variance. The optimal
+moFinOpt takes a volatility limit, $\sqrt{0.05}$, not the variance. The optimal
 return is $0.27685$; the cookbook prints $0.2767$, which agrees to the solver's
 tolerance.
 
 \fusionlisting{ch02_max_return_fusion}
-\pymoseklisting{ch02_max_return_pymosek}
+\mofinoptlisting{ch02_max_return_mofinopt}
 
 \subsection{The mean-variance trade-off (2.3)}
 
 With a rotated quadratic cone, $(s, 1, G^\top x) \in \mathcal Q_r$ means
 $2s \ge x^\top\Sigma x$, so maximising $\mu^\top x - \delta s$ is (2.3).
 \code{objective.MeanVariance(mu, delta)} uses the same scaling. The efficient
-frontier (2.4.2) re-solves this model for many $\delta$; in pyMosek that is
+frontier (2.4.2) re-solves this model for many $\delta$; in moFinOpt that is
 \code{frontier(model, objective, constraints, risk\_aversions=...)}, which builds the
 model once and makes $\delta$ a Fusion parameter.
 
 \fusionlisting{ch02_mean_variance_fusion}
-\pymoseklisting{ch02_mean_variance_pymosek}
+\mofinoptlisting{ch02_mean_variance_mofinopt}
 
 The chapter's other constraints map one to one: \code{LongOnly}, \code{FullyInvested},
 \code{Budget}, \code{CashNeutral}, \code{MaxLeverage}, \code{MaxShort},
@@ -159,7 +159,7 @@ The chapter's other constraints map one to one: \code{LongOnly}, \code{FullyInve
 
 \chapterlink{inputdata.html}{Cookbook chapter 3.} Most of this chapter turns prices
 into the inputs of the models: log returns, their projection to the investment
-horizon, and the conversion back to linear returns. \textbf{pyMosek does not cover
+horizon, and the conversion back to linear returns. \textbf{moFinOpt does not cover
 that part}: it takes expected returns and a covariance (or scenarios) as given.
 The section 2.4 data used throughout is the result of the cookbook's own
 section 3.4.
@@ -169,10 +169,10 @@ section 3.4.
 A long-short book replaces the budget by limits on gross exposure. With $z \ge
 \lvert x\rvert$ written as two linear inequalities, a dollar-neutral book with
 gross leverage at most two and volatility at most 35\% is an LP plus one cone.
-pyMosek's \code{MaxLeverage} adds the split itself.
+moFinOpt's \code{MaxLeverage} adds the split itself.
 
 \fusionlisting{ch03_long_short_fusion}
-\pymoseklisting{ch03_long_short_pymosek}
+\mofinoptlisting{ch03_long_short_mofinopt}
 
 130/30 is \code{FullyInvested()} with \code{MaxShort(0.3)} or \code{MaxLeverage(1.6)},
 margin requirements are \code{MaxLeverage(limit, margins=...)}, and factor
@@ -195,12 +195,12 @@ a rotated cone $(q, \tfrac12, x)$ with $q \ge \lVert x\rVert^2$:
 \]
 
 \fusionlisting{ch04_ridge_fusion}
-\pymoseklisting{ch04_ridge_pymosek}
+\mofinoptlisting{ch04_ridge_mofinopt}
 
 \subsection{Covariance estimation (4.2)}
 
 Shrinkage (4.2.1) and de-noising (4.2.2) are estimators, not conic models, so there
-is no Fusion listing: they are numpy. \code{pymosek.estimate} turns a $T\times n$
+is no Fusion listing: they are numpy. \code{mofinopt.estimate} turns a $T\times n$
 table of returns into a risk model: \code{ledoit\_wolf} (towards the identity,
 constant correlation or a single factor), \code{oas}, \code{nonlinear\_shrinkage},
 \code{denoise}, \code{pca\_factor\_model}, the exponentially weighted \code{ewma},
@@ -208,7 +208,7 @@ constant correlation or a single factor), \code{oas}, \code{nonlinear\_shrinkage
 not positive semi-definite, and \code{condition\_regularized}, the maximum-likelihood
 covariance with a bounded condition number.
 
-\pymoseklisting{ch04_shrinkage_pymosek}
+\mofinoptlisting{ch04_shrinkage_mofinopt}
 
 Expected returns (4.1) are estimators too: \code{james\_stein} and \code{jorion}
 shrink the sample mean, and \code{black\_litterman} updates a prior such as
@@ -235,7 +235,7 @@ The example uses the single-factor model of section 5.5.1, with the market
 volatility folded into the loadings, so $F = 1$.
 
 \fusionlisting{ch05_factor_caps_fusion}
-\pymoseklisting{ch05_factor_caps_pymosek}
+\mofinoptlisting{ch05_factor_caps_mofinopt}
 
 \code{estimate.pca\_factor\_model(returns, k)} builds an implicit factor model (5.2.2).
 
@@ -243,7 +243,7 @@ volatility folded into the loadings, so $F = 1$.
 \section{Transaction costs}
 
 \chapterlink{transaction.html}{Cookbook chapter 6.} Costs depend on the trade
-$\tilde x = x - x^0$ from the current holdings $x^0$, which pyMosek takes as
+$\tilde x = x - x^0$ from the current holdings $x^0$, which moFinOpt takes as
 \code{initial\_weights=}.
 
 \subsection{Variable costs and market impact (6.1, 6.3)}
@@ -258,7 +258,7 @@ Charged in the objective, both are penalties:
 \]
 
 \fusionlisting{ch06_costs_fusion}
-\pymoseklisting{ch06_costs_pymosek}
+\mofinoptlisting{ch06_costs_mofinopt}
 
 To pay the costs out of the budget instead (6.1, 6.6), pass them to
 \code{constraint.SelfFinancing(costs)} together with \code{constraint.Cash}.
@@ -267,12 +267,12 @@ To pay the costs out of the budget instead (6.1, 6.6), pass them to
 
 At most $K$ holdings, each zero or at least $\ell$, needs a binary $z_i$ per asset:
 $\ell z_i \le x_i \le u_i z_i$ and $\one^\top z \le K$. The upper bound $u_i$ is the
-big-M, so pyMosek takes it from the declared position bounds. Here $K = 3$,
+big-M, so moFinOpt takes it from the declared position bounds. Here $K = 3$,
 $\ell = 10\%$ and $\delta = 10$; without them the optimum holds six assets, one of
 them at 4\%.
 
 \fusionlisting{ch06_cardinality_fusion}
-\pymoseklisting{ch06_cardinality_pymosek}
+\mofinoptlisting{ch06_cardinality_mofinopt}
 
 Fixed costs (6.2) are \code{objective.FixedTradingCost}, and the same limits on trades
 rather than holdings are \code{constraint.MaxTrades} and \code{constraint.MinTrade}.
@@ -286,7 +286,7 @@ the volatility of the active portfolio, $\lVert G^\top(x - x_{bm})\rVert$. Maxim
 the expected (active) return under a tracking-error limit of 5\%:
 
 \fusionlisting{ch07_tracking_error_fusion}
-\pymoseklisting{ch07_tracking_error_pymosek}
+\mofinoptlisting{ch07_tracking_error_mofinopt}
 
 Passive management is \code{objective.MinimizeActiveRisk(benchmark)}, active beta
 bounds are \code{constraint.BetaBounds}, and the linear measures of 7.4.3 (mean
@@ -305,7 +305,7 @@ $-Rx$ at level $\alpha$ is a linear program (Rockafellar and Uryasev; eq.\ 8.14)
 \]
 
 \fusionlisting{ch08_cvar_fusion}
-\pymoseklisting{ch08_cvar_pymosek}
+\mofinoptlisting{ch08_cvar_mofinopt}
 
 The same model carries the chapter's other measures: mean absolute deviation,
 $\alpha$-shortfall, Huber risk, semi-deviation and EVaR, each as a method, a
@@ -322,7 +322,7 @@ logarithm is an exponential cone, $(x_i, 1, \ell_i) \in K_{\exp}$ meaning
 $\ell_i \le \log x_i$.
 
 \fusionlisting{ch09_risk_parity_fusion}
-\pymoseklisting{ch09_risk_parity_pymosek}
+\mofinoptlisting{ch09_risk_parity_mofinopt}
 
 \code{risk\_budgeting} also refines MOSEK's solution with a few Newton steps, so the
 contributions agree to machine precision. \code{signs=} solves a long-short orthant,
@@ -342,7 +342,7 @@ variance penalty. Here $Q = \Sigma/60$, the covariance of a mean estimated from 
 periods, and $\gamma = 2$ standard errors.
 
 \fusionlisting{ch10_robust_returns_fusion}
-\pymoseklisting{ch10_robust_returns_pymosek}
+\mofinoptlisting{ch10_robust_returns_mofinopt}
 
 A box is \code{uncertainty.Box(radius)}; either set also goes to
 \code{MaximizeReturn}, \code{MeanVolatility} and \code{constraint.MinReturn}.
@@ -353,11 +353,11 @@ A box is \code{uncertainty.Box(radius)}; either set also goes to
 ellipsoid around $B_0$ and takes the worst case of the factor risk (eq.\ 10.13,
 including the uncertain factor covariance of 10.3.4). The general Fusion model needs
 the S-lemma. With one factor and a long-only book it collapses: the worst loading is
-$b_0 + \rho$, so the Fusion side below is a plain cone. pyMosek uses the general
+$b_0 + \rho$, so the Fusion side below is a plain cone. moFinOpt uses the general
 formulation and finds the same portfolio.
 
 \fusionlisting{ch10_robust_factor_fusion}
-\pymoseklisting{ch10_robust_factor_pymosek}
+\mofinoptlisting{ch10_robust_factor_mofinopt}
 
 \textbf{Not covered:} estimating the uncertainty sets by regression (10.4).
 
@@ -373,7 +373,7 @@ uses $c_i \ge \lvert\tilde x_i\rvert$ as a two-dimensional cone, another way to 
 the split of chapter 6).
 
 \fusionlisting{ch11_multiperiod_fusion}
-\pymoseklisting{ch11_multiperiod_pymosek}
+\mofinoptlisting{ch11_multiperiod_mofinopt}
 
 \code{terminal\_weights=} pins the last period (11.6). Costs are charged in the
 objective, the cookbook's simplification of 11.1.4.
@@ -393,7 +393,7 @@ The cookbook's scenarios are random and unseeded; these are drawn from the secti
 2.4 moments, scaled by $1/\sqrt{T-1}$ so that the fit is a sample tracking variance.
 
 \fusionlisting{ch12_index_tracking_fusion}
-\pymoseklisting{ch12_index_tracking_pymosek}
+\mofinoptlisting{ch12_index_tracking_mofinopt}
 
 \code{objective.L2Penalty} is the ridge penalty, and both take an optional
 \code{target}.
@@ -403,7 +403,7 @@ The cookbook's scenarios are random and unseeded; these are drawn from the secti
 
 \chapterlink{appendix.html}{Cookbook chapter 13} reviews the cones used above:
 quadratic and rotated quadratic cones for risk, power cones for market impact, and
-exponential cones for logarithms. In pyMosek they live in one internal module and in
+exponential cones for logarithms. In moFinOpt they live in one internal module and in
 each risk model, so a user never writes a cone; \code{constraint.Custom} is the
 escape hatch when a model needs one anyway. Section 13.3 explains why a volatility
 penalty with a risk-free asset gives all cash or a fully invested portfolio, never a

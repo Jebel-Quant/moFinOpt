@@ -6,8 +6,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from pymosek import constraint, estimate, objective, optimize, risk
-from pymosek.estimate import _views
+from mofinopt import constraint, estimate, objective, optimize, risk
+from mofinopt.estimate import _views
 
 
 def _scenarios(t: int = 250, seed: int = 0) -> np.ndarray:
@@ -251,7 +251,7 @@ class TestPolish:
 @pytest.mark.usefixtures("mosek_license")
 def test_solver_failure_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     """A status that is neither optimal nor infeasible raises OptimizationError."""
-    from pymosek.errors import OptimizationError
+    from mofinopt.errors import OptimizationError
 
     def stop_early(model: object) -> None:
         """Stop the solver before it finishes."""

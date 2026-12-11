@@ -1,4 +1,4 @@
-"""Tests for pymosek.constraint."""
+"""Tests for mofinopt.constraint."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from api_data import factor_model, sample_model, values
 
-from pymosek import constraint, objective, optimize
+from mofinopt import constraint, objective, optimize
 
 
 class TestCallSite:

@@ -5,11 +5,11 @@
 #     "numpy>=2.0",
 #     "pandas>=2.2.3",
 #     "plotly>=7.2.0",
-#     "pymosek",
+#     "mofinopt",
 # ]
 #
 # [tool.uv.sources]
-# pymosek = { path = "../..", editable = true }
+# mofinopt = { path = "../..", editable = true }
 # ///
 
 import marimo
@@ -25,7 +25,7 @@ with app.setup:
     import pandas as pd
     import plotly.graph_objects as go
 
-    from pymosek import constraint, objective, optimize, risk
+    from mofinopt import constraint, objective, optimize, risk
 
     # Cookbook, section 2.4: expected returns and covariance of eight US stocks.
     ASSETS = [f"S{i}" for i in range(1, 9)]
@@ -66,10 +66,10 @@ def intro():
 
         with $\Sigma_\theta$ diagonal. The cookbook's sections 5.1 and 5.2 explain how to
         estimate such a model (macroeconomic, fundamental, PCA). That is input
-        preparation, outside pyMosek's scope. Section 5.3 uses the model in the
+        preparation, outside moFinOpt's scope. Section 5.3 uses the model in the
         optimizer, and section 5.5 has the examples. Both are here.
 
-        In pyMosek the factor model is `risk.FactorRiskModel(B, F, d)`, with exposures
+        In moFinOpt the factor model is `risk.FactorRiskModel(B, F, d)`, with exposures
         $B = \beta$, factor covariance $F = \Sigma_F$ and specific variances
         $d = \operatorname{diag}(\Sigma_\theta)$. The dense $\Sigma$ is never formed.
         """
@@ -237,7 +237,7 @@ def large_scale_intro():
         $N = 2^n$ assets. It solves the long-only problem (2.10) with a risk limit of
         $\gamma^2 = 0.1$ twice: once with a Cholesky factor of the dense sample
         covariance, and once with the factor structure. The cookbook builds the
-        factor-structured cone by hand. In pyMosek, switching between the two is
+        factor-structured cone by hand. In moFinOpt, switching between the two is
         switching the risk model:
 
         ```python

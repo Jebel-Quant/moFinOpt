@@ -1,7 +1,7 @@
-"""The LaTeX companion's code runs, and each Fusion model and its pyMosek version agree.
+"""The LaTeX companion's code runs, and each Fusion model and its moFinOpt version agree.
 
 ``docs/companion/companion.tex`` shows every Portfolio Cookbook model twice: hand-written
-MOSEK Fusion (red) and pyMosek (blue). The listings are pulled in from the files in
+MOSEK Fusion (red) and moFinOpt (blue). The listings are pulled in from the files in
 ``docs/companion/snippets``, so the code in the PDF is exactly the code tested here.
 
 Each snippet leaves ``weights`` (the solution in asset order) and ``value`` (the
@@ -44,7 +44,7 @@ PAIRS: dict[str, tuple[float | None, float]] = {
     "ch11_multiperiod": (WEIGHTS_TOLERANCE, VALUE_TOLERANCE),
     "ch12_index_tracking": (WEIGHTS_TOLERANCE, VALUE_TOLERANCE),
 }
-# pyMosek snippets with no Fusion counterpart (estimation is numpy, not a conic model).
+# moFinOpt snippets with no Fusion counterpart (estimation is numpy, not a conic model).
 SINGLES = ["ch04_shrinkage"]
 
 
@@ -57,15 +57,15 @@ def _run(path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
 def test_every_snippet_is_tested() -> None:
     """No snippet in the folder escapes this module, and every listed one exists."""
     on_disk = {path.stem for path in SNIPPETS.glob("ch*.py")}
-    expected = {f"{name}_{side}" for name in PAIRS for side in ("fusion", "pymosek")}
-    expected |= {f"{name}_pymosek" for name in SINGLES}
+    expected = {f"{name}_{side}" for name in PAIRS for side in ("fusion", "mofinopt")}
+    expected |= {f"{name}_mofinopt" for name in SINGLES}
     assert on_disk == expected
 
 
 def test_every_listing_in_the_document_exists() -> None:
     r"""Each ``\\lstinputlisting`` in the document names a snippet, and each snippet is shown."""
     tex = (COMPANION / "companion.tex").read_text()
-    shown = set(re.findall(r"\\(?:fusion|pymosek)listing\{([^}]+)\}", tex))
+    shown = set(re.findall(r"\\(?:fusion|mofinopt)listing\{([^}]+)\}", tex))
     assert shown
     assert all((SNIPPETS / f"{name}.py").is_file() for name in shown)
     assert shown == {path.stem for path in SNIPPETS.glob("ch*.py")}
@@ -82,28 +82,28 @@ def test_every_snippet_has_markers() -> None:
 
 @pytest.mark.usefixtures("mosek_license")
 @pytest.mark.parametrize("name", list(PAIRS))
-def test_fusion_and_pymosek_agree(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The hand-written Fusion model and the pyMosek call find the same portfolio."""
+def test_fusion_and_mofinopt_agree(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The hand-written Fusion model and the moFinOpt call find the same portfolio."""
     weights_tolerance, value_tolerance = PAIRS[name]
     fusion = _run(SNIPPETS / f"{name}_fusion.py", monkeypatch)
-    pymosek = _run(SNIPPETS / f"{name}_pymosek.py", monkeypatch)
+    mofinopt = _run(SNIPPETS / f"{name}_mofinopt.py", monkeypatch)
     if weights_tolerance is not None:
-        np.testing.assert_allclose(pymosek["weights"], fusion["weights"], atol=weights_tolerance)
-    assert pymosek["value"] == pytest.approx(fusion["value"], abs=value_tolerance)
+        np.testing.assert_allclose(mofinopt["weights"], fusion["weights"], atol=weights_tolerance)
+    assert mofinopt["value"] == pytest.approx(fusion["value"], abs=value_tolerance)
 
 
 @pytest.mark.usefixtures("mosek_license")
 def test_max_return_matches_the_cookbook(monkeypatch: pytest.MonkeyPatch) -> None:
     """Section 2.4.1 prints an optimal expected return of 0.2767."""
-    result = _run(SNIPPETS / "ch02_max_return_pymosek.py", monkeypatch)
+    result = _run(SNIPPETS / "ch02_max_return_mofinopt.py", monkeypatch)
     assert result["value"] == pytest.approx(0.2767, abs=1e-3)
 
 
 @pytest.mark.usefixtures("mosek_license")
 @pytest.mark.parametrize("name", SINGLES)
 def test_single_snippets_run(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A pyMosek-only snippet runs and returns a fully invested long-only portfolio."""
-    result = _run(SNIPPETS / f"{name}_pymosek.py", monkeypatch)
+    """A moFinOpt-only snippet runs and returns a fully invested long-only portfolio."""
+    result = _run(SNIPPETS / f"{name}_mofinopt.py", monkeypatch)
     weights = np.asarray(result["weights"])
     assert weights.sum() == pytest.approx(1.0, abs=1e-8)
     assert np.all(weights >= -1e-8)

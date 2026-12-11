@@ -5,8 +5,8 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from pymosek import estimate, risk
-from pymosek.estimate import _spectral
+from mofinopt import estimate, risk
+from mofinopt.estimate import _spectral
 
 #: Higham (2002), section 4: the 3x3 example and its nearest correlation matrix to 4 decimals.
 HIGHAM = np.array([[1.0, 1.0, 0.0], [1.0, 1.0, 1.0], [0.0, 1.0, 1.0]])

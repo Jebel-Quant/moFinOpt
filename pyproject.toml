@@ -8,7 +8,7 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
 ]
-name = "pymosek"
+name = "mofinopt"
 version = "0.3.0"
 description = "A Pythonic interface to the MOSEK optimization solver."
 readme = "README.md"
@@ -26,8 +26,8 @@ requires = ["uv_build>=0.11.28,<0.14.0"]
 build-backend = "uv_build"
 
 [project.urls]
-Homepage = "https://github.com/Jebel-Quant/pyMosek"
-Repository = "https://github.com/Jebel-Quant/pyMosek"
+Homepage = "https://github.com/Jebel-Quant/moFinOpt"
+Repository = "https://github.com/Jebel-Quant/moFinOpt"
 
 [dependency-groups]
 dev = [
@@ -44,7 +44,7 @@ test = [
 ]
 
 [tool.rhiza-task]
-# The book's mkdocstrings needs to import pymosek (src layout), so install the project
+# The book's mkdocstrings needs to import mofinopt (src layout), so install the project
 # into the docs build environment alongside the default plugin.
 mkdocs-extra-packages = ["mkdocstrings[python]", "."]
 # scipy (dev only: the frontier notebook via cvxcla, and the tests' chi-square reference) is BSD-3-Clause. Its licence text also
@@ -66,5 +66,5 @@ replace = '[project]\1version = "{new_version}"'
 
 [[tool.bumpversion.files]]
 filename = "uv.lock"
-search = "name = \"pymosek\"\nversion = \"{current_version}\""
-replace = "name = \"pymosek\"\nversion = \"{new_version}\""
+search = "name = \"mofinopt\"\nversion = \"{current_version}\""
+replace = "name = \"mofinopt\"\nversion = \"{new_version}\""

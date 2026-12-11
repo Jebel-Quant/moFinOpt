@@ -5,11 +5,11 @@
 #     "numpy>=2.0",
 #     "pandas>=2.2.3",
 #     "plotly>=7.2.0",
-#     "pymosek",
+#     "mofinopt",
 # ]
 #
 # [tool.uv.sources]
-# pymosek = { path = "../..", editable = true }
+# mofinopt = { path = "../..", editable = true }
 # ///
 
 import marimo
@@ -23,7 +23,7 @@ with app.setup:
     import pandas as pd
     import plotly.graph_objects as go
 
-    from pymosek import constraint, objective, optimize, risk
+    from mofinopt import constraint, objective, optimize, risk
 
     # Cookbook, section 2.4: one-year expected linear returns and covariance of eight US
     # stocks, estimated from weekly prices 2016-03-21 .. 2021-03-18 (section 3.4).
@@ -195,7 +195,7 @@ def optimization_intro():
         x \in \mathcal F .
         $$
 
-        | Cookbook | pyMosek |
+        | Cookbook | moFinOpt |
         |---|---|
         | $\max \hat\alpha^\top x$ | `objective.MaximizeReturn(alpha)` |
         | $\sigma_{x_a} \le \gamma_{TE}$ | `model.max_tracking_error(benchmark, gamma_te)` |
@@ -377,7 +377,7 @@ def linear_intro():
         linear problems. They need scenarios, so they are methods of a
         `risk.ScenarioRiskModel` (here `scenarios`):
 
-        | Cookbook | pyMosek |
+        | Cookbook | moFinOpt |
         |---|---|
         | $\frac1T \sum_k \lvert r_k^\top x_a\rvert \le g$ (7.3) | `scenarios.max_absolute_tracking_error(bm, g)` |
         | $\frac1T \sum_k \max(-r_k^\top x_a, 0) \le g$ (7.4) | `scenarios.max_downside_tracking_error(bm, g)` |

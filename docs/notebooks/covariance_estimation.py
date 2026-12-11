@@ -5,11 +5,11 @@
 #     "numpy>=2.0",
 #     "pandas>=2.2.3",
 #     "plotly>=7.2.0",
-#     "pymosek",
+#     "mofinopt",
 # ]
 #
 # [tool.uv.sources]
-# pymosek = { path = "../..", editable = true }
+# mofinopt = { path = "../..", editable = true }
 # ///
 
 import marimo
@@ -23,7 +23,7 @@ with app.setup:
     import pandas as pd
     import plotly.graph_objects as go
 
-    from pymosek import constraint, estimate, objective, optimize
+    from mofinopt import constraint, estimate, objective, optimize
 
     N_ASSETS = 60
     N_PERIODS = 600
@@ -46,7 +46,7 @@ def intro():
         assets and $T$ periods, the sample covariance has $n(n+1)/2$ entries
         estimated from $nT$ numbers. When $n/T$ isn't small, the optimiser puts its
         largest weights exactly where the estimation error is largest (Michaud's
-        "error maximisation"). `pymosek.estimate` turns a returns table into a risk
+        "error maximisation"). `mofinopt.estimate` turns a returns table into a risk
         model with less error (sections of the Portfolio Cookbook in brackets):
 
         | Estimator | Risk model |

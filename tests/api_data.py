@@ -7,7 +7,7 @@ from typing import Any
 
 import numpy as np
 
-from pymosek import risk
+from mofinopt import risk
 
 
 def tickers(n: int) -> list[str]:

@@ -6,11 +6,11 @@
 #     "numpy>=2.0",
 #     "pandas>=2.2.3",
 #     "plotly>=7.2.0",
-#     "pymosek",
+#     "mofinopt",
 # ]
 #
 # [tool.uv.sources]
-# pymosek = { path = "../..", editable = true }
+# mofinopt = { path = "../..", editable = true }
 # ///
 
 import marimo
@@ -27,7 +27,7 @@ with app.setup:
     import plotly.graph_objects as go
     from cvxcla import CLA
 
-    from pymosek import constraint, frontier, objective, optimize, risk
+    from mofinopt import constraint, frontier, objective, optimize, risk
 
 
 @app.cell
@@ -44,7 +44,7 @@ def intro():
         \quad \text{s.t.} \quad \textstyle\sum_i w_i = 1,\; \dots
         $$
 
-        is one point on the efficient frontier. `pymosek.frontier` builds the model
+        is one point on the efficient frontier. `mofinopt.frontier` builds the model
         **once**, with $\gamma$ as a Fusion parameter, and re-solves it for every value,
         instead of rebuilding it per point.
 
@@ -430,7 +430,7 @@ def which_tool():
         r"""
         ## When to use which
 
-        | Frontier with … | cvxcla | `pymosek.frontier` |
+        | Frontier with … | cvxcla | `mofinopt.frontier` |
         |---|---|---|
         | `FullyInvested`/`Budget`, `LongOnly`, `PositionBounds`, `GroupLimits` | ✓ exact, fastest | ✓ |
         | `MaxLeverage`; `MaxShort` with a fixed budget | ✓ (leverage cap) | ✓ |

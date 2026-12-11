@@ -9,12 +9,12 @@ import mosek.fusion as mf
 import numpy as np
 import pytest
 
-from pymosek import constraint, objective, optimize, risk
+from mofinopt import constraint, objective, optimize, risk
 
 if TYPE_CHECKING:
     from numpy.typing import ArrayLike, NDArray
 
-    from pymosek._problem import Problem
+    from mofinopt._problem import Problem
 
 ASSETS = ("a", "b", "c", "d", "e")
 LONG_ONLY = [constraint.LongOnly(), constraint.FullyInvested()]

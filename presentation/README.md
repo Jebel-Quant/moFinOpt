@@ -1,6 +1,6 @@
-# pyMosek presentation
+# moFinOpt presentation
 
-Source files of the pyMosek slide deck, exported from its Claude artifact:
+Source files of the moFinOpt slide deck, exported from its Claude artifact:
 <https://claude.ai/artifact/2ZQfLBXQZAoxwehwzPFPZw>
 
 - `deck.json`: the index (slide order, sections, fonts)

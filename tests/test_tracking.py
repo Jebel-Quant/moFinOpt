@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from api_data import tickers, values
 
-from pymosek import constraint, objective, optimize, risk
+from mofinopt import constraint, objective, optimize, risk
 
 LONG_ONLY = [constraint.LongOnly(), constraint.FullyInvested()]
 

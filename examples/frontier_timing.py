@@ -17,7 +17,7 @@ import time
 
 import numpy as np
 
-from pymosek import constraint, frontier, objective, optimize, risk
+from mofinopt import constraint, frontier, objective, optimize, risk
 
 SIZES = [(100, 10), (1000, 20), (5000, 50)]
 RISK_AVERSIONS = np.geomspace(0.5, 50.0, 25)

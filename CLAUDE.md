@@ -2,7 +2,7 @@
 
 Guidance for Claude Code sessions in this repository.
 
-pyMosek is a Pythonic interface to the MOSEK optimization solver. Python ≥ 3.11, managed with `uv`, built with `uv_build`.
+moFinOpt is a Pythonic interface to the MOSEK optimization solver. Python ≥ 3.11, managed with `uv`, built with `uv_build`.
 
 ## Commands
 
@@ -25,7 +25,7 @@ Run bare `make <target>`. Never call `.venv/bin/…` directly.
 ## Architecture
 
 ```
-src/pymosek/      # the package (src layout)
+src/mofinopt/      # the package (src layout)
   risk/           # a package (#143): _base (RiskModel, _MaxVolatility), _sample, _factor, _robust, _scenario,
                   #   _mixture; __init__ re-exports the six models, so users still write risk.X.
                   #   high-level API: RiskModel ABC (covariance, volatility, risk_contributions),
@@ -190,7 +190,7 @@ src/pymosek/      # the package (src layout)
   _stats.py       # chi2_cdf / chi2_quantile (regularised incomplete gamma: series + Lentz continued fraction, bisection)
 tests/            # pytest suite (testpaths = tests)
 docs/             # MkDocs sources; docs/index.md includes README.md
-  notebooks/      # marimo notebooks (PEP 723 headers, pymosek as a path source): the two new-API examples,
+  notebooks/      # marimo notebooks (PEP 723 headers, mofinopt as a path source): the two new-API examples,
                   #   efficient_frontier (frontier, MinReturn, MeanVolatility), rebalancing_costs (costs,
                   #   short/turnover/factor limits, SelfFinancing) and covariance_estimation (estimate.*, rolling
                   #   out-of-sample min-variance on simulated factor returns); cookbook_*.py rework MOSEK's Portfolio
@@ -199,7 +199,7 @@ docs/             # MkDocs sources; docs/index.md includes README.md
                   #   only; ch. 10 compares; ch. 11 checks plan properties); rhiza's MARIMO workflow runs them with
                   #   `uv run --script`, the book exports them to HTML
   companion/      # companion.tex: the Portfolio Cookbook chapter by chapter, each model in Fusion (red) and
-                  #   pyMosek (blue); listings are snippets/ch*_{fusion,pymosek}.py (between "# start" and
+                  #   moFinOpt (blue); listings are snippets/ch*_{fusion,mofinopt}.py (between "# start" and
                   #   "# end", ruff line length 92 so they fit), data in snippets/cookbook_data.py;
                   #   tests/test_companion.py runs every pair and compares weights/objectives; `make companion`
                   #   (local.mk) builds build/companion/companion.pdf with plain pdflatex
@@ -210,7 +210,7 @@ examples/         # compare_factor_formulations.py: size + timing of both factor
 
 ## High-level API rules
 
-- Users write `risk.X(...)`, `objective.X(...)` and `constraint.X(...)`. Only the modules are exported from `pymosek`, not their individual names.
+- Users write `risk.X(...)`, `objective.X(...)` and `constraint.X(...)`. Only the modules are exported from `mofinopt`, not their individual names.
 - Cones live **only** in `_problem.py` and in each `RiskModel._risk_vector`. That's for the library's own code: users write Fusion only through `constraint.Custom`, whose `FusionContext` is the one public view of the model being built. A new risk model implements `covariance()` and `_risk_vector(problem)` and nothing else.
 - Constraint and objective names are CapWords but are called like functions. They're frozen dataclasses because the template's ruff enables N802. Validate arguments in `__post_init__`, so mistakes fail at the call site.
 - Risk-related limits are methods on the risk model, bound to it; `optimize` refuses a limit made by a different model.

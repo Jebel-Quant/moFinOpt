@@ -4,11 +4,11 @@
 #     "marimo>=0.26.0",
 #     "numpy>=2.0",
 #     "pandas>=2.2.3",
-#     "pymosek",
+#     "mofinopt",
 # ]
 #
 # [tool.uv.sources]
-# pymosek = { path = "../..", editable = true }
+# mofinopt = { path = "../..", editable = true }
 # ///
 
 import marimo
@@ -21,7 +21,7 @@ with app.setup:
     import numpy as np
     import pandas as pd
 
-    from pymosek import constraint, multiperiod, objective, optimize, risk
+    from mofinopt import constraint, multiperiod, objective, optimize, risk
 
     # Cookbook, section 2.4: expected returns and covariance of eight US stocks.
     ASSETS = [f"S{i}" for i in range(1, 9)]
@@ -71,9 +71,9 @@ def intro():
 
         with $x_0$ the current holdings. That is the example of section 11.3 (eq.
         11.8). Section 11.2 adds a terminal condition $x_T = x_\text{target}$ (eq.
-        11.6). In pyMosek each period is a `multiperiod.Period`:
+        11.6). In moFinOpt each period is a `multiperiod.Period`:
 
-        | Cookbook 11 | pyMosek |
+        | Cookbook 11 | moFinOpt |
         |---|---|
         | one period, eq. 11.8 | `MeanVariance(mu_t, 2 * delta) - TradingCost(a) - MarketImpact(b)` |
         | the plan, eq. 11.5 | `multiperiod.optimize(periods, initial_weights=x0)` |
@@ -186,8 +186,8 @@ def no_costs_intro():
         ## Without costs the periods decouple
 
         The costs are the only link between the periods. Without them, the plan is
-        just each period's own mean-variance optimum, which `pymosek.optimize` finds
-        on its own. A one-period plan is `pymosek.optimize` too.
+        just each period's own mean-variance optimum, which `mofinopt.optimize` finds
+        on its own. A one-period plan is `mofinopt.optimize` too.
         """
     )
 
@@ -283,7 +283,7 @@ def not_covered():
         ## Not covered
 
         Costs are charged in the objective here, which is the cookbook's simplification
-        in section 11.1.4. Paying them out of the budget period by period (pyMosek's
+        in section 11.1.4. Paying them out of the budget period by period (moFinOpt's
         `SelfFinancing`), the exact non-convex wealth dynamics of eq. 11.4 and the
         post-trade cash correction of section 11.1.3 are not covered; see the
         [MOSEK guide](../guide.md).

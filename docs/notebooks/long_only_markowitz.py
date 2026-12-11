@@ -5,11 +5,11 @@
 #     "numpy>=2.0",
 #     "pandas>=2.2.3",
 #     "plotly>=7.2.0",
-#     "pymosek",
+#     "mofinopt",
 # ]
 #
 # [tool.uv.sources]
-# pymosek = { path = "../..", editable = true }
+# mofinopt = { path = "../..", editable = true }
 # ///
 
 import marimo
@@ -23,7 +23,7 @@ with app.setup:
     import pandas as pd
     import plotly.graph_objects as go
 
-    from pymosek import constraint, frontier, long_only_markowitz, objective, optimize, risk
+    from mofinopt import constraint, frontier, long_only_markowitz, objective, optimize, risk
 
 
 @app.cell
@@ -33,7 +33,7 @@ def intro():
         r"""
         # Long-only mean-variance portfolio
 
-        The classic Markowitz problem, written with pyMosek's finance-facing API: a
+        The classic Markowitz problem, written with moFinOpt's finance-facing API: a
         **risk model**, an **objective** and a **list of constraints**. No cones are
         involved.
 

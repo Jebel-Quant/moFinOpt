@@ -15,7 +15,7 @@ import mosek.fusion as mf
 import numpy as np
 import pytest
 
-from pymosek.factor import FORMULATIONS, build_model, cash_neutral_factor_portfolio
+from mofinopt.factor import FORMULATIONS, build_model, cash_neutral_factor_portfolio
 
 Solve = Callable[..., np.ndarray]
 

@@ -1,10 +1,10 @@
 INHERIT: docs/mkdocs-base.yml
 
-site_name: "pyMosek"
+site_name: "moFinOpt"
 site_description: "A Pythonic interface to the MOSEK optimization solver."
-site_url: "https://jebel-quant.github.io/pyMosek/"
-repo_url: "https://github.com/Jebel-Quant/pyMosek"
-repo_name: "Jebel-Quant/pyMosek"
+site_url: "https://jebel-quant.github.io/moFinOpt/"
+repo_url: "https://github.com/Jebel-Quant/moFinOpt"
+repo_name: "Jebel-Quant/moFinOpt"
 
 nav:
   - Home: index.md

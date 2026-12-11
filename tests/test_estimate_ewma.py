@@ -7,7 +7,7 @@ import math
 import numpy as np
 import pytest
 
-from pymosek import estimate, risk
+from mofinopt import estimate, risk
 
 
 def _returns(t: int = 40, n: int = 3, seed: int = 0) -> np.ndarray:

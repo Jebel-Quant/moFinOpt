@@ -13,8 +13,8 @@ import mosek.fusion as mf
 import numpy as np
 import pytest
 
-from pymosek import estimate, risk
-from pymosek.estimate import _spectral
+from mofinopt import estimate, risk
+from mofinopt.estimate import _spectral
 
 #: The interior-point SDP solutions reach their objective to about 1e-8, which pins the
 #: matrices down only to about its square root: entries agree to 1e-4 (relative to the

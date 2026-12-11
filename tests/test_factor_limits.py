@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from api_data import factor_model, values
 
-from pymosek import constraint, objective, optimize
+from mofinopt import constraint, objective, optimize
 
 
 def base(model: object) -> list:

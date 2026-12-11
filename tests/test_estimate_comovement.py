@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from skfolio.moments import DetoneCovariance, EmpiricalCovariance, GerberCovariance
 
-from pymosek import estimate, risk
+from mofinopt import estimate, risk
 
 
 def _returns(t: int = 200, n: int = 6, seed: int = 0) -> np.ndarray:

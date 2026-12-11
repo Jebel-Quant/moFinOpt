@@ -9,8 +9,8 @@ import pandas as pd
 import pytest
 from scipy import stats
 
-from pymosek import constraint, objective, optimize, risk, uncertainty
-from pymosek._stats import chi2_cdf, chi2_quantile, regularized_gamma
+from mofinopt import constraint, objective, optimize, risk, uncertainty
+from mofinopt._stats import chi2_cdf, chi2_quantile, regularized_gamma
 
 MU = np.array([0.01, 0.005, 0.0, 0.008])
 SIGMA = np.diag([0.05, 0.03, 0.02, 0.04]) @ (0.5 * np.eye(4) + 0.5) @ np.diag([0.05, 0.03, 0.02, 0.04])

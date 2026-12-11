@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from pymosek import constraint, long_only_markowitz, objective, optimize, risk
+from mofinopt import constraint, long_only_markowitz, objective, optimize, risk
 
 
 def main() -> None:

@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from api_data import sample_model, values
 
-from pymosek import OptimizationError, constraint, objective, optimize
+from mofinopt import OptimizationError, constraint, objective, optimize
 
 LONG_ONLY = [constraint.LongOnly(), constraint.FullyInvested()]
 

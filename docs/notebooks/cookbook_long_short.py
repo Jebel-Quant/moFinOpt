@@ -4,11 +4,11 @@
 #     "marimo>=0.26.0",
 #     "numpy>=2.0",
 #     "pandas>=2.2.3",
-#     "pymosek",
+#     "mofinopt",
 # ]
 #
 # [tool.uv.sources]
-# pymosek = { path = "../..", editable = true }
+# mofinopt = { path = "../..", editable = true }
 # ///
 
 import marimo
@@ -21,7 +21,7 @@ with app.setup:
     import numpy as np
     import pandas as pd
 
-    from pymosek import constraint, objective, optimize, risk
+    from mofinopt import constraint, objective, optimize, risk
 
     # Cookbook, section 2.4: expected returns and covariance of eight US stocks.
     ASSETS = [f"S{i}" for i in range(1, 9)]
@@ -53,7 +53,7 @@ def intro():
         Chapter 3 of the
         [MOSEK Portfolio Optimization Cookbook](https://docs.mosek.com/portfolio-cookbook/inputdata.html)
         is about input data: scenarios, linear against log returns, and the move from
-        weekly log returns to one-year linear returns. pyMosek takes $\mu$ and $\Sigma$
+        weekly log returns to one-year linear returns. moFinOpt takes $\mu$ and $\Sigma$
         as given, so that part is out of scope here. The section 2.4 data used below is
         the result of the cookbook's section 3.4.
 
@@ -61,7 +61,7 @@ def intro():
         problem: section 3.3.3, long-short portfolios. Once $\mathbf{1}^\top x = 1$
         no longer pins down the portfolio's size, the cookbook bounds it in other ways:
 
-        | Cookbook 3.3.3 | Constraint | pyMosek |
+        | Cookbook 3.3.3 | Constraint | moFinOpt |
         |---|---|---|
         | gross exposure | $\lVert x\rVert_1 \le L$ | `MaxLeverage(L)` |
         | margins (Reg T: $m_i = \tfrac12$) | $\sum_i m_i \lvert x_i\rvert \le 1$ | `MaxLeverage(1, margins=m)` |

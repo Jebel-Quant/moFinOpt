@@ -8,9 +8,9 @@ import numpy as np
 import pytest
 from api_data import factor_data, values
 
-from pymosek import constraint, frontier, multiperiod, objective, optimize, risk
-from pymosek.errors import OptimizationError
-from pymosek.objective import Penalized
+from mofinopt import constraint, frontier, multiperiod, objective, optimize, risk
+from mofinopt.errors import OptimizationError
+from mofinopt.objective import Penalized
 
 N, K = 8, 2
 RF = 0.01

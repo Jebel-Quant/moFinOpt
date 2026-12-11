@@ -9,7 +9,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from pymosek import constraint, estimate, objective, optimize, risk
+from mofinopt import constraint, estimate, objective, optimize, risk
 
 ASSETS = ["A", "B", "C", "D", "E", "F"]
 REL = 1e-12

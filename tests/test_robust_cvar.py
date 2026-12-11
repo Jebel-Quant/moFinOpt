@@ -8,7 +8,7 @@ import mosek.fusion as mf
 import numpy as np
 import pytest
 
-from pymosek import constraint, objective, optimize, risk
+from mofinopt import constraint, objective, optimize, risk
 
 ASSETS = ("a", "b", "c", "d")
 NORMS = ("l1", "linf", "l2")

@@ -18,7 +18,7 @@ import time
 
 import numpy as np
 
-from pymosek.factor import FORMULATIONS, build_model
+from mofinopt.factor import FORMULATIONS, build_model
 
 SIZES = [(100, 10), (500, 20), (2000, 40), (5000, 80)]
 REPEATS = 3

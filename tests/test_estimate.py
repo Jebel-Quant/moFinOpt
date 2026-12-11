@@ -1,11 +1,11 @@
-"""Tests for ``pymosek.estimate``: risk models estimated from a returns table."""
+"""Tests for ``mofinopt.estimate``: risk models estimated from a returns table."""
 
 from __future__ import annotations
 
 import numpy as np
 import pytest
 
-from pymosek import constraint, estimate, objective, optimize, risk
+from mofinopt import constraint, estimate, objective, optimize, risk
 
 
 def returns_data(seed: int = 0, periods: int = 40, n: int = 5) -> np.ndarray:

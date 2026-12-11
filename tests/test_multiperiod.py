@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from api_data import factor_model, sample_model, values
 
-from pymosek import OptimizationError, PortfolioResult, constraint, multiperiod, objective, optimize, risk
+from mofinopt import OptimizationError, PortfolioResult, constraint, multiperiod, objective, optimize, risk
 
 LONG_ONLY = [constraint.LongOnly(), constraint.FullyInvested()]
 N = 6

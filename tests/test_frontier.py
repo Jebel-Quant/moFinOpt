@@ -1,4 +1,4 @@
-"""Tests for pymosek.frontier: one model re-solved over risk aversions or volatility limits."""
+"""Tests for mofinopt.frontier: one model re-solved over risk aversions or volatility limits."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from api_data import factor_model, sample_model, values
 
-from pymosek import OptimizationError, constraint, frontier, objective, optimize
+from mofinopt import OptimizationError, constraint, frontier, objective, optimize
 
 LONG_ONLY = [constraint.LongOnly(), constraint.FullyInvested()]
 

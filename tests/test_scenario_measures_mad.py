@@ -53,6 +53,7 @@ def _brute_huber(y: np.ndarray, p: np.ndarray, c: float) -> float:
     """``min_q E h(y - q)`` by golden-section search: the objective is convex in q."""
 
     def f(q: float) -> float:
+        """Expected Huber loss of the deviations from ``q``."""
         return sum(ps * _huber_loss(ys - q, c) for ps, ys in zip(p, y, strict=True))
 
     low, high = float(min(y)), float(max(y))
@@ -230,7 +231,10 @@ class TestOptimize:
         model = risk.ScenarioRiskModel(r, _probabilities(200))
         w = _w(optimize(model, goal, LONG_ONLY))
         expected_w, expected_value = _reference(r, model.probabilities, measure, parameter)
-        np.testing.assert_allclose(w, expected_w, atol=1e-5)
+        # The two LPs have vertex optima and agree to 1e-5. The Huber optimum is flat: a
+        # solver tolerance of ~1e-8 on a risk of ~3e-4 pins its weights down to ~1e-4 only
+        # (CI on Linux differs from macOS by 2e-5), so the optimum is checked exactly below.
+        np.testing.assert_allclose(w, expected_w, atol=1e-4 if measure == "huber" else 1e-5)
         evaluate = {
             "mad": model.mad,
             "alpha_shortfall": lambda v: model.alpha_shortfall(v, parameter),
@@ -294,7 +298,9 @@ class TestOptimize:
         model = risk.ScenarioRiskModel(_scenarios())
         free = optimize(model, objective.MinimizeHuber(0.02), LONG_ONLY)
         capped = optimize(model, objective.MinimizeHuber(0.02), [*LONG_ONLY, model.max_huber(1.0, 0.02)])
-        assert model.huber(capped.weights, 0.02) == pytest.approx(model.huber(free.weights, 0.02), rel=1e-7)
+        # The same problem solved twice (the cap never binds): equal to the solver's precision,
+        # ~1e-6 relative; Linux CI differed by 2.6e-7.
+        assert model.huber(capped.weights, 0.02) == pytest.approx(model.huber(free.weights, 0.02), rel=1e-6)
 
     def test_cash_is_riskless(self):
         """A risk-free position deviates in no scenario, so minimising any measure leaves no risk."""

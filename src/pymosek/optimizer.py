@@ -11,7 +11,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from pymosek._problem import Problem, Vector, align, labelled
-from pymosek.constraint import Cash, Constraint
+from pymosek.constraint import Constraint
 from pymosek.errors import LicenseError, OptimizationError
 from pymosek.objective import MeanVariance, Objective, Penalized
 from pymosek.risk import FactorRiskModel, RiskModel
@@ -225,8 +225,9 @@ def _build(
     problem.parameters.update(parameters or {})
     if "max_volatility" in problem.parameters:
         problem.cap_volatility(problem.parameters["max_volatility"])
-    # The cash position must exist before any budget constraint counts it.
-    for item in sorted(constraints, key=lambda item: not isinstance(item, Cash)):
+    # The cash position must exist before any budget constraint counts it, and the integer
+    # constraints come last, once LongOnly and PositionBounds have declared their bounds.
+    for item in sorted(constraints, key=lambda item: item._stage):
         item._apply(problem)
     objective._apply(problem)
     return problem

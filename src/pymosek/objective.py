@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from numpy.typing import ArrayLike, NDArray
 
     from pymosek._problem import Labels, Problem, Vector
-    from pymosek.risk import ScenarioRiskModel
+    from pymosek.risk import GaussianMixture, ScenarioRiskModel
 
 
 class Penalty(ABC):
@@ -472,13 +472,13 @@ class MinimizeHuber(Objective):
         return _scenario_model(problem, "MinimizeHuber")._huber(problem, float(self.threshold))
 
 
-def _scenario_evar(problem: Problem, confidence: float, who: str) -> mf.Expression:
-    """The EVaR bound of ``problem``'s scenario risk model; refuse any other risk model."""
-    from pymosek.risk import ScenarioRiskModel
+def _evar_bound(problem: Problem, confidence: float, who: str) -> mf.Expression:
+    """The EVaR bound of ``problem``'s risk model (scenarios or a Gaussian mixture); refuse any other."""
+    from pymosek.risk import GaussianMixture, ScenarioRiskModel
 
     model = problem.risk_model
-    if not isinstance(model, ScenarioRiskModel):
-        msg = f"{who} needs a risk.ScenarioRiskModel, got {type(model).__name__}"
+    if not isinstance(model, ScenarioRiskModel | GaussianMixture):
+        msg = f"{who} needs a risk.ScenarioRiskModel or a risk.GaussianMixture, got {type(model).__name__}"
         raise TypeError(msg)
     return model._evar(problem, confidence)
 
@@ -517,12 +517,12 @@ class MinimizeCVaR(Objective):
 
 @dataclass(frozen=True)
 class MinimizeEVaR(Objective):
-    """Minimise the entropic value at risk (MOSEK Portfolio Cookbook, section 8.2.3).
+    """Minimise the entropic value at risk (MOSEK Portfolio Cookbook, sections 8.2.3 and 8.3.2).
 
-    The EVaR at ``confidence`` bounds the CVaR from above (see
-    ``risk.ScenarioRiskModel.evar``); it needs a ``risk.ScenarioRiskModel``. The
-    problem has one exponential cone per scenario. Penalties added with ``+`` are in
-    units of return.
+    The EVaR at ``confidence`` bounds the CVaR from above. It needs a risk model that
+    knows its EVaR: a ``risk.ScenarioRiskModel`` (one exponential cone per scenario) or
+    a ``risk.GaussianMixture`` (size grows with the number of components only, eq. 8.34).
+    Penalties added with ``+`` are in units of return.
     """
 
     confidence: float = 0.95
@@ -537,7 +537,7 @@ class MinimizeEVaR(Objective):
 
     def _expression(self, problem: Problem) -> mf.Expression:
         """Return the conic EVaR bound, which the minimisation makes exact."""
-        return _scenario_evar(problem, self.confidence, "MinimizeEVaR")
+        return _evar_bound(problem, self.confidence, "MinimizeEVaR")
 
 
 @dataclass(frozen=True, eq=False)
@@ -635,6 +635,44 @@ class MeanSemiDeviation(Objective):
         mu = problem.align(self.expected_returns, "expected_returns")
         bound = _scenario_semi_deviation(problem, self.target, "MeanSemiDeviation")
         return mf.Expr.sub(problem.expected_return(mu), mf.Expr.mul(float(self.risk_aversion), bound))
+
+
+def _gaussian_mixture(problem: Problem, who: str) -> GaussianMixture:
+    """``problem``'s risk model if it is a ``risk.GaussianMixture``; refuse any other."""
+    from pymosek.risk import GaussianMixture
+
+    model = problem.risk_model
+    if not isinstance(model, GaussianMixture):
+        msg = f"{who} needs a risk.GaussianMixture, got {type(model).__name__}"
+        raise TypeError(msg)
+    return model
+
+
+@dataclass(frozen=True)
+class MaximizeExpectedUtility(Objective):
+    """Maximise expected exponential utility ``E[1 - exp(-risk_aversion * R)]`` (Cookbook, section 8.3.1).
+
+    Needs a ``risk.GaussianMixture``: the problem is then conic (eq. 8.29), with one
+    exponential cone per mixture component. The objective is the certainty equivalent
+    ``-log E[exp(-d R)] / d``, which ``model.certainty_equivalent`` evaluates and which
+    ranks portfolios exactly as the expected utility does; it is in units of return, so
+    penalties subtract as usual. For a single Gaussian it is mean-variance with the same
+    risk aversion. Pair it with a budget: like ``MeanVariance`` it scales quadratically.
+    """
+
+    risk_aversion: float = 1.0
+
+    def __post_init__(self) -> None:
+        """Require a positive, finite risk aversion."""
+        if not (0 < self.risk_aversion < math.inf):
+            msg = f"MaximizeExpectedUtility: risk_aversion must be positive and finite, got {self.risk_aversion!r}"
+            raise ValueError(msg)
+
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return ``-z / d`` with ``z`` bounding the cumulant generating function from above."""
+        model = _gaussian_mixture(problem, "MaximizeExpectedUtility")
+        d = float(self.risk_aversion)
+        return mf.Expr.mul(-1.0 / d, model._utility(problem, d))
 
 
 @dataclass(frozen=True, eq=False)

@@ -147,7 +147,10 @@ class TestCallSite:
 
     def test_objective_needs_a_scenario_model(self) -> None:
         """MinimizeEVaR refuses a covariance-only risk model."""
-        with pytest.raises(TypeError, match=r"MinimizeEVaR needs a risk\.ScenarioRiskModel, got SampleCovariance"):
+        with pytest.raises(
+            TypeError,
+            match=r"MinimizeEVaR needs a risk\.ScenarioRiskModel or a risk\.GaussianMixture, got SampleCovariance",
+        ):
             optimize(risk.SampleCovariance(np.eye(2)), objective.MinimizeEVaR(), LONG_ONLY)
 
     def test_limit_refuses_another_model(self) -> None:

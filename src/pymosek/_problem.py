@@ -378,6 +378,83 @@ class Problem:
 
         return self.cached("log_weights", build)
 
+    def mixture_cgf(
+        self,
+        means: NDArray[np.float64],
+        factors: list[NDArray[np.float64]],
+        probabilities: NDArray[np.float64],
+        risk_aversion: float,
+    ) -> mf.Variable:
+        """Variable ``z`` bounding the cumulant generating function of a Gaussian-mixture return.
+
+        ``z >= log sum_k p_k exp(-d mu_k' w + d^2 w' S_k w / 2)`` with ``S_k = G_k G_k'``
+        and ``d = risk_aversion`` (MOSEK Portfolio Cookbook, eq. 8.29): ``sum_k p_k u_k <= 1``,
+        ``(u_k, 1, -d mu_k' w + d^2 q_k - z) in Kexp`` and ``(q_k, 1, G_k' w) in Qr``, so
+        ``q_k >= w' S_k w / 2``. Built once per risk aversion; the ``q_k`` are shared.
+        """
+
+        def build() -> mf.Variable:
+            """Create ``z``, the ``u_k`` and one exponential cone per component."""
+            z = self.model.variable(1, mf.Domain.unbounded())
+            u = self.model.variable(len(probabilities), mf.Domain.greaterThan(0.0))
+            self.model.constraint(mf.Expr.dot(probabilities, u), mf.Domain.lessThan(1.0))
+            for k, (mu, g) in enumerate(zip(means, factors, strict=True)):
+                q = self.cached(f"mixture_quadratic:{k}", lambda g=g: self._half_square(g))
+                exponent = mf.Expr.sub(
+                    mf.Expr.add(
+                        mf.Expr.mul(-risk_aversion, self.expected_return(mu)),
+                        mf.Expr.mul(risk_aversion**2, q),
+                    ),
+                    z,
+                )
+                self.model.constraint(
+                    mf.Expr.vstack([u.index(k), mf.Expr.constTerm(1.0), exponent]), mf.Domain.inPExpCone()
+                )
+            return z
+
+        return self.cached(f"mixture_cgf:{risk_aversion!r}", build)
+
+    def _half_square(self, g: NDArray[np.float64]) -> mf.Variable:
+        """New variable ``q >= ||G' w||^2 / 2``: ``(q, 1, G' w) in Qr``."""
+        q = self.model.variable(1, mf.Domain.greaterThan(0.0))
+        quad = mf.Expr.mul(mf.Matrix.dense(g.T), self.weights)
+        self.model.constraint(mf.Expr.vstack([q, mf.Expr.constTerm(1.0), quad]), mf.Domain.inRotatedQCone())
+        return q
+
+    def mixture_evar(
+        self,
+        means: NDArray[np.float64],
+        factors: list[NDArray[np.float64]],
+        probabilities: NDArray[np.float64],
+        confidence: float,
+    ) -> mf.Expression:
+        """Scalar expression bounding the EVaR of a Gaussian-mixture return from above.
+
+        ``EVaR = inf_{t > 0} t K(-1/t) - t log(1 - confidence)``, with ``K`` the cumulant
+        generating function of the portfolio return (MOSEK Portfolio Cookbook, eq. 8.34):
+        ``sum_k p_k u_k <= t``, ``(u_k, t, -mu_k' w + q_k - z) in Kexp`` and
+        ``(q_k, t, G_k' w) in Qr``. The last is the perspective ``q_k >= w' S_k w / (2 t)``
+        that eq. 8.33 needs (the cookbook prints ``(q_k, 1, G_k' w)``). Minimised over
+        ``z``, ``t``, ``u`` and ``q`` it equals the EVaR; as an upper bound it caps it.
+        Built once per confidence level.
+        """
+
+        def build() -> mf.Expression:
+            """Create ``z``, ``t``, the ``u_k`` and ``q_k`` and their cones."""
+            z = self.model.variable(1, mf.Domain.unbounded())
+            t = self.model.variable(1, mf.Domain.greaterThan(0.0))
+            u = self.model.variable(len(probabilities), mf.Domain.greaterThan(0.0))
+            self.model.constraint(mf.Expr.sub(mf.Expr.dot(probabilities, u), t), mf.Domain.lessThan(0.0))
+            for k, (mu, g) in enumerate(zip(means, factors, strict=True)):
+                q = self.model.variable(1, mf.Domain.greaterThan(0.0))
+                quad = mf.Expr.mul(mf.Matrix.dense(g.T), self.weights)
+                self.model.constraint(mf.Expr.vstack([q, t, quad]), mf.Domain.inRotatedQCone())
+                exponent = mf.Expr.sub(mf.Expr.sub(q, self.expected_return(mu)), z)
+                self.model.constraint(mf.Expr.vstack([u.index(k), t, exponent]), mf.Domain.inPExpCone())
+            return mf.Expr.add(z, mf.Expr.mul(-np.log1p(-confidence), t))
+
+        return self.cached(f"mixture_evar:{confidence!r}", build)
+
     def cap_volatility(self, limit: float | mf.Parameter) -> None:
         """Add ``volatility <= limit``: ``(limit, risk_vector) in Q``; ``limit`` may be a parameter."""
         self.cap_norm(self.risk_vector(), limit)

@@ -20,12 +20,12 @@ import mosek.fusion as mf
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from pymosek import constraint, objective, optimize, risk
-from pymosek.constraint import Constraint
-from pymosek.optimizer import PortfolioResult
+from mofinopt import constraint, objective, optimize, risk
+from mofinopt.constraint import Constraint
+from mofinopt.optimizer import PortfolioResult
 
 if TYPE_CHECKING:
-    from pymosek._problem import Problem
+    from mofinopt._problem import Problem
 
 
 def min_variance(model: risk.RiskModel, *extra: Constraint) -> PortfolioResult:

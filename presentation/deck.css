@@ -97,7 +97,7 @@ table { font-family: 'Inter', Arial, sans-serif; font-size: 28px; color: var(--i
 .rise { animation: rise 500ms ease-out both; animation-delay: calc(var(--i, 0) * 120ms); }
 
 .col-fusion { width: 880px; }
-.col-pymosek { flex: 1; }
+.col-mofinopt { flex: 1; }
 
 .tribes { display: grid; grid-template-columns: 1fr 560px 1fr; gap: 24px 32px; align-items: center; }
 .tribe { font-size: 24px; font-weight: 600; letter-spacing: 2px; text-transform: uppercase; color: var(--ink); }
@@ -134,9 +134,9 @@ table { font-family: 'Inter', Arial, sans-serif; font-size: 28px; color: var(--i
 .layer-name { font-family: 'Space Grotesk', Georgia, sans-serif; font-size: 32px; font-weight: 600; color: var(--ink); }
 .layer-say { font-size: 24px; color: var(--body); }
 .stack .layer-top { background: var(--paper-2); }
-.stack .layer-pymosek { background: var(--accent); border: 1px solid var(--accent); }
-.layer-pymosek .layer-name { color: var(--navy); }
-.layer-pymosek .layer-say { color: var(--navy); }
+.stack .layer-mofinopt { background: var(--accent); border: 1px solid var(--accent); }
+.layer-mofinopt .layer-name { color: var(--navy); }
+.layer-mofinopt .layer-say { color: var(--navy); }
 #what .stack { width: 960px; gap: 16px; align-self: center; margin-top: 40px; }
 #what .layer { padding: 32px 48px; align-items: center; }
 #what .layer-name { font-size: 44px; }

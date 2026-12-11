@@ -5,11 +5,11 @@
 #     "numpy>=2.0",
 #     "pandas>=2.2.3",
 #     "plotly>=7.2.0",
-#     "pymosek",
+#     "mofinopt",
 # ]
 #
 # [tool.uv.sources]
-# pymosek = { path = "../..", editable = true }
+# mofinopt = { path = "../..", editable = true }
 # ///
 
 import marimo
@@ -23,7 +23,7 @@ with app.setup:
     import pandas as pd
     import plotly.graph_objects as go
 
-    from pymosek import constraint, frontier, objective, optimize, risk
+    from mofinopt import constraint, frontier, objective, optimize, risk
 
     # Cookbook, section 2.4: one-year expected linear returns and covariance of eight US
     # stocks, estimated from weekly prices 2016-03-21 .. 2021-03-18 (section 3.4).
@@ -52,10 +52,10 @@ def intro():
 
         This notebook works through chapter 2 of the
         [MOSEK Portfolio Optimization Cookbook](https://docs.mosek.com/portfolio-cookbook/markowitz.html)
-        with pyMosek's high-level API. The cookbook builds each model in MOSEK Fusion:
+        with moFinOpt's high-level API. The cookbook builds each model in MOSEK Fusion:
         it takes a Cholesky factor $G$ of $\Sigma$, adds the cones and writes the budget
         constraint itself. Here every model is a risk model, an objective and a list of
-        constraints, and pyMosek adds the cones.
+        constraints, and moFinOpt adds the cones.
 
         The data is the cookbook's own: expected returns $\mu$ and the covariance
         $\Sigma$ of eight US stocks (section 2.4). The cookbook doesn't name the stocks,
@@ -84,7 +84,7 @@ def models_intro():
         The cookbook states the mean-variance trade-off in four equivalent ways. Each is
         one objective, with `FullyInvested()` for the budget $\mathbf{1}^\top x = 1$:
 
-        | Cookbook | Model | pyMosek objective | and constraint |
+        | Cookbook | Model | moFinOpt objective | and constraint |
         |---|---|---|---|
         | (2.1) | $\min x^\top\Sigma x$ s.t. $\mu^\top x \ge r_{\min}$ | `MinimizeRisk()` | `MinReturn(mu, r_min)` |
         | (2.2) | $\max \mu^\top x$ s.t. $x^\top\Sigma x \le \gamma^2$| `MaximizeReturn(mu)` | `max_volatility(gamma)` |
@@ -139,7 +139,7 @@ def max_return_intro():
         $$
 
         The cookbook needs about fifteen lines of Fusion for this: the Cholesky factor,
-        a variable, a budget constraint and a rotated quadratic cone. In pyMosek it is
+        a variable, a budget constraint and a rotated quadratic cone. In moFinOpt it is
         one call:
 
         ```python
@@ -167,7 +167,7 @@ def max_return(model):
     assert _gap < 2e-3, _gap
     mo.vstack(
         [
-            pd.DataFrame({"pyMosek": best.weights, "cookbook": _book}).T.round(4),
+            pd.DataFrame({"moFinOpt": best.weights, "cookbook": _book}).T.round(4),
             mo.md(
                 f"""
                 Expected return **{best.expected_return:.4f}** (cookbook: 0.2767) at volatility
@@ -198,7 +198,7 @@ def frontier_intro():
 
         That is `objective.MeanVolatility(mu, delta)`. The cookbook makes $\tilde\delta$ a
         Fusion parameter, so it builds the model once and re-solves it.
-        `pymosek.frontier` does the same for `MeanVariance` risk aversions and for
+        `mofinopt.frontier` does the same for `MeanVariance` risk aversions and for
         volatility limits. Here we loop over `optimize` for the cookbook's form, and
         check that `frontier` over `MeanVariance` traces the same curve.
         """
@@ -261,9 +261,9 @@ def constraints_intro():
 
         The cookbook's constraints in section 2.2 are linear. It linearises each one
         with auxiliary variables ($t^-$ for shorts, $z$ for $|x|$, $u, t$ for the
-        $m$ largest positions). Each is a single constraint object in pyMosek:
+        $m$ largest positions). Each is a single constraint object in moFinOpt:
 
-        | Cookbook | Constraint | pyMosek |
+        | Cookbook | Constraint | moFinOpt |
         |---|---|---|
         | 2.2.1 budget, (2.5) risk-free asset | $\mathbf{1}^\top x + x^f = 1$ | `FullyInvested()` + `Cash(rate)` |
         | 2.2.2 single position | $l_i \le x_i \le u_i$ | `PositionBounds(lower, upper)` |
@@ -329,10 +329,10 @@ def outro():
         r"""
         ## Notes
 
-        - The cookbook's conic formulation (section 2.3) is the one pyMosek uses
+        - The cookbook's conic formulation (section 2.3) is the one moFinOpt uses
           internally. The volatility is the norm of a risk vector $G^\top x$ with
           $\Sigma = GG^\top$, placed in a quadratic cone, and the variance goes in a
-          rotated quadratic cone. pyMosek takes $G$ from an eigendecomposition rather
+          rotated quadratic cone. moFinOpt takes $G$ from an eigendecomposition rather
           than a Cholesky factor, so a covariance that is only positive semidefinite
           works too.
         - The leverage strategy of 2.2.3.4 is written as $\mathbf{1}^\top z = c$, an

@@ -1,4 +1,4 @@
-"""Tests for pymosek.optimize: inputs, labels, results and failures."""
+"""Tests for mofinopt.optimize: inputs, labels, results and failures."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 from api_data import factor_model, sample_model, values
 
-from pymosek import LicenseError, OptimizationError, constraint, objective, optimize, risk
+from mofinopt import LicenseError, OptimizationError, constraint, objective, optimize, risk
 
 
 class TestArguments:
@@ -151,7 +151,7 @@ class TestLicense:
         """End to end, in a fresh process (MOSEK caches licenses per process) with no license."""
         script = (
             "import numpy as np\n"
-            "from pymosek import LicenseError, constraint, objective, optimize, risk\n"
+            "from mofinopt import LicenseError, constraint, objective, optimize, risk\n"
             "try:\n"
             "    optimize(risk.SampleCovariance(np.eye(2)), objective.MinimizeRisk(), [constraint.FullyInvested()])\n"
             "except LicenseError as error:\n"

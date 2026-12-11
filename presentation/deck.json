@@ -11,7 +11,7 @@
       "project/deck.css"
     ]
   },
-  "title": "pymosek",
+  "title": "mofinopt",
   "cover": "cover",
   "order": [
     "cover",
@@ -32,7 +32,7 @@
   ],
   "sections": {
     "s1": {
-      "description": "Why pyMosek: MOSEK is the right solver, Fusion is the wrong level for portfolio work.",
+      "description": "Why moFinOpt: MOSEK is the right solver, Fusion is the wrong level for portfolio work.",
       "start": "cover"
     },
     "s2": {

@@ -1,0 +1,228 @@
+"""Multi-period planning: one portfolio per period, traded off against the cost of getting there.
+
+The MOSEK Portfolio Cookbook's simplified multi-period model (chapter 11, eq. 11.5)
+plans the holdings ``w_1, ..., w_H`` over ``H`` periods at once. It maximises the sum
+of each period's objective, with the trades ``w_t - w_{t-1}`` (``w_0`` the current
+holdings) charged by that period's cost penalties::
+
+    from mofinopt import constraint, multiperiod, objective
+
+    periods = [
+        multiperiod.Period(
+            risk_models[t],
+            objective.MeanVariance(mu[t], 2 * delta) - objective.TradingCost(a) - objective.MarketImpact(b),
+            [constraint.LongOnly(), constraint.FullyInvested()],
+        )
+        for t in range(H)
+    ]
+    plan = multiperiod.optimize(periods, initial_weights=x0)
+    plan.first.weights  # the portfolio to trade into now
+
+Each :class:`Period` is the single-period problem :func:`mofinopt.optimize` would
+solve: a risk model, an objective and constraints, all applied to that period's
+weights. Penalties and constraints that measure trades (``TradingCost``,
+``MarketImpact``, ``MaxTurnover``) measure them from the period before. Only the
+first period's trade is executed (a receding horizon): the later periods are there so
+it does not move into positions that are expensive to leave.
+
+>>> from mofinopt import multiperiod, objective, risk
+>>> model = risk.SampleCovariance([[0.04]])
+>>> multiperiod.Period(model, objective.MinimizeRisk()).constraints
+()
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+
+import mosek.fusion as mf
+import numpy as np
+from numpy.typing import NDArray
+
+from mofinopt._problem import Problem, Vector, align
+from mofinopt.constraint import Constraint, SelfFinancing
+from mofinopt.objective import Objective, _Ratio
+from mofinopt.optimizer import (
+    _INFEASIBLE,
+    PortfolioResult,
+    _check_arguments,
+    _diagnosis,
+    _Key,
+    _result,
+    _Solution,
+    _solve,
+    _solved_weights,
+)
+from mofinopt.risk import RiskModel
+
+
+@dataclass(frozen=True, eq=False)
+class Period:
+    """One period of a plan: what :func:`mofinopt.optimize` would take, for that period's weights.
+
+    Args:
+        risk_model: The period's risk model; every period must have the same assets.
+        objective: The period's objective. All periods are maximised, or all minimised.
+        constraints: The period's holding and trading constraints, or risk limits made
+            by ``risk_model``. ``constraint.SelfFinancing`` is not supported: charge
+            costs in the objective (the cookbook's simplification, section 11.1.4).
+
+    """
+
+    risk_model: RiskModel
+    objective: Objective
+    constraints: Iterable[Constraint] = ()
+
+    def __post_init__(self) -> None:
+        """Type-check the parts and store the constraints as a tuple."""
+        checked = tuple(_check_arguments(self.risk_model, self.objective, self.constraints))
+        if isinstance(self.objective, _Ratio):
+            msg = (
+                f"multiperiod.Period does not support objective.{type(self.objective).__name__}: a plan adds "
+                "the periods' objectives, and a sum of ratios has no conic form; use MeanVolatility or MeanVariance"
+            )
+            raise TypeError(msg)
+        if any(isinstance(item, SelfFinancing) for item in checked):
+            msg = (
+                "multiperiod.Period does not support constraint.SelfFinancing: charge the costs in the "
+                "objective instead (MOSEK Portfolio Cookbook, section 11.1.4)"
+            )
+            raise ValueError(msg)
+        object.__setattr__(self, "constraints", checked)
+
+
+@dataclass(frozen=True)
+class Plan:
+    """The optimal holdings for every period of a plan.
+
+    Attributes:
+        periods: One result per period, in order. Period ``t``'s ``turnover`` is
+            measured from period ``t - 1`` (from ``initial_weights`` for the first).
+
+    """
+
+    periods: tuple[PortfolioResult, ...]
+
+    @property
+    def first(self) -> PortfolioResult:
+        """The first period's portfolio: the one to trade into now."""
+        return self.periods[0]
+
+
+def optimize(
+    periods: Sequence[Period],
+    *,
+    initial_weights: Vector | None = None,
+    terminal_weights: Vector | None = None,
+) -> Plan:
+    """Plan the portfolio over several periods at once (MOSEK Portfolio Cookbook, eq. 11.5).
+
+    Builds one model with a weight vector per period and maximises (or minimises) the
+    sum of the periods' objectives. Trade-based penalties and constraints in period
+    ``t`` measure ``w_t - w_{t-1}``, so costs couple the periods: without them each
+    period is solved as on its own. With one period this is :func:`mofinopt.optimize`.
+
+    Args:
+        periods: The periods, in order; at least one.
+        initial_weights: The current holdings, as ``{asset: weight}`` (every asset
+            required) or an array in asset order. The first period's trades are measured
+            from them; needed if that period charges or limits trades.
+        terminal_weights: If given, the last period's portfolio must equal it (eq. 11.6):
+            a benchmark, say, or all zero to plan for liquidation.
+
+    Returns:
+        The planned portfolio of every period; ``plan.first`` is the one to trade into now.
+
+    Raises:
+        TypeError: If ``periods`` holds something other than :class:`Period`.
+        ValueError: If there are no periods, the periods' assets differ, some periods
+            are maximised and others minimised, or a labelled input does not match the assets.
+        OptimizationError: If no optimal plan exists (e.g. infeasible constraints).
+        LicenseError: If MOSEK cannot check out a license.
+
+    """
+    periods = _checked_periods(periods)
+    assets = periods[0].risk_model.assets
+    terminal = None if terminal_weights is None else align(terminal_weights, assets, "terminal_weights")
+
+    with mf.Model("mofinopt-multiperiod") as model:
+        lists = [list(period.constraints) for period in periods]
+        problems = _build_plan(model, periods, lists, initial_weights, terminal)
+
+        def infeasible(keys: list[_Key]) -> bool:
+            """Rebuild the plan with only the constraints ``keys`` names; True if still infeasible."""
+            # Unlike optimize, no subset fails to build here: SelfFinancing (whose Cash can't
+            # be dropped) is refused in plans, and integer problems are not diagnosed.
+            kept = [[problems[t].applied[i] for u, i in keys if u == t] for t in range(len(periods))]
+            with mf.Model("mofinopt-multiperiod-diagnosis") as trial:
+                _build_plan(trial, periods, kept, initial_weights, terminal)
+                _solve(trial)
+                return trial.getProblemStatus() in _INFEASIBLE
+
+        diagnose = _diagnosis(model, problems, infeasible)
+        solution = _solved_weights(model, problems[0], " in the plan", diagnose=diagnose)
+        results = []
+        for period, problem in zip(periods, problems, strict=True):
+            w = np.asarray(problem.weights.level(), dtype=np.float64)
+            if problem.previous is not None:
+                # Report turnover (and exact costs) against the period before.
+                problem.initial = np.asarray(problem.previous.weights.level(), dtype=np.float64)
+            plan_solution = _Solution(w, solution.status, solution.mip_gap)
+            results.append(_result(period.risk_model, period.objective, plan_solution, problem))
+    return Plan(tuple(results))
+
+
+def _checked_periods(periods: Sequence[Period]) -> list[Period]:
+    """The periods as a list, checked to be non-empty, on the same assets and optimised the same way."""
+    periods = list(periods)
+    if not periods:
+        msg = "multiperiod.optimize: give at least one period"
+        raise ValueError(msg)
+    for period in periods:
+        if not isinstance(period, Period):
+            msg = f"multiperiod.optimize: periods must be multiperiod.Period, got {type(period).__name__}"
+            raise TypeError(msg)
+    assets = periods[0].risk_model.assets
+    if any(period.risk_model.assets != assets for period in periods):
+        msg = "multiperiod.optimize: every period's risk model must have the same assets, in the same order"
+        raise ValueError(msg)
+    maximizes = periods[0].objective._maximizes()
+    if any(period.objective._maximizes() != maximizes for period in periods):
+        msg = "multiperiod.optimize: the periods' objectives must all be maximised or all be minimised"
+        raise ValueError(msg)
+    return periods
+
+
+def _build_plan(
+    model: mf.Model,
+    periods: list[Period],
+    constraints: list[list[Constraint]],
+    initial_weights: Vector | None,
+    terminal: NDArray[np.float64] | None,
+) -> list[Problem]:
+    """Add one :class:`Problem` per period to ``model``, with ``constraints[t]`` in period ``t``, and the objective."""
+    maximizes = periods[0].objective._maximizes()
+    problems: list[Problem] = []
+    expressions = []
+    for t, (period, items) in enumerate(zip(periods, constraints, strict=True)):
+        previous = problems[-1] if problems else None
+        problem = Problem(
+            model,
+            period.risk_model,
+            initial_weights if previous is None else None,
+            previous=previous,
+            suffix=f"_{t}",
+        )
+        # As in mofinopt.optimize: cash first, the integer constraints last.
+        problem.apply(items)
+        problem.maximizes = maximizes
+        expressions.append(period.objective._expression(problem))
+        problems.append(problem)
+    if terminal is not None:
+        last = problems[-1]
+        with last.owned_by("terminal_weights"):
+            last.limit(last.weights, mf.Domain.equalsTo(terminal), "equal", labels=last.assets)
+    sense = mf.ObjectiveSense.Maximize if maximizes else mf.ObjectiveSense.Minimize
+    model.objective(sense, mf.Expr.add(expressions))
+    return problems

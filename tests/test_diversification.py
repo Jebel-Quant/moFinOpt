@@ -8,9 +8,9 @@ import mosek.fusion as mf
 import numpy as np
 import pytest
 
-from pymosek import constraint, frontier, multiperiod, objective, optimize, risk
-from pymosek._linalg import psd_factor
-from pymosek.errors import OptimizationError
+from mofinopt import constraint, frontier, multiperiod, objective, optimize, risk
+from mofinopt._linalg import psd_factor
+from mofinopt.errors import OptimizationError
 
 N = 6
 FULLY = constraint.FullyInvested()

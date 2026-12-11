@@ -1,0 +1,15 @@
+"""Eq. 8.14 with moFinOpt: minimise the 95% CVaR of the loss over return scenarios."""
+
+# start
+import numpy as np
+from mofinopt import constraint, objective, optimize, risk
+
+from cookbook_data import scenarios
+
+model = risk.ScenarioRiskModel(scenarios())  # T x n, equal probabilities
+budget = [constraint.FullyInvested(), constraint.LongOnly()]
+result = optimize(model, objective.MinimizeCVaR(0.95), budget)
+print(model.cvar(result.weights, 0.95))
+# end
+weights = np.array(list(result.weights.values()))
+value = model.cvar(result.weights, 0.95)

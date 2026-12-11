@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from api_data import sample_model, values
 
-from pymosek import OptimizationError, PortfolioResult, constraint, frontier, objective, optimize, risk
+from mofinopt import OptimizationError, PortfolioResult, constraint, frontier, objective, optimize, risk
 
 COSTS = [objective.TradingCost(0.002, sell=0.004), objective.MarketImpact(0.05)]
 

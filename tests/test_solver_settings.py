@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from pymosek import OptimizationError, constraint, frontier, objective, optimize, risk
+from mofinopt import OptimizationError, constraint, frontier, objective, optimize, risk
 
 
 def _hard_instance() -> tuple[risk.SampleCovariance, objective.MeanVariance, list[constraint.Constraint]]:

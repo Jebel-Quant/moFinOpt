@@ -5,11 +5,11 @@
 #     "numpy>=2.0",
 #     "pandas>=2.2.3",
 #     "plotly>=7.2.0",
-#     "pymosek",
+#     "mofinopt",
 # ]
 #
 # [tool.uv.sources]
-# pymosek = { path = "../..", editable = true }
+# mofinopt = { path = "../..", editable = true }
 # ///
 
 import marimo
@@ -25,7 +25,7 @@ with app.setup:
     import pandas as pd
     import plotly.graph_objects as go
 
-    from pymosek import constraint, objective, optimize, risk, risk_budgeting
+    from mofinopt import constraint, objective, optimize, risk, risk_budgeting
 
     # Cookbook, section 2.4: covariance of yearly returns of eight US stocks, estimated
     # from weekly prices as in section 3.4.2. Section 9.4 uses data collected the same way.
@@ -53,7 +53,7 @@ def intro():
 
         This notebook works through chapter 9 of the
         [MOSEK Portfolio Optimization Cookbook](https://docs.mosek.com/portfolio-cookbook/risk_parity.html)
-        with pyMosek. A risk budgeting portfolio fixes how much of the risk each asset
+        with moFinOpt. A risk budgeting portfolio fixes how much of the risk each asset
         carries, not how much capital. With equal budgets it is the risk parity
         portfolio.
 
@@ -134,7 +134,7 @@ def parity_intro():
         $z = \mathbf{1}$ and $c = 1$, and rescales the solution to
         $\sum_i |x_i| = 1$.
 
-        In pyMosek that is one call:
+        In moFinOpt that is one call:
 
         ```python
         parity = risk_budgeting(model)

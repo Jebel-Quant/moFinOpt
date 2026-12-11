@@ -23,5 +23,5 @@ optimize(risk_model, goal,
 <p>The context holds model, weights, assets, cash, initial_weights and align. It runs once per build, so every frontier point complies.</p>
 </div>
 </div>
-<aside>For anything pyMosek doesn’t offer, constraint.Custom hands you the Fusion model while it is being built. You get the weights variable, the asset labels, the cash variable if there is one, the current holdings, and align to turn a ticker dict into asset order. Here an ESG floor lifts the portfolio’s average score from 0.54 to 0.65. Add constraints and variables; don’t solve or change the objective.</aside>
+<aside>For anything moFinOpt doesn’t offer, constraint.Custom hands you the Fusion model while it is being built. You get the weights variable, the asset labels, the cash variable if there is one, the current holdings, and align to turn a ticker dict into asset order. Here an ESG floor lifts the portfolio’s average score from 0.54 to 0.65. Add constraints and variables; don’t solve or change the objective.</aside>
 </section>

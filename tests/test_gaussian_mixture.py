@@ -8,7 +8,7 @@ import mosek.fusion as mf
 import numpy as np
 import pytest
 
-from pymosek import constraint, frontier, objective, optimize, risk
+from mofinopt import constraint, frontier, objective, optimize, risk
 
 LONG_ONLY = [constraint.LongOnly(), constraint.FullyInvested()]
 

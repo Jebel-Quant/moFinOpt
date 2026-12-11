@@ -1,4 +1,4 @@
-"""Tests for pymosek.risk: evaluation, validation and the risk-model limits."""
+"""Tests for mofinopt.risk: evaluation, validation and the risk-model limits."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from api_data import build_factor_model, factor_data, factor_model, sample_model, values
 
-from pymosek import constraint, objective, optimize, risk
+from mofinopt import constraint, objective, optimize, risk
 
 
 class TestEvaluation:

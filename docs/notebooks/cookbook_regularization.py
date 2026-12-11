@@ -5,11 +5,11 @@
 #     "numpy>=2.0",
 #     "pandas>=2.2.3",
 #     "plotly>=7.2.0",
-#     "pymosek",
+#     "mofinopt",
 # ]
 #
 # [tool.uv.sources]
-# pymosek = { path = "../..", editable = true }
+# mofinopt = { path = "../..", editable = true }
 # ///
 
 import marimo
@@ -23,7 +23,7 @@ with app.setup:
     import pandas as pd
     import plotly.graph_objects as go
 
-    from pymosek import constraint, objective, optimize, risk
+    from mofinopt import constraint, objective, optimize, risk
 
     # Cookbook, section 2.4: expected returns and covariance of eight US stocks.
     ASSETS = [f"S{i}" for i in range(1, 9)]
@@ -61,7 +61,7 @@ def intro():
         treats portfolio optimization as a regression and adds penalty terms on the
         trade $\tilde x = x - x_0$ (section 12.2.1):
 
-        | Cookbook | Penalty | pyMosek |
+        | Cookbook | Penalty | moFinOpt |
         |---|---|---|
         | 12.2.1.1 ridge | $\lambda \lVert x - x_0\rVert_2^2$ | `objective.L2Penalty(lam, target=x0)` |
         | 12.2.1.2 LASSO | $\lambda \lVert x - x_0\rVert_1$ | `objective.L1Penalty(lam, target=x0)` |
@@ -69,7 +69,7 @@ def intro():
 
         `MarketImpact` measures the trade from `initial_weights=x0`, which `optimize`
         takes. Section 12.2.2 uses the last two as trading costs charged in the objective
-        rather than in the budget, unlike chapter 6. In pyMosek a penalty is
+        rather than in the budget, unlike chapter 6. In moFinOpt a penalty is
         subtracted from a maximised objective, e.g.
         `objective.MeanVariance(mu, delta) - objective.L1Penalty(lam, target=x0)`.
 

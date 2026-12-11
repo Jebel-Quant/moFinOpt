@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from api_data import sample_model, values
 
-from pymosek import OptimizationError, constraint, frontier, objective, optimize, risk
+from mofinopt import OptimizationError, constraint, frontier, objective, optimize, risk
 
 #: MOSEK stops a mixed-integer search within a relative gap of 1e-4 by default.
 MIO_GAP = 1e-4

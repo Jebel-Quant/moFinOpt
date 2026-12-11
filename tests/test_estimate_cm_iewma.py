@@ -7,7 +7,7 @@ import itertools
 import numpy as np
 import pytest
 
-from pymosek import constraint, estimate, objective, optimize, risk
+from mofinopt import constraint, estimate, objective, optimize, risk
 
 PAIRS = [(5, 15), (20, 60)]
 THREE = [(5, 15), (20, 60), (60, 120)]

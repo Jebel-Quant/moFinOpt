@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from api_data import build_factor_model, factor_data, values
 
-from pymosek import cash_neutral_factor_portfolio, constraint, long_only_markowitz, objective, optimize, risk
+from mofinopt import cash_neutral_factor_portfolio, constraint, long_only_markowitz, objective, optimize, risk
 
 pytestmark = pytest.mark.usefixtures("mosek_license")
 

@@ -5,11 +5,11 @@
 #     "numpy>=2.0",
 #     "pandas>=2.2.3",
 #     "plotly>=7.2.0",
-#     "pymosek",
+#     "mofinopt",
 # ]
 #
 # [tool.uv.sources]
-# pymosek = { path = "../..", editable = true }
+# mofinopt = { path = "../..", editable = true }
 # ///
 
 import marimo
@@ -23,7 +23,7 @@ with app.setup:
     import pandas as pd
     import plotly.graph_objects as go
 
-    from pymosek import constraint, frontier, objective, optimize, risk, uncertainty
+    from mofinopt import constraint, frontier, objective, optimize, risk, uncertainty
 
     # Cookbook, section 2.4: one-year expected linear returns and covariance of eight US
     # stocks, estimated from weekly prices 2016-03-21 .. 2021-03-18 (section 3.4).
@@ -65,7 +65,7 @@ def intro():
 
         This notebook works through chapter 10 of the
         [MOSEK Portfolio Optimization Cookbook](https://docs.mosek.com/portfolio-cookbook/robustopt.html)
-        with pyMosek's high-level API. Robust optimization treats the expected returns
+        with moFinOpt's high-level API. Robust optimization treats the expected returns
         as unknown within a set $U$ around the estimate $\mu_0$, and maximises the
         worst-case return $\min_{\mu \in U} \mu^\top x$ instead of $\mu_0^\top x$.
 
@@ -74,10 +74,10 @@ def intro():
         against robust portfolios and frontiers as the uncertainty radius grows. The
         data is the cookbook's section 2.4 (eight US stocks, `S1` to `S8`).
 
-        In pyMosek an uncertainty set is an argument, `uncertainty=`, of the objectives
+        In moFinOpt an uncertainty set is an argument, `uncertainty=`, of the objectives
         and constraints that use expected returns:
 
-        | Cookbook | Set | pyMosek |
+        | Cookbook | Set | moFinOpt |
         |---|---|---|
         | (10.2) | $(\mu - \mu_0)^\top Q^{-1} (\mu - \mu_0) \le \gamma^2$ | `uncertainty.Ellipsoid(Q, gamma)` |
         | (10.8) | $\lvert\mu_i - \mu_{0,i}\rvert \le \gamma_i$ | `uncertainty.Box(gamma)` |

@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from api_data import factor_model, sample_model, values
 
-from pymosek import constraint, frontier, objective, optimize
+from mofinopt import constraint, frontier, objective, optimize
 
 RATE = 0.002
 

@@ -15,10 +15,10 @@ import numpy as np
 import pytest
 from api_data import factor_data, factor_model, values
 
-import pymosek.optimizer as optimizer_module
-from pymosek import PortfolioResult, constraint, frontier, multiperiod, objective, optimize, risk, risk_budgeting
-from pymosek._problem import Problem
-from pymosek.uncertainty import Box
+import mofinopt.optimizer as optimizer_module
+from mofinopt import PortfolioResult, constraint, frontier, multiperiod, objective, optimize, risk, risk_budgeting
+from mofinopt._problem import Problem
+from mofinopt.uncertainty import Box
 
 ASSETS = ("a", "b", "c", "d", "e")
 _A = np.random.default_rng(0).normal(size=(5, 5))

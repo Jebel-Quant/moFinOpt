@@ -7,8 +7,8 @@ import math
 import numpy as np
 import pytest
 
-from pymosek import estimate, risk
-from pymosek.estimate._spectral import _clip_eigenvalues
+from mofinopt import estimate, risk
+from mofinopt.estimate._spectral import _clip_eigenvalues
 
 
 def _matlab_analytical_shrinkage(x: np.ndarray) -> np.ndarray:

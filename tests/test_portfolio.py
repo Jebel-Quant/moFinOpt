@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from pymosek.portfolio import long_only_markowitz
+from mofinopt.portfolio import long_only_markowitz
 
 
 def test_license_is_available(mosek_license: None) -> None:

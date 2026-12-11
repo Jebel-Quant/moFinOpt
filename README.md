@@ -1,25 +1,25 @@
-# pyMosek
+# moFinOpt
 
 A Pythonic interface to the MOSEK optimization solver.
 
-[![Release](https://img.shields.io/github/v/release/Jebel-Quant/pyMosek?sort=semver)](https://github.com/Jebel-Quant/pyMosek/releases)
+[![Release](https://img.shields.io/github/v/release/Jebel-Quant/moFinOpt?sort=semver)](https://github.com/Jebel-Quant/moFinOpt/releases)
 
 [![rhiza v1.14.2](https://img.shields.io/badge/rhiza-v1.14.2-blue)](https://github.com/jebel-quant/rhiza/releases/tag/v1.14.2)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Python versions](https://img.shields.io/badge/Python-3.11%20%E2%80%A2%203.12%20%E2%80%A2%203.13%20%E2%80%A2%203.14-blue?logo=python)](https://www.python.org/)
-[![CI](https://github.com/Jebel-Quant/pyMosek/actions/workflows/rhiza_ci.yml/badge.svg?event=push)](https://github.com/Jebel-Quant/pyMosek/actions/workflows/rhiza_ci.yml)
+[![CI](https://github.com/Jebel-Quant/moFinOpt/actions/workflows/rhiza_ci.yml/badge.svg?event=push)](https://github.com/Jebel-Quant/moFinOpt/actions/workflows/rhiza_ci.yml)
 [![Code style: ruff](https://img.shields.io/badge/code%20style-ruff-000000.svg?logo=ruff)](https://github.com/astral-sh/ruff)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
-[![CodeFactor](https://www.codefactor.io/repository/github/Jebel-Quant/pyMosek/badge)](https://www.codefactor.io/repository/github/Jebel-Quant/pyMosek)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Jebel-Quant/pyMosek/badge)](https://scorecard.dev/viewer/?uri=github.com/Jebel-Quant/pyMosek)
+[![CodeFactor](https://www.codefactor.io/repository/github/Jebel-Quant/moFinOpt/badge)](https://www.codefactor.io/repository/github/Jebel-Quant/moFinOpt)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Jebel-Quant/moFinOpt/badge)](https://scorecard.dev/viewer/?uri=github.com/Jebel-Quant/moFinOpt)
 
 ## Installation
 
-pyMosek requires Python 3.11 or newer. Install it from a clone with [uv](https://github.com/astral-sh/uv):
+moFinOpt requires Python 3.11 or newer. Install it from a clone with [uv](https://github.com/astral-sh/uv):
 
 ```bash
-git clone https://github.com/Jebel-Quant/pyMosek.git
-cd pyMosek
+git clone https://github.com/Jebel-Quant/moFinOpt.git
+cd moFinOpt
 make install
 ```
 
@@ -34,7 +34,7 @@ order work too), and the result comes back as dicts keyed the same way. pandas i
 required, though a `pd.Series` is accepted anywhere a dict is. No cones are involved.
 
 ```pycon
->>> from pymosek import constraint, objective, optimize, risk
+>>> from mofinopt import constraint, objective, optimize, risk
 >>> assets = ["AAA", "BBB", "CCC", "DDD"]
 >>> expected_returns = {"AAA": 0.08, "BBB": 0.04, "CCC": 0.07, "DDD": 0.03}
 >>> covariance = [
@@ -172,7 +172,7 @@ objective) or volatility limits (`max_volatilities=`). It builds the model once 
 re-solves it for each value, instead of rebuilding it each time:
 
 ```pycon
->>> from pymosek import frontier
+>>> from mofinopt import frontier
 >>> points = frontier(risk_model, objective.MeanVariance(expected_returns), long_only, risk_aversions=[1, 4, 16])
 >>> [(round(p.volatility, 2), round(p.expected_return, 2)) for p in points]
 [(0.17, 0.08), (0.13, 0.06), (0.12, 0.05)]
@@ -190,7 +190,7 @@ an objective, because any further constraint would break the budgets.
 `model.risk_contributions(w)` splits a portfolio's volatility by asset:
 
 ```pycon
->>> from pymosek import risk_budgeting
+>>> from mofinopt import risk_budgeting
 >>> parity = risk_budgeting(risk_model)
 >>> {asset: round(weight, 2) for asset, weight in parity.weights.items()}
 {'AAA': 0.26, 'BBB': 0.17, 'CCC': 0.2, 'DDD': 0.37}
@@ -225,7 +225,7 @@ before, so the plan doesn't buy what it will soon have to sell. Only the first
 period's trade is meant to be executed (`plan.first`). Here AAA's expected return of
 8% lasts one period and then drops to 2%. Trading costs of 1% make the plan buy less
 AAA than a single-period optimisation does (0.34 of the book, at 0.49 turnover):
->>> from pymosek import multiperiod
+>>> from mofinopt import multiperiod
 >>> fading = {**expected_returns, "AAA": 0.02}
 >>> def period(mu):
 ...     return multiperiod.Period(risk_model, objective.MeanVariance(mu, 4.0) - objective.TradingCost(0.01), long_only)
@@ -238,7 +238,7 @@ or all zeros to plan a liquidation). Costs can only be charged in the objective 
 now: `constraint.SelfFinancing` isn't supported across periods.
 #### Custom constraints (MOSEK Fusion)
 
-For a constraint pyMosek doesn't offer, `constraint.Custom(function)` hands you the
+For a constraint moFinOpt doesn't offer, `constraint.Custom(function)` hands you the
 MOSEK Fusion model while it is built. `function` gets a context with the Fusion
 `model`, the `weights` variable, the `assets`, the `cash` position and the
 `initial_weights` (when given), and `align` to put a `{ticker: value}` dict into asset
@@ -283,8 +283,8 @@ examples with sliders and charts:
 - `cookbook_*.py`: the examples of MOSEK's Portfolio Optimization Cookbook, rewritten
   with this API, one notebook per chapter: Markowitz (2), long-short portfolios (3),
   estimation error (4), factor models (5), transaction costs (6) and regularization
-  (12). They use the cookbook's data and check pyMosek against its printed results.
-  Parts that need features pyMosek doesn't have yet are left out.
+  (12). They use the cookbook's data and check moFinOpt against its printed results.
+  Parts that need features moFinOpt doesn't have yet are left out.
 
 Each has a PEP 723 header, so it brings its own environment. Open one with
 `uvx marimo edit --sandbox docs/notebooks/long_only_markowitz.py`, or run it as a script
@@ -292,12 +292,12 @@ with `uv run --script docs/notebooks/long_only_markowitz.py`. They need a MOSEK 
 
 ### Cone-level examples
 
-`pymosek.long_only_markowitz(mean, covariance, risk_aversion=1.0)` returns fully
+`mofinopt.long_only_markowitz(mean, covariance, risk_aversion=1.0)` returns fully
 invested, long-only mean-variance weights. It maximises
 `mean' w - (risk_aversion / 2) * w' covariance w` subject to `sum(w) = 1` and `w >= 0`,
 solved as a conic program with MOSEK Fusion.
 
-`pymosek.cash_neutral_factor_portfolio(mean, exposures, factor_covariance,
+`mofinopt.cash_neutral_factor_portfolio(mean, exposures, factor_covariance,
 specific_variance, max_volatility=0.10, max_leverage=5.0)` maximises expected return
 `mean' w` for a cash-neutral portfolio (`sum(w) = 0`) with gross leverage
 `sum(|w|) <= max_leverage`. The risk is a hard constraint: the expected standard
@@ -320,12 +320,12 @@ they fail.
 
 ### Further reading
 
-pyMosek's formulations follow MOSEK's
+moFinOpt's formulations follow MOSEK's
 [Portfolio Optimization Cookbook](https://docs.mosek.com/portfolio-cookbook/index.html),
 with the conic background in the
 [Modeling Cookbook](https://docs.mosek.com/modeling-cookbook/index.html).
 `docs/guide.md` (the "MOSEK guide" page of the docs site) maps each cookbook chapter to
-the pyMosek feature that implements it, and lists the chapters not covered yet.
+the moFinOpt feature that implements it, and lists the chapters not covered yet.
 
 ## Development
 

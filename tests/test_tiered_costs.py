@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from api_data import sample_model, values
 
-from pymosek import constraint, multiperiod, objective, optimize, risk
+from mofinopt import constraint, multiperiod, objective, optimize, risk
 
 N = 8
 RISK_AVERSION = 2.0

@@ -1,4 +1,4 @@
-"""Tests for robust expected returns, ``pymosek.uncertainty`` (cookbook chapter 10)."""
+"""Tests for robust expected returns, ``mofinopt.uncertainty`` (cookbook chapter 10)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import mosek.fusion as mf
 import numpy as np
 import pytest
 
-from pymosek import constraint, frontier, objective, optimize, risk, uncertainty
+from mofinopt import constraint, frontier, objective, optimize, risk, uncertainty
 
 ASSETS = ["a", "b", "c", "d"]
 MU = np.array([0.10, 0.08, 0.06, 0.03])
@@ -318,7 +318,7 @@ class TestValidation:
             "MinReturn": lambda u: constraint.MinReturn(MU, 0.05, uncertainty=u),
         }
         for who, make in makers.items():
-            with pytest.raises(TypeError, match=rf"{who}: uncertainty must be a set from pymosek\.uncertainty"):
+            with pytest.raises(TypeError, match=rf"{who}: uncertainty must be a set from mofinopt\.uncertainty"):
                 make(0.01)
 
     def test_repr(self) -> None:

@@ -4,7 +4,7 @@ COMPANION_DIR := docs/companion
 COMPANION_OUT := build/companion
 
 .PHONY: companion
-companion: ## build the Cookbook companion (Fusion vs pyMosek) PDF into build/companion
+companion: ## build the Cookbook companion (Fusion vs moFinOpt) PDF into build/companion
 	@command -v pdflatex >/dev/null || { echo "[ERROR] pdflatex not found: install a TeX distribution"; exit 1; }
 	@mkdir -p $(COMPANION_OUT)
 	@cd $(COMPANION_DIR) && for pass in 1 2; do \

@@ -10,8 +10,8 @@ import mosek.fusion as mf
 import numpy as np
 import pytest
 
-from pymosek import constraint, objective, optimize, risk
-from pymosek._problem import Problem
+from mofinopt import constraint, objective, optimize, risk
+from mofinopt._problem import Problem
 
 ASSETS = ("a", "b", "c", "d")
 LONG_ONLY = [constraint.LongOnly(), constraint.FullyInvested()]

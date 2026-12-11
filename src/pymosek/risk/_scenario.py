@@ -81,6 +81,10 @@ class ScenarioRiskModel(RiskModel):
     same running maxima: :meth:`average_drawdown`, :meth:`cdar` (conditional drawdown at
     risk), :meth:`ulcer_index` and :meth:`edar` (entropic drawdown at risk), each with a
     ``max_*`` limit and an ``objective.Minimize*`` objective.
+    Three more measures complete the set: :meth:`worst_realization` (the minimax loss),
+    :meth:`lower_partial_moment` (the expected shortfall below a target, section 8.1.2)
+    and :meth:`gini` (the Gini mean difference), again each with a ``max_*`` limit and
+    an ``objective.Minimize*`` objective.
 
     Args:
         scenarios: The ``T x n`` scenario returns, one row per scenario and one column
@@ -175,6 +179,94 @@ class ScenarioRiskModel(RiskModel):
     def max_semi_deviation(self, limit: float, target: float | None = None) -> Constraint:
         """Constraint: the portfolio's downside deviation (see :meth:`semi_deviation`) is at most ``limit``."""
         return _MaxSemiDeviation(self, limit, target)
+
+    def worst_realization(self, weights: Vector) -> float:
+        """The worst loss ``max_s -r_s' w`` over the scenarios (minimax; Young 1998).
+
+        Probabilities don't enter, only which scenarios are possible: a scenario of
+        probability zero still counts. Negative when every scenario gains.
+
+        >>> from pymosek import risk
+        >>> model = risk.ScenarioRiskModel([[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02]])
+        >>> round(model.worst_realization([0.5, 0.5]), 4)
+        0.015
+        """
+        return float(np.max(-(self._scenarios @ self._weights(weights))))
+
+    def max_worst_realization(self, limit: float) -> Constraint:
+        """Constraint: the portfolio's worst loss (see :meth:`worst_realization`) is at most ``limit``."""
+        return _MaxWorstRealization(self, limit)
+
+    def lower_partial_moment(self, weights: Vector, target: float | None = None) -> float:
+        """First lower partial moment ``sum_s p_s max(tau - r_s' w, 0)`` (Cookbook, section 8.1.2).
+
+        The expected shortfall below ``tau``: ``target``, or the portfolio's mean return
+        when ``target`` is ``None``. Below the mean it is half the mean absolute
+        deviation (see :meth:`mad`).
+
+        >>> from pymosek import risk
+        >>> model = risk.ScenarioRiskModel([[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02]])
+        >>> round(model.lower_partial_moment([0.5, 0.5], target=0.0), 4)
+        0.0067
+        """
+        tau = _target("lower_partial_moment", target)
+        returns = self._scenarios @ self._weights(weights)
+        reference = self._probabilities @ returns if tau is None else tau
+        return float(self._probabilities @ np.maximum(reference - returns, 0.0))
+
+    def max_lower_partial_moment(self, limit: float, target: float | None = None) -> Constraint:
+        """Constraint: the expected shortfall (see :meth:`lower_partial_moment`) is at most ``limit``."""
+        return _MaxLowerPartialMoment(self, limit, target)
+
+    def gini(self, weights: Vector) -> float:
+        """Gini mean difference ``sum_{s,k} p_s p_k |r_s' w - r_k' w|``: the expected gap between two draws.
+
+        ``E|X - X'|`` for independent draws ``X``, ``X'`` of the portfolio return
+        (Yitzhaki 1982), computed from the sorted returns. With equal probabilities it is
+        ``(T - 1) / T`` times the unbiased ``sum_{s != k} |x_s - x_k| / (T (T - 1))`` that
+        skfolio reports. Like the volatility, it is unchanged by a constant shift.
+
+        >>> from pymosek import risk
+        >>> model = risk.ScenarioRiskModel([[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02]])
+        >>> round(model.gini([0.5, 0.5]), 4)
+        0.0133
+        """
+        returns = self._scenarios @ self._weights(weights)
+        order = np.argsort(returns, kind="stable")
+        x, p = returns[order], self._probabilities[order]
+        below = np.cumsum(p) - p
+        return float(2.0 * np.sum(p * x * (2.0 * below + p - 1.0)))
+
+    def max_gini(self, limit: float) -> Constraint:
+        """Constraint: the portfolio's Gini mean difference (see :meth:`gini`) is at most ``limit``.
+
+        Needs equally likely scenarios (``ValueError`` otherwise): the linear form sorts
+        the scenario returns through a sorting network, ``O(T log^2 T)`` rows.
+        """
+        self._check_equally_likely("max_gini")
+        return _MaxGini(self, limit)
+
+    def _worst_realization(self, problem: Problem) -> mf.Variable:
+        """Upper bound on the worst loss, built once."""
+        return problem.worst_realization(self._scenarios)
+
+    def _lower_partial_moment(self, problem: Problem, target: float | None) -> mf.Expression:
+        """Upper bound on the expected shortfall below ``target``, built once per target."""
+        return problem.lower_partial_moment(self._scenarios, self._probabilities, target)
+
+    def _gini(self, problem: Problem) -> mf.Expression:
+        """Upper bound on the Gini mean difference, built once; needs equally likely scenarios."""
+        self._check_equally_likely("gini")
+        return problem.gini(self._scenarios)
+
+    def _check_equally_likely(self, who: str) -> None:
+        """Refuse unequal probabilities: the sorted (ordered weighted average) form needs ``1/T`` each."""
+        if np.ptp(self._probabilities) > 1e-12 * float(np.max(self._probabilities)):
+            msg = (
+                f"{who}: optimising the Gini mean difference needs equally likely scenarios (the linear form "
+                "sorts the scenario returns); gini(w) evaluates any probabilities"
+            )
+            raise ValueError(msg)
 
     def _semi_deviation(self, problem: Problem, target: float | None) -> mf.Variable:
         """Upper bound on the downside deviation below ``target``, built once per target."""
@@ -454,7 +546,7 @@ class _MaxAbsoluteTrackingError(_MaxTrackingError):
         """Cap the bound; refuse a limit made by a different model."""
         self._check_model(problem)
         bound = cast("ScenarioRiskModel", self.model)._absolute_tracking_error(problem, self.benchmark)
-        problem.limit(bound, mf.Domain.lessThan(float(self.limit)), "upper")
+        problem.limit(bound, mf.Domain.lessThan(self.limit), "upper")
 
 
 class _MaxDownsideTrackingError(_MaxTrackingError):
@@ -466,7 +558,7 @@ class _MaxDownsideTrackingError(_MaxTrackingError):
         """Cap the bound; refuse a limit made by a different model."""
         self._check_model(problem)
         bound = cast("ScenarioRiskModel", self.model)._downside_tracking_error(problem, self.benchmark)
-        problem.limit(bound, mf.Domain.lessThan(float(self.limit)), "upper")
+        problem.limit(bound, mf.Domain.lessThan(self.limit), "upper")
 
 
 class _MaxDrawdown(_MaxVolatility):
@@ -511,7 +603,7 @@ class _MaxAlphaShortfall(_MaxVolatility):
         """Cap the alpha-shortfall bound; refuse a limit made by a different model."""
         self._check_model(problem)
         bound = cast("ScenarioRiskModel", self.model)._alpha_shortfall(problem, self.alpha)
-        problem.limit(bound, mf.Domain.lessThan(float(self.limit)), "upper")
+        problem.limit(bound, mf.Domain.lessThan(self.limit), "upper")
 
 
 class _MaxHuber(_MaxVolatility):
@@ -532,7 +624,7 @@ class _MaxHuber(_MaxVolatility):
         """Cap the Huber bound; refuse a limit made by a different model."""
         self._check_model(problem)
         bound = cast("ScenarioRiskModel", self.model)._huber(problem, self.threshold)
-        problem.limit(bound, mf.Domain.lessThan(float(self.limit)), "upper")
+        problem.limit(bound, mf.Domain.lessThan(self.limit), "upper")
 
 
 class _MaxAverageDrawdown(_MaxVolatility):
@@ -544,7 +636,7 @@ class _MaxAverageDrawdown(_MaxVolatility):
         """Cap the mean-drawdown bound; refuse a limit made by a different model."""
         self._check_model(problem)
         bound = cast("ScenarioRiskModel", self.model)._average_drawdown(problem)
-        problem.limit(bound, mf.Domain.lessThan(float(self.limit)), "upper")
+        problem.limit(bound, mf.Domain.lessThan(self.limit), "upper")
 
 
 class _MaxUlcerIndex(_MaxVolatility):
@@ -556,7 +648,7 @@ class _MaxUlcerIndex(_MaxVolatility):
         """Cap the ulcer-index bound; refuse a limit made by a different model."""
         self._check_model(problem)
         bound = cast("ScenarioRiskModel", self.model)._ulcer_index(problem)
-        problem.limit(bound, mf.Domain.lessThan(float(self.limit)), "upper")
+        problem.limit(bound, mf.Domain.lessThan(self.limit), "upper")
 
 
 class _MaxDrawdownAtRisk(_MaxVolatility):
@@ -578,7 +670,7 @@ class _MaxDrawdownAtRisk(_MaxVolatility):
         """Cap the bound; refuse a limit made by a different model."""
         self._check_model(problem)
         bound = getattr(self.model, self._builder)(problem, self.confidence)
-        problem.limit(bound, mf.Domain.lessThan(float(self.limit)), "upper")
+        problem.limit(bound, mf.Domain.lessThan(self.limit), "upper")
 
 
 class _MaxCDaR(_MaxDrawdownAtRisk):
@@ -593,6 +685,71 @@ class _MaxEDaR(_MaxDrawdownAtRisk):
 
     _name = "max_edar"
     _builder = "_edar"
+
+
+class _MaxWorstRealization(_MaxVolatility):
+    """``worst loss <= limit``, bound to the scenario model that created it."""
+
+    _name = "max_worst_realization"
+
+    def __init__(self, model: ScenarioRiskModel, limit: float) -> None:
+        """Require a finite limit; it may be negative (every scenario must then gain)."""
+        if not np.isfinite(limit):
+            msg = "max_worst_realization: limit must be finite"
+            raise ValueError(msg)
+        self.model = model
+        self.limit = float(limit)
+
+    def _apply(self, problem: Problem) -> None:
+        """Cap the worst-loss bound; refuse a limit made by a different model."""
+        self._check_model(problem)
+        bound = cast("ScenarioRiskModel", self.model)._worst_realization(problem)
+        problem.limit(bound, mf.Domain.lessThan(self.limit), "upper")
+
+
+class _MaxLowerPartialMoment(_MaxVolatility):
+    """``expected shortfall below a target <= limit``, bound to the scenario model that created it."""
+
+    _name = "max_lower_partial_moment"
+
+    def __init__(self, model: ScenarioRiskModel, limit: float, target: float | None) -> None:
+        """Require a positive, finite limit and a finite target (or ``None``)."""
+        if not (limit > 0 and np.isfinite(limit)):
+            msg = "max_lower_partial_moment: limit must be positive and finite"
+            raise ValueError(msg)
+        self.model = model
+        self.limit = float(limit)
+        self.target = _target("max_lower_partial_moment", target)
+
+    def __repr__(self) -> str:
+        """Read like the call that made it."""
+        return f"ScenarioRiskModel.max_lower_partial_moment({self.limit!r}, target={self.target!r})"
+
+    def _apply(self, problem: Problem) -> None:
+        """Cap the expected shortfall; refuse a limit made by a different model."""
+        self._check_model(problem)
+        bound = cast("ScenarioRiskModel", self.model)._lower_partial_moment(problem, self.target)
+        problem.limit(bound, mf.Domain.lessThan(self.limit), "upper")
+
+
+class _MaxGini(_MaxVolatility):
+    """``Gini mean difference <= limit``, bound to the scenario model that created it."""
+
+    _name = "max_gini"
+
+    def __init__(self, model: ScenarioRiskModel, limit: float) -> None:
+        """Require a positive, finite limit."""
+        if not (limit > 0 and np.isfinite(limit)):
+            msg = "max_gini: limit must be positive and finite"
+            raise ValueError(msg)
+        self.model = model
+        self.limit = float(limit)
+
+    def _apply(self, problem: Problem) -> None:
+        """Cap the Gini bound; refuse a limit made by a different model."""
+        self._check_model(problem)
+        bound = cast("ScenarioRiskModel", self.model)._gini(problem)
+        problem.limit(bound, mf.Domain.lessThan(self.limit), "upper")
 
 
 def _tail_mean(losses: NDArray[np.float64], p: NDArray[np.float64], confidence: float) -> float:

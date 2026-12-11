@@ -99,7 +99,12 @@ src/mofinopt/      # the package (src layout)
                   #   objects (mean_view / variance_view / probability_view) or (coefficients, relation, value) rows,
                   #   Newton polish on the binding views' dual; infeasible -> ValueError naming a deletion-filter
                   #   minimal conflict -> PosteriorScenarios (ScenarioRiskModel + .prior_probabilities, .relative_entropy)
-  objective.py    # MaximizeReturn, MinimizeRisk, MeanVariance, MeanVolatility (mu'w - delta * vol),
+  objective/      # a package (#170): _base (Objective, Penalty, _Ratio, Penalized), _penalty (penalties and costs),
+                  #   _return_risk (return / risk / tracking objectives, MaximizeExpectedUtility), _ratio (MaximizeSharpe,
+                  #   MaximizeDiversification), _scenario (the ScenarioRiskModel objectives); __init__ re-exports the
+                  #   public names, so users still write objective.X; optimizer / multiperiod import _Ratio and
+                  #   _asset_volatilities from the submodules.
+                  #   MaximizeReturn, MinimizeRisk, MeanVariance, MeanVolatility (mu'w - delta * vol),
                   #   MaximizeSharpe(mu, risk_free) (tangency; Modeling Cookbook 3.3.4): optimizer._homogenise calls
                   #   Problem.homogenise (weights become y = z w, scale z); constraints write constants through
                   #   Problem.constrain / cap_norm, which multiply them by z, and opt in with their own

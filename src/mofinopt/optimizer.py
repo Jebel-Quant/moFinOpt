@@ -23,9 +23,9 @@ from mofinopt.objective import (
     MeanVariance,
     Objective,
     Penalized,
-    _asset_volatilities,
-    _Ratio,
 )
+from mofinopt.objective._base import _Ratio
+from mofinopt.objective._ratio import _asset_volatilities
 from mofinopt.risk import FactorRiskModel, RiskModel, RobustFactorRiskModel
 
 _STATUS_MESSAGES = {

@@ -328,6 +328,15 @@ class MinimizeRisk(Objective):
         return problem.volatility()
 
 
+def _check_benchmark(who: str, values: Vector) -> None:
+    """Require a non-empty, finite vector of benchmark weights (aligned to the assets when solving)."""
+    raw = list(as_dict(values).values()) if is_mapping(values) else values
+    array = np.asarray(raw, dtype=np.float64)
+    if array.ndim != 1 or array.size == 0 or not np.isfinite(array).all():
+        msg = f"{who}: benchmark_weights must be a non-empty, finite vector"
+        raise ValueError(msg)
+
+
 @dataclass(frozen=True, eq=False)
 class MinimizeActiveRisk(Objective):
     """Minimise the ex-ante tracking error ``sqrt((w - w_bm)' Sigma (w - w_bm))``.
@@ -347,12 +356,7 @@ class MinimizeActiveRisk(Objective):
 
     def __post_init__(self) -> None:
         """Require finite benchmark weights, one per asset."""
-        values = self.benchmark_weights
-        raw = list(as_dict(values).values()) if is_mapping(values) else values
-        array = np.asarray(raw, dtype=np.float64)
-        if array.ndim != 1 or array.size == 0 or not np.isfinite(array).all():
-            msg = "MinimizeActiveRisk: benchmark_weights must be a non-empty, finite vector"
-            raise ValueError(msg)
+        _check_benchmark("MinimizeActiveRisk", self.benchmark_weights)
 
     def _maximizes(self) -> bool:
         """Tracking error is minimised."""
@@ -464,6 +468,63 @@ def _check_risk_aversion(who: str, risk_aversion: float) -> None:
     if not (risk_aversion >= 0 and math.isfinite(risk_aversion)):
         msg = f"{who}: risk_aversion must be finite and non-negative"
         raise ValueError(msg)
+
+
+@dataclass(frozen=True, eq=False)
+class MinimizeAbsoluteTrackingError(Objective):
+    """Minimise the mean absolute active return ``sum_s p_s |r_s' (w - w_bm)|``.
+
+    The linear tracking-error measure of MOSEK Portfolio Cookbook section 7.4.3 (eq.
+    7.3), over the scenarios of a ``risk.ScenarioRiskModel`` (see its
+    ``absolute_tracking_error``). ``benchmark_weights`` is a mapping from asset to
+    benchmark weight (every asset required) or an array in asset order. With no other
+    constraints the optimum is the benchmark itself. Cap it instead with
+    ``model.max_absolute_tracking_error(benchmark_weights, limit)``.
+    """
+
+    benchmark_weights: Vector
+
+    def __post_init__(self) -> None:
+        """Require finite benchmark weights, one per asset."""
+        _check_benchmark("MinimizeAbsoluteTrackingError", self.benchmark_weights)
+
+    def _maximizes(self) -> bool:
+        """Tracking error is minimised."""
+        return False
+
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return the bound, which the minimisation makes exact."""
+        model = _scenario_model(problem, "MinimizeAbsoluteTrackingError")
+        benchmark = problem.align(self.benchmark_weights, "MinimizeAbsoluteTrackingError.benchmark_weights")
+        return model._absolute_tracking_error(problem, benchmark)
+
+
+@dataclass(frozen=True, eq=False)
+class MinimizeDownsideTrackingError(Objective):
+    """Minimise the expected shortfall below the benchmark ``sum_s p_s max(-r_s' (w - w_bm), 0)``.
+
+    The lower-partial-moment tracking error of MOSEK Portfolio Cookbook section 7.4.3
+    (eq. 7.4): only scenarios in which the portfolio trails the benchmark count. Needs
+    a ``risk.ScenarioRiskModel`` (see its ``downside_tracking_error``); benchmark
+    weights as for :class:`MinimizeAbsoluteTrackingError`. Cap it instead with
+    ``model.max_downside_tracking_error(benchmark_weights, limit)``.
+    """
+
+    benchmark_weights: Vector
+
+    def __post_init__(self) -> None:
+        """Require finite benchmark weights, one per asset."""
+        _check_benchmark("MinimizeDownsideTrackingError", self.benchmark_weights)
+
+    def _maximizes(self) -> bool:
+        """Tracking error is minimised."""
+        return False
+
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return the bound, which the minimisation makes exact."""
+        model = _scenario_model(problem, "MinimizeDownsideTrackingError")
+        benchmark = problem.align(self.benchmark_weights, "MinimizeDownsideTrackingError.benchmark_weights")
+        return model._downside_tracking_error(problem, benchmark)
 
 
 @dataclass(frozen=True)

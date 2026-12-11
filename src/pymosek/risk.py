@@ -468,6 +468,9 @@ class ScenarioRiskModel(RiskModel):
     ``objective.Minimize*`` objectives.
     The entropic value at risk (section 8.2.3), an upper bound on the CVaR, works the same
     way: :meth:`evar`, :meth:`max_evar` and ``objective.MinimizeEVaR``.
+    Against a benchmark, the linear tracking-error measures of section 7.4.3 are
+    :meth:`absolute_tracking_error` and :meth:`downside_tracking_error`, each with a
+    ``max_*`` limit and an ``objective.Minimize*`` objective.
 
     Args:
         scenarios: The ``T x n`` scenario returns, one row per scenario and one column
@@ -680,6 +683,46 @@ class ScenarioRiskModel(RiskModel):
         """Upper bound on the Huber risk at ``threshold`` (cookbook eq. 8.8), built once per threshold."""
         return problem.huber(self._scenarios, self._probabilities, threshold)
 
+    def absolute_tracking_error(self, weights: Vector, benchmark_weights: Vector) -> float:
+        """Mean absolute active return ``sum_s p_s |r_s' (w - w_bm)|`` (Cookbook, section 7.4.3).
+
+        A linear alternative to :meth:`tracking_error`, less sensitive to outlying
+        scenarios. It is not demeaned: a constant gap to the benchmark counts in full.
+
+        >>> from pymosek import risk
+        >>> model = risk.ScenarioRiskModel([[0.02, 0.00], [-0.02, 0.01]])
+        >>> round(model.absolute_tracking_error([1.0, 0.0], [0.5, 0.5]), 4)
+        0.0125
+        """
+        active = self._scenarios @ (self._weights(weights) - self._benchmark(benchmark_weights))
+        return float(self._probabilities @ np.abs(active))
+
+    def max_absolute_tracking_error(self, benchmark_weights: Vector, limit: float) -> Constraint:
+        """Constraint: :meth:`absolute_tracking_error` is at most ``limit`` (Cookbook, eq. 7.3)."""
+        return _MaxAbsoluteTrackingError(self, benchmark_weights, limit)
+
+    def downside_tracking_error(self, weights: Vector, benchmark_weights: Vector) -> float:
+        """Expected shortfall below the benchmark ``sum_s p_s max(-r_s' (w - w_bm), 0)`` (Cookbook, section 7.4.3).
+
+        The first lower partial moment of the active return: only scenarios in which
+        the portfolio trails the benchmark count. For active returns symmetric about
+        zero it is half the :meth:`absolute_tracking_error`.
+        """
+        active = self._scenarios @ (self._weights(weights) - self._benchmark(benchmark_weights))
+        return float(self._probabilities @ np.maximum(-active, 0.0))
+
+    def max_downside_tracking_error(self, benchmark_weights: Vector, limit: float) -> Constraint:
+        """Constraint: :meth:`downside_tracking_error` is at most ``limit`` (Cookbook, eq. 7.4)."""
+        return _MaxDownsideTrackingError(self, benchmark_weights, limit)
+
+    def _absolute_tracking_error(self, problem: Problem, benchmark: NDArray[np.float64]) -> mf.Expression:
+        """Upper bound on the mean absolute active return, built once per benchmark."""
+        return problem.absolute_tracking_error(self._scenarios, self._probabilities, benchmark)
+
+    def _downside_tracking_error(self, problem: Problem, benchmark: NDArray[np.float64]) -> mf.Expression:
+        """Upper bound on the expected shortfall below the benchmark, built once per benchmark."""
+        return problem.downside_tracking_error(self._scenarios, self._probabilities, benchmark)
+
     def _risk_vector(self, problem: Problem) -> mf.Expression:
         """``diag(sqrt(p)) (R - m) w``, whose norm is the scenario volatility."""
         return mf.Expr.mul(mf.Matrix.dense(self._centred), problem.weights)
@@ -687,6 +730,30 @@ class ScenarioRiskModel(RiskModel):
     def _active_risk_vector(self, problem: Problem, benchmark: NDArray[np.float64]) -> mf.Expression:
         """``diag(sqrt(p)) (R - m) (w - w_bm)``."""
         return mf.Expr.mul(mf.Matrix.dense(self._centred), mf.Expr.sub(problem.weights, benchmark))
+
+
+class _MaxAbsoluteTrackingError(_MaxTrackingError):
+    """``mean absolute active return <= limit``, bound to the scenario model that created it."""
+
+    _name = "max_absolute_tracking_error"
+
+    def _apply(self, problem: Problem) -> None:
+        """Cap the bound; refuse a limit made by a different model."""
+        self._check_model(problem)
+        bound = cast("ScenarioRiskModel", self.model)._absolute_tracking_error(problem, self.benchmark)
+        problem.model.constraint(bound, mf.Domain.lessThan(float(self.limit)))
+
+
+class _MaxDownsideTrackingError(_MaxTrackingError):
+    """``expected shortfall below the benchmark <= limit``, bound to the scenario model that created it."""
+
+    _name = "max_downside_tracking_error"
+
+    def _apply(self, problem: Problem) -> None:
+        """Cap the bound; refuse a limit made by a different model."""
+        self._check_model(problem)
+        bound = cast("ScenarioRiskModel", self.model)._downside_tracking_error(problem, self.benchmark)
+        problem.model.constraint(bound, mf.Domain.lessThan(float(self.limit)))
 
 
 class _MaxMAD(_MaxVolatility):

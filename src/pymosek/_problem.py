@@ -669,6 +669,45 @@ class Problem:
 
         return self.cached("mad", build)
 
+    def _active_returns(self, returns: NDArray[np.float64], benchmark: NDArray[np.float64]) -> mf.Expression:
+        """The active return ``R w - R w_bm`` in every scenario (a cash position earns its rate)."""
+        return mf.Expr.sub(self.scenario_returns(returns), returns @ benchmark)
+
+    def absolute_tracking_error(
+        self, returns: NDArray[np.float64], probabilities: NDArray[np.float64], benchmark: NDArray[np.float64]
+    ) -> mf.Expression:
+        """Scalar expression bounding ``sum_s p_s |r_s' (w - w_bm)|`` from above.
+
+        The mean absolute active return (MOSEK Portfolio Cookbook, section 7.4.3, eq.
+        7.3): ``p' a`` with ``a >= |R w - R w_bm|``. Linear; one set of variables per
+        benchmark, shared by objectives and limits.
+        """
+
+        def build() -> mf.Expression:
+            """Create the absolute active returns and their two linear constraints."""
+            active = self._active_returns(returns, benchmark)
+            return mf.Expr.dot(probabilities, self._scenario_absolute(active, returns.shape[0]))
+
+        return self.cached(f"absolute_tracking_error:{benchmark.tobytes().hex()}", build)
+
+    def downside_tracking_error(
+        self, returns: NDArray[np.float64], probabilities: NDArray[np.float64], benchmark: NDArray[np.float64]
+    ) -> mf.Expression:
+        """Scalar expression bounding ``sum_s p_s max(-r_s' (w - w_bm), 0)`` from above.
+
+        The first lower partial moment of the active return (MOSEK Portfolio Cookbook,
+        section 7.4.3, eq. 7.4): ``p' u`` with ``u >= R w_bm - R w`` and ``u >= 0``.
+        Linear; one set of variables per benchmark, shared by objectives and limits.
+        """
+
+        def build() -> mf.Expression:
+            """Create the shortfalls below the benchmark and their linear constraint."""
+            u = self.model.variable(returns.shape[0], mf.Domain.greaterThan(0.0))
+            self.model.constraint(mf.Expr.add(u, self._active_returns(returns, benchmark)), mf.Domain.greaterThan(0.0))
+            return mf.Expr.dot(probabilities, u)
+
+        return self.cached(f"downside_tracking_error:{benchmark.tobytes().hex()}", build)
+
     def alpha_shortfall(
         self, returns: NDArray[np.float64], probabilities: NDArray[np.float64], alpha: float
     ) -> mf.Expression:

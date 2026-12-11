@@ -139,6 +139,66 @@ class TradingCost(Penalty):
 
 
 @dataclass(frozen=True, eq=False)
+class FixedTradingCost(Penalty):
+    """Fixed transaction cost: ``buy_i`` whenever asset ``i`` is bought, ``sell_i`` whenever it is sold.
+
+    The cost does not depend on the size of the trade, only on whether there is one
+    (MOSEK Portfolio Cookbook, section 6.2), so it discourages many small trades.
+    ``buy`` and ``sell`` are in the same units as returns (``0.0005`` is 5 basis points
+    of the portfolio per trade): one number for every asset, or per asset (a mapping
+    matched by label, every asset required, or an array in asset order). ``sell``
+    defaults to ``buy``. Combine it with ``TradingCost`` for a fixed plus a variable
+    cost: ``goal - objective.FixedTradingCost(0.0005) - objective.TradingCost(0.001)``.
+
+    It adds one binary variable per asset and side (a mixed-integer problem), shared
+    with ``constraint.MaxTrades`` and ``constraint.MinTrade``, whose big-M values are
+    the largest trades the position bounds allow. So it needs ``initial_weights=`` in
+    :func:`pymosek.optimize` and a finite lower and upper bound on every weight
+    (``constraint.LongOnly`` and ``constraint.PositionBounds``); ``optimize`` raises
+    ``ValueError`` if either is missing. As a penalty it is charged in the objective;
+    to pay it out of the portfolio instead, pass it to ``constraint.SelfFinancing``.
+    """
+
+    buy: float | Vector
+    sell: float | Vector | None = None
+
+    def __post_init__(self) -> None:
+        """Require finite, non-negative costs."""
+        check_non_negative("FixedTradingCost: buy", self.buy)
+        check_non_negative("FixedTradingCost: sell", self.sell)
+
+    def _rates(self, problem: Problem) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """The per-asset buy and sell costs, in asset order."""
+        buy = problem.per_asset(self.buy, "FixedTradingCost.buy")
+        sell = buy if self.sell is None else problem.per_asset(self.sell, "FixedTradingCost.sell")
+        return buy, sell
+
+    def _cost(self, problem: Problem) -> mf.Expression:
+        """Return ``buy' buy_on + sell' sell_on`` over the shared trade indicators."""
+        _, _, buy_on, sell_on = problem.trade_indicator("FixedTradingCost")
+        buy, sell = self._rates(problem)
+        return mf.Expr.add(mf.Expr.dot(buy, buy_on), mf.Expr.dot(sell, sell_on))
+
+    def _actual(self, problem: Problem, w: NDArray[np.float64]) -> float:
+        """The fixed costs of the trades actually made from the current holdings to ``w``.
+
+        An asset is charged when the solver switched its indicator on and it really
+        moved: an indicator left on without a trade (the solver may overpay where cash
+        earns nothing) is not charged, and a trade below the indicator's rounding is
+        solver noise.
+        """
+        trade = w - problem.require_initial("FixedTradingCost")
+        bought, sold = problem.traded("FixedTradingCost")
+        buy, sell = self._rates(problem)
+        moved = np.abs(trade) > _TRADE_TOLERANCE
+        return float(buy @ (bought & moved) + sell @ (sold & moved))
+
+
+#: Smallest change in a weight that counts as a trade when the fixed cost is charged.
+_TRADE_TOLERANCE = 1e-9
+
+
+@dataclass(frozen=True, eq=False)
 class MarketImpact(Penalty):
     """Market impact cost ``sum(coefficient_i * |w_i - initial_i|^exponent)``.
 

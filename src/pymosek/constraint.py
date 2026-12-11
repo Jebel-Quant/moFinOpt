@@ -29,7 +29,7 @@ import numpy as np
 
 from pymosek._bounds import Bound, bounded, check_bound, check_non_negative
 from pymosek._problem import as_dict, is_mapping
-from pymosek.objective import MarketImpact, TradingCost
+from pymosek.objective import FixedTradingCost, MarketImpact, TradingCost
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -46,7 +46,7 @@ class Constraint(ABC):
     """A portfolio constraint; build one with the names in this module (or a risk model)."""
 
     #: When ``optimize`` applies it: ``Cash`` first (0), most constraints next (1), and the
-    #: integer constraints last (2), once every position bound has been declared.
+    #: integer constraints and ``SelfFinancing`` last (2), once every position bound has been declared.
     _stage: ClassVar[int] = 1
 
     @abstractmethod
@@ -136,6 +136,11 @@ class Cash(Constraint):
         problem.add_cash(float(self.rate), self.lower, self.upper)
 
 
+#: The costs ``SelfFinancing`` can pay out of the portfolio.
+_Cost = TradingCost | FixedTradingCost | MarketImpact
+_COSTS = (TradingCost, FixedTradingCost, MarketImpact)
+
+
 @dataclass(frozen=True, eq=False)
 class SelfFinancing(Constraint):
     """Pay transaction costs out of the portfolio: ``sum(w) + cash + costs = total``.
@@ -143,8 +148,8 @@ class SelfFinancing(Constraint):
     Use it instead of ``FullyInvested`` (or ``Budget``/``CashNeutral``) when trading
     costs should cost real money rather than only lower the objective: whatever is
     spent on ``costs`` is no longer invested (MOSEK Portfolio Cookbook, sections 6.1
-    and 6.6). ``costs`` is one ``objective.TradingCost`` or ``objective.MarketImpact``,
-    or a sequence of them; ``total`` is the portfolio's value as a fraction of the
+    and 6.6). ``costs`` is one ``objective.TradingCost``, ``objective.FixedTradingCost``
+    or ``objective.MarketImpact``, or a sequence of them; ``total`` is the portfolio's value as a fraction of the
     starting wealth (1 by default, 0 for a cash-neutral book).
 
     Needs ``constraint.Cash``, so that money not spent on positions or costs has
@@ -155,16 +160,23 @@ class SelfFinancing(Constraint):
 
     The same costs may also be charged in the objective (``objective - cost``) to
     discourage trading beyond what the budget effect alone does.
+
+    It is applied with the integer constraints, after every position bound has been
+    declared, because a ``FixedTradingCost`` takes its big-M values from those bounds.
     """
 
-    costs: TradingCost | MarketImpact | Sequence[TradingCost | MarketImpact]
+    costs: _Cost | Sequence[_Cost]
     total: float = 1.0
+    _stage: ClassVar[int] = 2
 
     def __post_init__(self) -> None:
         """Store the costs as a tuple; require at least one and a finite total."""
-        costs = (self.costs,) if isinstance(self.costs, TradingCost | MarketImpact) else tuple(self.costs)
-        if not costs or not all(isinstance(cost, TradingCost | MarketImpact) for cost in costs):
-            msg = "SelfFinancing: costs must be one or more objective.TradingCost or objective.MarketImpact"
+        costs = (self.costs,) if isinstance(self.costs, _COSTS) else tuple(self.costs)
+        if not costs or not all(isinstance(cost, _COSTS) for cost in costs):
+            msg = (
+                "SelfFinancing: costs must be one or more objective.TradingCost, objective.FixedTradingCost "
+                "or objective.MarketImpact"
+            )
             raise TypeError(msg)
         object.__setattr__(self, "costs", costs)
         if not math.isfinite(self.total):
@@ -180,7 +192,7 @@ class SelfFinancing(Constraint):
             )
             raise ValueError(msg)
         problem.claim_budget("self-financing")
-        costs = cast("tuple[TradingCost | MarketImpact, ...]", self.costs)
+        costs = cast("tuple[_Cost, ...]", self.costs)
         spent = mf.Expr.add([problem.total_weight(), *(cost._cost(problem) for cost in costs)])
         problem.model.constraint(spent, mf.Domain.equalsTo(float(self.total)))
         problem.financing_costs = costs

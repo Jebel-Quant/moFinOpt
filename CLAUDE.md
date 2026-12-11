@@ -56,7 +56,8 @@ src/pymosek/      # the package (src layout)
                   #   MeanAlphaShortfall, MinimizeHuber need a ScenarioRiskModel (TypeError otherwise);
                   #   MaximizeExpectedUtility (certainty equivalent -K(-d)/d) needs a GaussianMixture;
                   #   MinimizeEVaR takes either (dispatches to the model's _evar);
-                  #   penalties L1Penalty, L2Penalty, TradingCost, MarketImpact (power cone) combine as
+                  #   penalties L1Penalty, L2Penalty, TradingCost, FixedTradingCost (Problem.trade_indicator binaries,
+                  #   like MaxTrades), MarketImpact (power cone) combine as
                   #   `objective - penalty` (maximised) / `objective + penalty` (minimised) into Penalized
   constraint.py   # LongOnly, FullyInvested, Budget, CashNeutral, MaxLeverage (opt. margins), PositionBounds,
                   #   GroupLimits, MaxTopHoldings, MaxConcentration, MaxTurnover, MinReturn (mu'w >= target),
@@ -68,7 +69,7 @@ src/pymosek/      # the package (src layout)
                   #   Collateral (shorts <= ratio * longs, ratio in [0, 1]); Cash (risk-free position, applied
                   #   first: budgets count it via Problem.total_weight, objectives earn it via Problem.expected_return)
                   #   SelfFinancing (weights + cash + costs = total; needs Cash; result charges the exact cost and
-                  #   returns any solver overpayment to cash)
+                  #   returns any solver overpayment to cash; applied last (stage 2), since FixedTradingCost needs the bounds)
                   #   Custom(function): the public Fusion escape hatch; function(FusionContext) runs once per
                   #   build with model, weights, assets, cash, initial_weights and align
   optimizer.py    # optimize(risk_model, objective, constraints, *, initial_weights=None) -> PortfolioResult;

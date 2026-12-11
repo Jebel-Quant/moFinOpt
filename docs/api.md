@@ -20,6 +20,10 @@ from pymosek import constraint, objective, optimize, risk
 
 ::: pymosek.risk
 
+## Estimating risk models
+
+::: pymosek.estimate
+
 ## Objectives
 
 ::: pymosek.objective

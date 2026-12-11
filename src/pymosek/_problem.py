@@ -392,6 +392,12 @@ class Problem:
         self.model.constraint(mf.Expr.vstack([s, mf.Expr.constTerm(0.5), expr]), mf.Domain.inRotatedQCone())
         return s
 
+    def norm(self, expr: mf.Expression) -> mf.Variable:
+        """New variable ``t`` with ``t >= ||expr||``: ``(t, expr) in Q``."""
+        t = self.model.variable(1, mf.Domain.greaterThan(0.0))
+        self.model.constraint(mf.Expr.vstack(t, expr), mf.Domain.inQCone())
+        return t
+
     def risk_vector(self) -> mf.Expression:
         """Affine expression whose Euclidean norm is the portfolio volatility."""
         return self.cached("risk_vector", lambda: self.risk_model._risk_vector(self))

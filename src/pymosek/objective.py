@@ -23,12 +23,14 @@ import numpy as np
 
 from pymosek._bounds import check_non_negative
 from pymosek._problem import as_dict, check_labels, is_mapping, labels
+from pymosek.uncertainty import _check_uncertainty, _repr, _worst_case_return
 
 if TYPE_CHECKING:
     from numpy.typing import ArrayLike, NDArray
 
     from pymosek._problem import Labels, Problem, Vector
     from pymosek.risk import GaussianMixture, ScenarioRiskModel
+    from pymosek.uncertainty import UncertaintySet
 
 
 class Penalty(ABC):
@@ -280,7 +282,7 @@ class Objective(ABC):
         return self._with_penalty(other)
 
 
-@dataclass(frozen=True, eq=False)
+@dataclass(frozen=True, eq=False, repr=False)
 class MaximizeReturn(Objective):
     """Maximise expected return ``mu' w``.
 
@@ -289,14 +291,24 @@ class MaximizeReturn(Objective):
 
     Pair it with a risk or leverage limit (e.g. ``model.max_volatility(0.10)``),
     otherwise the optimum is unbounded.
+
+    With ``uncertainty=`` (a set from :mod:`pymosek.uncertainty`) it maximises the
+    worst-case return over that set instead (MOSEK Portfolio Cookbook, chapter 10).
     """
 
     expected_returns: Vector
+    uncertainty: UncertaintySet | None = None
+
+    __repr__ = _repr
+
+    def __post_init__(self) -> None:
+        """Require ``uncertainty`` to be an uncertainty set or ``None``."""
+        _check_uncertainty("MaximizeReturn", self.uncertainty)
 
     def _expression(self, problem: Problem) -> mf.Expression:
-        """Return ``mu' w`` (plus ``rate * cash`` with a cash position)."""
+        """Return ``mu' w`` (plus ``rate * cash`` with a cash position), less the worst-case shortfall."""
         mu = problem.align(self.expected_returns, "expected_returns")
-        return problem.expected_return(mu)
+        return _worst_case_return(problem, mu, self.uncertainty)
 
 
 @dataclass(frozen=True)
@@ -770,18 +782,28 @@ class MaximizeExpectedUtility(Objective):
         return mf.Expr.mul(-1.0 / d, model._utility(problem, d))
 
 
-@dataclass(frozen=True, eq=False)
+@dataclass(frozen=True, eq=False, repr=False)
 class MeanVariance(Objective):
-    """Maximise ``mu' w - (risk_aversion / 2) * variance``."""
+    """Maximise ``mu' w - (risk_aversion / 2) * variance``.
+
+    With ``uncertainty=`` (a set from :mod:`pymosek.uncertainty`) the worst-case
+    return over that set replaces ``mu' w``: with ``uncertainty.Ellipsoid(Q, gamma)``
+    this is robust mean-variance, ``mu' w - gamma * sqrt(w' Q w) - (risk_aversion / 2)
+    * variance`` (MOSEK Portfolio Cookbook, eq. 10.3).
+    """
 
     expected_returns: Vector
     risk_aversion: float = 1.0
+    uncertainty: UncertaintySet | None = None
+
+    __repr__ = _repr
 
     def __post_init__(self) -> None:
-        """Require positive risk aversion."""
+        """Require positive risk aversion and an uncertainty set or ``None``."""
         if not self.risk_aversion > 0:
             msg = "MeanVariance: risk_aversion must be positive"
             raise ValueError(msg)
+        _check_uncertainty("MeanVariance", self.uncertainty)
 
     def _expression(self, problem: Problem) -> mf.Expression:
         """Return ``mu' w - (gamma / 2) v`` with ``v >= variance``.
@@ -795,10 +817,10 @@ class MeanVariance(Objective):
             penalty = mf.Expr.mul(0.5 * self.risk_aversion, problem.variance())
         else:
             penalty = mf.Expr.mul(0.5, mf.Expr.mul(swept, problem.variance()))
-        return mf.Expr.sub(problem.expected_return(mu), penalty)
+        return mf.Expr.sub(_worst_case_return(problem, mu, self.uncertainty), penalty)
 
 
-@dataclass(frozen=True, eq=False)
+@dataclass(frozen=True, eq=False, repr=False)
 class MeanVolatility(Objective):
     """Maximise ``mu' w - risk_aversion * volatility``.
 
@@ -814,22 +836,28 @@ class MeanVolatility(Objective):
     :class:`~pymosek.constraint.Cash` the optimum is at an end: all cash, or as much in
     risky assets as the other constraints allow (Cookbook, section 13.3). Use
     :class:`MeanVariance` to trade off cash against risky assets.
-    ``risk_aversion=0`` is :class:`MaximizeReturn`.
+    ``risk_aversion=0`` is :class:`MaximizeReturn`. With ``uncertainty=`` (a set from
+    :mod:`pymosek.uncertainty`) the worst-case return over that set replaces ``mu' w``.
     """
 
     expected_returns: Vector
     risk_aversion: float = 1.0
+    uncertainty: UncertaintySet | None = None
+
+    __repr__ = _repr
 
     def __post_init__(self) -> None:
-        """Require a finite, non-negative risk aversion."""
+        """Require a finite, non-negative risk aversion and an uncertainty set or ``None``."""
         if not (self.risk_aversion >= 0 and math.isfinite(self.risk_aversion)):
             msg = "MeanVolatility: risk_aversion must be finite and non-negative"
             raise ValueError(msg)
+        _check_uncertainty("MeanVolatility", self.uncertainty)
 
     def _expression(self, problem: Problem) -> mf.Expression:
-        """Return ``mu' w - delta t`` with ``t >= volatility``."""
+        """Return the (worst-case) return ``mu' w`` less ``delta t``, with ``t >= volatility``."""
         mu = problem.align(self.expected_returns, "expected_returns")
-        return mf.Expr.sub(problem.expected_return(mu), mf.Expr.mul(float(self.risk_aversion), problem.volatility()))
+        wc_return = _worst_case_return(problem, mu, self.uncertainty)
+        return mf.Expr.sub(wc_return, mf.Expr.mul(float(self.risk_aversion), problem.volatility()))
 
 
 @dataclass(frozen=True, eq=False)

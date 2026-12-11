@@ -65,7 +65,8 @@ src/pymosek/      # the package (src layout)
                   #   like MaxTrades), MarketImpact (power cone) combine as
                   #   `objective - penalty` (maximised) / `objective + penalty` (minimised) into Penalized
   constraint.py   # LongOnly, FullyInvested, Budget, CashNeutral, MaxLeverage (opt. margins), PositionBounds,
-                  #   GroupLimits, MaxTopHoldings, MaxConcentration, MaxTurnover, MinReturn (mu'w >= target), BetaBounds (beta'w; ch. 7.3),
+                  #   GroupLimits, MaxTopHoldings, MaxConcentration, MaxTurnover, MinReturn (mu'w >= target, opt. uncertainty=),
+                  #   BetaBounds (beta'w; ch. 7.3),
                   #   MaxShort (total short), MaxPositions / MinPosition (mixed-integer cardinality and buy-in:
                   #   binaries from Problem.position_indicator, big-M = bounds declared by LongOnly/PositionBounds,
                   #   so they run last via Constraint._stage), MaxTrades / MinTrade (the same on trades: binaries
@@ -77,6 +78,10 @@ src/pymosek/      # the package (src layout)
                   #   returns any solver overpayment to cash; applied last (stage 2), since FixedTradingCost needs the bounds)
                   #   Custom(function): the public Fusion escape hatch; function(FusionContext) runs once per
                   #   build with model, weights, assets, cash, initial_weights and align
+  uncertainty.py  # expected-return uncertainty sets (ch. 10.2-10.3.2): Box(radius) -> radius'|w| via Problem.gross,
+                  #   Ellipsoid(Q, radius, assets=None) -> radius * ||G'w|| via Problem.norm. Passed as uncertainty=
+                  #   to MaximizeReturn / MeanVariance / MeanVolatility / MinReturn, which subtract the shortfall
+                  #   (_worst_case_return); results still report the nominal mu'w. Robust factor model (10.13) deferred
   optimizer.py    # optimize(risk_model, objective, constraints, *, initial_weights=None) -> PortfolioResult;
                   #   OptimizationError on failure. frontier(..., risk_aversions= | max_volatilities=) builds once
                   #   and re-solves with the value as a Fusion parameter (Problem.parameters).

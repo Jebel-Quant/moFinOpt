@@ -708,6 +708,9 @@ class ScenarioRiskModel(RiskModel):
     Against a benchmark, the linear tracking-error measures of section 7.4.3 are
     :meth:`absolute_tracking_error` and :meth:`downside_tracking_error`, each with a
     ``max_*`` limit and an ``objective.Minimize*`` objective.
+    Read as a time-ordered path, the scenarios also give the maximum drawdown
+    (MOSEK Modeling Cookbook, section 2.2.7): :meth:`drawdown`, :meth:`max_drawdown`
+    and ``objective.MinimizeMaxDrawdown``.
 
     Args:
         scenarios: The ``T x n`` scenario returns, one row per scenario and one column
@@ -960,6 +963,31 @@ class ScenarioRiskModel(RiskModel):
         """Upper bound on the expected shortfall below the benchmark, built once per benchmark."""
         return problem.downside_tracking_error(self._scenarios, self._probabilities, benchmark)
 
+    def drawdown(self, weights: Vector) -> float:
+        """Maximum drawdown of the cumulative return path ``x_k = sum_{s <= k} r_s' w``.
+
+        The rows are read as consecutive periods in time order, and the path starts at
+        ``x_0 = 0``, so a loss from the first period on counts. Returns are summed, not
+        compounded, which keeps the limit linear (MOSEK Modeling Cookbook, section
+        2.2.7). The scenario probabilities don't enter: a drawdown is a property of the
+        path, not of the distribution.
+
+        >>> from pymosek import risk
+        >>> model = risk.ScenarioRiskModel([[0.02, 0.00], [-0.03, 0.01], [-0.01, 0.00], [0.04, 0.01]])
+        >>> round(model.drawdown([1.0, 0.0]), 4)
+        0.04
+        """
+        path = np.concatenate([[0.0], np.cumsum(self._portfolio_returns(weights))])
+        return float(np.max(np.maximum.accumulate(path) - path))
+
+    def max_drawdown(self, limit: float) -> Constraint:
+        """Constraint: the portfolio's maximum drawdown (see :meth:`drawdown`) is at most ``limit`` (eq. 2.13)."""
+        return _MaxDrawdown(self, limit)
+
+    def _drawdown(self, problem: Problem) -> mf.Variable:
+        """Upper bound on the maximum drawdown, built once."""
+        return problem.drawdown(self._scenarios)
+
     def _risk_vector(self, problem: Problem) -> mf.Expression:
         """``diag(sqrt(p)) (R - m) w``, whose norm is the scenario volatility."""
         return mf.Expr.mul(mf.Matrix.dense(self._centred), problem.weights)
@@ -991,6 +1019,18 @@ class _MaxDownsideTrackingError(_MaxTrackingError):
         self._check_model(problem)
         bound = cast("ScenarioRiskModel", self.model)._downside_tracking_error(problem, self.benchmark)
         problem.model.constraint(bound, mf.Domain.lessThan(float(self.limit)))
+
+
+class _MaxDrawdown(_MaxVolatility):
+    """``maximum drawdown <= limit``, bound to the scenario model that created it."""
+
+    _name = "max_drawdown"
+
+    def _apply(self, problem: Problem) -> None:
+        """Cap the drawdown bound; refuse a limit made by a different model."""
+        self._check_model(problem)
+        drawdown = cast("ScenarioRiskModel", self.model)._drawdown(problem)
+        problem.model.constraint(drawdown, mf.Domain.lessThan(float(self.limit)))
 
 
 class _MaxMAD(_MaxVolatility):

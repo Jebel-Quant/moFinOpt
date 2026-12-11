@@ -10,6 +10,7 @@ nav:
   - Home: index.md
   - Examples: examples.md
   - MOSEK guide: guide.md
+  - Comparison: comparison.md
   - API reference: api.md
   - Development:
       - Rhiza: development/rhiza.md

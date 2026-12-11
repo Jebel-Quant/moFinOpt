@@ -67,6 +67,11 @@ src/pymosek/      # the package (src layout)
                   #   numpy only, gap 1e-10)
                   #   nonlinear_shrinkage (analytical Ledoit-Wolf 2020, transcribed from the authors' Matlab; T >= 13)
                   #   and denoise (Marchenko-Pastur clipping of correlation eigenvalues, sample variances kept)
+                  #   expected returns (ch. 4.1), at the end of the file: james_stein (target mean of means by default,
+                  #   N_eff - 1 as in 4.5, alpha clipped to [0, 1]: positive part, 0 when N_eff too low), jorion
+                  #   (Sigma (T-1)/(T-n-2) S unless given), black_litterman (eq. 4.1, Q in full, views as matrix or
+                  #   {asset: coef} rows, V may be 0) and implied_returns (delta Sigma x_mkt) -> MeanEstimate, a read-only
+                  #   {asset: mu} Mapping (.vector, .target, .shrinkage, .effective_dimension) usable as expected_returns
   objective.py    # MaximizeReturn, MinimizeRisk, MeanVariance, MeanVolatility (mu'w - delta * vol),
                   #   MinimizeTrackingError (||R w - r_bm||^2 over T x n scenarios, rotated cone; ch. 12);
                   #   MinimizeActiveRisk(benchmark_weights) (ex-ante sigma(w - w_bm) under the risk model; ch. 7.4.2);

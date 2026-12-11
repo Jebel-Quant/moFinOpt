@@ -27,6 +27,14 @@ _STATUS_MESSAGES = {
     mf.ProblemStatus.IllPosed: "the problem is ill-posed (check the inputs for extreme values)",
 }
 
+_INFEASIBLE = frozenset(
+    {
+        mf.ProblemStatus.PrimalInfeasible,
+        mf.ProblemStatus.PrimalInfeasibleOrUnbounded,
+        mf.ProblemStatus.PrimalAndDualInfeasible,
+    }
+)
+
 _LICENSE_HELP = "point MOSEKLM_LICENSE_FILE at your mosek.lic, or place the file at ~/mosek/mosek.lic"
 
 
@@ -477,6 +485,8 @@ def _solved_weights(
     reason = _STATUS_MESSAGES.get(status, f"the solver stopped without an optimal solution ({status})")
     if status == mf.ProblemStatus.Unknown and options.time_limit is not None:
         reason = f"the solver found no solution within time_limit={options.time_limit:g}s; raise time_limit"
+    if status in _INFEASIBLE and problem.hints():
+        reason = "; ".join((reason, *problem.hints()))
     msg = f"No optimal portfolio{where}: {reason}."
     raise OptimizationError(msg)
 

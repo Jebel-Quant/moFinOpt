@@ -28,7 +28,7 @@ import mosek.fusion as mf
 import numpy as np
 
 from pymosek._bounds import Bound, bounded, check_bound, check_non_negative
-from pymosek._problem import as_dict, is_mapping
+from pymosek._problem import align, as_dict, is_mapping
 from pymosek.objective import FixedTradingCost, MarketImpact, TradingCost
 from pymosek.uncertainty import _check_uncertainty, _repr, _worst_case_return
 
@@ -665,6 +665,91 @@ class MinTrade(Constraint):
         size = float(self.size)
         problem.model.constraint(mf.Expr.sub(buys, mf.Expr.mul(size, buy_on)), mf.Domain.greaterThan(0.0))
         problem.model.constraint(mf.Expr.sub(sells, mf.Expr.mul(size, sell_on)), mf.Domain.greaterThan(0.0))
+
+
+def _check_positive(name: str, values: float | Vector) -> None:
+    """Require a number, mapping or array of finite, strictly positive values."""
+    raw = list(as_dict(values).values()) if is_mapping(values) else values
+    array = np.asarray(raw, dtype=np.float64)
+    if array.size == 0 or not np.all(np.isfinite(array)) or np.any(array <= 0):
+        msg = f"{name} must be finite and positive"
+        raise ValueError(msg)
+
+
+@dataclass(frozen=True, eq=False)
+class RoundLots(Constraint):
+    """Trades (or holdings) in whole lots: ``w_i - initial_weights_i = k_i * lot_i * price_i / value``.
+
+    Real orders come in whole shares or lots. With the portfolio worth ``value``, one
+    lot of asset ``i`` (``lot_sizes`` shares at ``prices``) is a weight of
+    ``lot_i * price_i / value``, and ``k_i`` must be a whole number (MOSEK Modeling
+    Cookbook, section 9.1.10). ``on="trades"`` (the default) rounds the trade
+    ``w - initial_weights``, so it needs ``initial_weights=`` in ``optimize``;
+    ``on="holdings"`` rounds the weights themselves. In a multi-period plan each
+    period's trade (or holding) is rounded. ``prices`` is per asset (a mapping matched
+    by label, or an array in asset order); ``lot_sizes`` is a number for every asset
+    or per asset. Turn a result into lot counts with :meth:`lots`.
+
+    Rounded weights rarely add up to an exact budget: with ``FullyInvested`` (or any
+    ``Budget``) the problem is then infeasible unless ``Cash`` absorbs the remainder,
+    and the error says so. MOSEK rounds within its integrality tolerance, so a
+    solved count can be off a whole number by about ``1e-5`` lots.
+    """
+
+    prices: Vector
+    value: float
+    lot_sizes: float | Vector = 1
+    on: str = "trades"
+    _stage: ClassVar[int] = 2
+
+    def __post_init__(self) -> None:
+        """Require positive prices, value and lot sizes, and ``on`` in ``{"trades", "holdings"}``."""
+        if _is_real(self.prices):
+            msg = "RoundLots: prices must be per asset (a mapping or an array), not a single number"
+            raise ValueError(msg)
+        _check_positive("RoundLots: prices", self.prices)
+        if not (_is_real(self.value) and 0 < self.value < float("inf")):
+            msg = f"RoundLots: value must be a finite, positive number, got {self.value!r}"
+            raise ValueError(msg)
+        _check_positive("RoundLots: lot_sizes", self.lot_sizes)
+        if self.on not in ("trades", "holdings"):
+            msg = f"RoundLots: on must be 'trades' or 'holdings', got {self.on!r}"
+            raise ValueError(msg)
+
+    def _step(self, assets: tuple[Hashable, ...]) -> NDArray[np.float64]:
+        """The weight of one lot of each asset, in the order of ``assets``."""
+        prices = align(self.prices, assets, "RoundLots.prices")
+        lots = (
+            np.full(len(assets), float(self.lot_sizes))
+            if _is_real(self.lot_sizes)
+            else align(self.lot_sizes, assets, "RoundLots.lot_sizes")
+        )
+        return lots * prices / float(self.value)
+
+    def _apply(self, problem: Problem) -> None:
+        """Add integer lot counts ``k`` with ``trade = lot_weight * k`` (or ``w = lot_weight * k``)."""
+        problem.round_lots(self._step(problem.assets), self.on, "RoundLots")
+        if problem.budget_kind == "budget" and problem.cash is None:
+            problem.hint(
+                "RoundLots rounds the weights, which then rarely meet an exact budget; "
+                "add constraint.Cash() to hold the remainder"
+            )
+
+    def lots(self, weights: Mapping[Hashable, float], initial_weights: Vector | None = None) -> dict[Hashable, int]:
+        """The whole number of lots per asset in ``weights`` (a result's ``weights``), rounded.
+
+        With ``on="trades"`` it counts the lots traded from ``initial_weights``
+        (required then): positive to buy, negative to sell.
+        """
+        assets = tuple(weights)
+        amount = np.array([weights[asset] for asset in assets], dtype=np.float64)
+        if self.on == "trades":
+            if initial_weights is None:
+                msg = "RoundLots.lots: on='trades' counts lots traded, so it needs initial_weights"
+                raise ValueError(msg)
+            amount = amount - align(initial_weights, assets, "initial_weights")
+        counts = np.rint(amount / self._step(assets))
+        return {asset: int(count) for asset, count in zip(assets, counts, strict=True)}
 
 
 class FusionContext:

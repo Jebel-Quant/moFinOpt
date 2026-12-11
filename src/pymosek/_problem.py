@@ -359,6 +359,64 @@ class Problem:
             return self.weights
         return mf.Expr.sub(self.weights, self.align(target, name))
 
+    # -- Round lots (constraint.RoundLots) ---------------------------------------------
+
+    def round_lots(self, step: NDArray[np.float64], on: str, who: str) -> mf.Variable:
+        """Integer lot counts ``k`` with ``w = step * k`` (holdings) or ``w - w0 = step * k`` (trades).
+
+        ``step`` is the weight of one lot per asset (lot size times price over the
+        portfolio value). With ``on="trades"`` the trade is :meth:`trades`, so in a later
+        period of a plan it is the change from the period before. Where the declared
+        bounds are finite they bound ``k`` too, which helps the solver; the counts are
+        otherwise unbounded. Modelling: MOSEK Modeling Cookbook, section 9.1.10. ``who``
+        names the caller in the errors.
+
+        Raises:
+            ValueError: With ``on="trades"`` if ``optimize`` was not given ``initial_weights``.
+
+        """
+        if on == "holdings":
+            amount: mf.Expression = self.weights
+            low, high = self.position_lower, self.position_upper
+        else:
+            amount = self.trades(who)
+            if self.previous is None:
+                start_low = start_high = self.require_initial(who)
+            else:
+                start_low, start_high = self.previous.position_lower, self.previous.position_upper
+            low, high = self.position_lower - start_high, self.position_upper - start_low
+        # A small slack keeps a bound that is itself a whole number of lots from rounding away.
+        slack = 1e-9
+        counts = self.model.variable(len(self.assets), mf.Domain.integral(mf.Domain.unbounded()))
+        self.model.constraint(mf.Expr.sub(amount, mf.Expr.mulElm(step, counts)), mf.Domain.equalsTo(0.0))
+        # MOSEK takes no infinite bounds, so bound only the counts whose limit is finite.
+        for limit, rounded, domain in (
+            (low, np.ceil(low / step - slack), mf.Domain.greaterThan),
+            (high, np.floor(high / step + slack), mf.Domain.lessThan),
+        ):
+            finite = np.flatnonzero(np.isfinite(limit))
+            if finite.size:
+                self.model.constraint(counts.pick(finite.astype(np.int32)), domain(rounded[finite]))
+        return counts
+
+    def hint(self, text: str) -> None:
+        """Record ``text`` for the error message, should the problem turn out infeasible.
+
+        In a multi-period plan the hint goes to the first period, whose problem reports the plan's errors.
+        """
+        if self.previous is not None:
+            self.previous.hint(text)
+            return
+        hints: list[str] = self.cached("infeasibility_hints", list)
+        if text not in hints:
+            hints.append(text)
+
+    def hints(self) -> tuple[str, ...]:
+        """The hints recorded by :meth:`hint`, in order."""
+        return tuple(self.cached("infeasibility_hints", list))
+
+    # ----------------------------------------------------------------------------------
+
     def require_initial(self, who: str) -> NDArray[np.float64]:
         """The current holdings; ``who`` names the caller in the error.
 

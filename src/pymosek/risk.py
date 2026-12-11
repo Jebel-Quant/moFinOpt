@@ -1040,7 +1040,7 @@ class _MaxDrawdown(_MaxVolatility):
         """Cap the drawdown bound; refuse a limit made by a different model."""
         self._check_model(problem)
         drawdown = cast("ScenarioRiskModel", self.model)._drawdown(problem)
-        problem.model.constraint(drawdown, mf.Domain.lessThan(float(self.limit)))
+        problem.limit(drawdown, mf.Domain.lessThan(float(self.limit)), "upper")
 
 
 class _MaxMAD(_MaxVolatility):

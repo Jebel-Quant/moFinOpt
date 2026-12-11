@@ -264,7 +264,8 @@ class Problem:
         ``value * z`` (see :meth:`homogenise`).
         """
         domain = {"<=": mf.Domain.lessThan, ">=": mf.Domain.greaterThan, "==": mf.Domain.equalsTo}[relation]
-        side: Side = {"<=": "upper", ">=": "lower", "==": "equal"}[relation]
+        sides: dict[str, Side] = {"<=": "upper", ">=": "lower", "==": "equal"}
+        side = sides[relation]
         if isinstance(value, numbers.Real):
             if self.scale is not None:
                 expr, value = mf.Expr.sub(expr, mf.Expr.mul(float(value), self.scale)), 0.0

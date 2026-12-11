@@ -129,6 +129,21 @@ class TestConflicts:
         assert error.conflicting == (impossible,)
         assert str(error).endswith(f"{impossible!r} cannot be met.")
 
+    def test_names_a_drawdown_limit(self) -> None:
+        """A drawdown cap (Modeling Cookbook 2.2.7) is a recorded limit, so it can be named."""
+        rng = np.random.default_rng(3)
+        model = risk.ScenarioRiskModel(rng.normal(MU / 12, 0.04, size=(36, 5)), assets=ASSETS)
+        cap = model.max_drawdown(1e-4)
+        with pytest.raises(OptimizationError) as caught:
+            optimize(model, OBJECTIVE, [LONG_ONLY, BUDGET, constraint.MinReturn(MU, 0.09), cap])
+        assert any(item is cap for item in caught.value.conflicting)
+
+    def test_sharpe_keeps_its_own_reason(self) -> None:
+        """In the rescaled Sharpe problem infeasible may mean nothing beats risk_free: nothing is named."""
+        with pytest.raises(OptimizationError, match="earns more than risk_free") as caught:
+            optimize(MODEL, objective.MaximizeSharpe(MU, risk_free=0.5), [LONG_ONLY, BUDGET])
+        assert caught.value.conflicting == ()
+
     def test_integer_problems_keep_the_plain_message(self) -> None:
         """Mixed-integer problems have no certificate: the old message, nothing conflicting."""
         error = failure([LONG_ONLY, BUDGET, constraint.PositionBounds(0.0, 0.3), constraint.MaxPositions(2)])

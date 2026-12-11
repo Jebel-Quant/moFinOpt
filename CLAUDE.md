@@ -121,7 +121,7 @@ src/pymosek/      # the package (src layout)
                   #   Both take time_limit= (s, optimizerMaxTime), mip_gap= (mioTolRelGap) and accept_feasible=;
                   #   results carry status ("optimal" | "feasible") and mip_gap (None without integer variables),
                   #   shadow_prices ({repr: gain per unit relaxation}, from the duals of Problem.limits; None with
-                  #   integers) and attribution (MeanVariance only, Modeling Cookbook 8.5.2: w_hat + one move per
+                  #   integers or MaximizeSharpe, whose rows are rescaled) and attribution (MeanVariance only, Modeling Cookbook 8.5.2: w_hat + one move per
                   #   constraint + residual, needs a Limit.gradient on every limit; None otherwise).
                   #   Infeasible (continuous) solves: _diagnosis reads the certificate's limit rows
                   #   (_certificate_owners), then _irreducible drops each candidate and re-solves a fresh model
@@ -139,8 +139,10 @@ src/pymosek/      # the package (src layout)
   _problem.py     # internal Fusion context: weights, current holdings, cash, cached gross/trade_size/trade_parts/
                   #   risk_vector/volatility/variance, absolute/squared_norm/power_of_abs helpers, label alignment.
                   #   Problem.apply runs each constraint inside owned_by(item); a row whose right-hand side is a
-                  #   user's limit goes through Problem.limit(expr, domain, side, labels=, gradient=), never
-                  #   model.constraint, so results can price it (definitional rows like z >= |w| stay unrecorded)
+                  #   user's limit goes through Problem.constrain(expr, relation, value, labels=, gradient=) (linear,
+                  #   scales by z when homogenised, drops infinite rows with their labels) or Problem.limit(expr, domain,
+                  #   side, labels=, gradient=), never model.constraint, so results can price it and _diagnosis can
+                  #   name it (definitional rows like z >= |w| stay unrecorded)
   errors.py       # OptimizationError; LicenseError (subclass) when MOSEK can't check out a license
   portfolio.py    # long-only Markowitz (risk-aversion objective)
   factor.py       # cash-neutral, vol-capped (<=10%), leverage-capped (<=5) portfolio under a factor model;

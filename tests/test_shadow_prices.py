@@ -218,6 +218,37 @@ class TestShadowPrices:
         assert any(key.startswith("Cash(") for key in keys)
         assert not any(key.startswith("Custom(") for key in keys)
 
+    def test_drawdown_limit_matches_finite_difference(self) -> None:
+        """Raising a binding drawdown cap (Modeling Cookbook 2.2.7) gains its price, maximising."""
+        rng = np.random.default_rng(3)
+        model = risk.ScenarioRiskModel(rng.normal(MU / 12, 0.04, size=(36, 5)), assets=ASSETS)
+
+        def solve(limit: float) -> PortfolioResult:
+            """Max return, long-only and fully invested, under a drawdown cap."""
+            return optimize(model, objective.MaximizeReturn(MU), [*BUDGET, model.max_drawdown(limit)])
+
+        lowest = optimize(model, objective.MinimizeMaxDrawdown(), BUDGET).weights
+        # Between the smallest drawdown possible and the equal-weight one: feasible and binding.
+        at = 0.5 * (model.drawdown(lowest) + model.drawdown(np.full(5, 0.2)))
+        result = solve(at)
+        cost = price(result, "ScenarioRiskModel.max_drawdown(")
+        assert cost > 1e-3
+        assert cost == pytest.approx(difference(solve, expected_return, at, h=1e-4), abs=TOL)
+
+    def test_infinite_bounds_are_left_out_of_the_prices(self) -> None:
+        """A per-asset bound that is infinite for some assets prices only the finite ones."""
+        upper = np.array([0.3, np.inf, 0.3, np.inf, 0.3])
+        result = optimize(MODEL, objective.MaximizeReturn(MU), [*BUDGET, constraint.PositionBounds(None, upper)])
+        prices = price(result, "PositionBounds(")
+        assert isinstance(prices, dict)
+        assert set(prices) == {"a", "c", "e"}
+
+    def test_none_for_maximize_sharpe(self) -> None:
+        """The Sharpe problem is solved rescaled, so its duals price no user limit."""
+        result = optimize(MODEL, objective.MaximizeSharpe(MU), BUDGET)
+        assert result.shadow_prices is None
+        assert result.attribution is None
+
     def test_none_with_integer_variables(self) -> None:
         """Mixed-integer problems have no duals."""
         result = optimize(

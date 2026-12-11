@@ -30,6 +30,9 @@ with app.setup:
     WINDOW = 120
     STEP = 20
     ASSETS = [f"S{i:02d}" for i in range(1, N_ASSETS + 1)]
+    # CM-IEWMA candidates: (volatility, correlation) half-lives; the correlations need enough
+    # effective periods for 60 assets, so their half-lives stay long.
+    CM_PAIRS = [(10, 60), (20, 60), (60, 120)]
 
 
 @app.cell
@@ -54,6 +57,7 @@ def intro():
         | `estimate.pca_factor_model(R, k)` | `FactorRiskModel` on the $k$ leading principal components (5.2.2) |
         | `estimate.ewma(R, halflife)` | exponentially weighted, recent periods count more (RiskMetrics) |
         | `estimate.iewma(R, vol_hl, cor_hl)` | iterated EWMA: separate half-lives for volatilities and correlations |
+        | `estimate.cm_iewma(R, pairs)` | several IEWMAs mixed with weights fitted by maximum likelihood |
         | `estimate.nonlinear_shrinkage(R)` | each eigenvalue shrunk on its own (Ledoit & Wolf, 2020) |
         | `estimate.denoise(R)` | correlation eigenvalues below the Marchenko-Pastur edge clipped (4.2.2) |
 
@@ -93,6 +97,7 @@ def backtest(returns, true_covariance):
         "PCA, 3 factors": lambda r: estimate.pca_factor_model(r, 3, assets=ASSETS),
         "EWMA (half-life 60)": lambda r: estimate.ewma(r, 60, assets=ASSETS),
         "IEWMA (half-lives 20, 60)": lambda r: estimate.iewma(r, 20, 60, assets=ASSETS),
+        "CM-IEWMA": lambda r: estimate.cm_iewma(r, CM_PAIRS, assets=ASSETS),
         "nonlinear shrinkage": lambda r: estimate.nonlinear_shrinkage(r, assets=ASSETS),
         "de-noised": lambda r: estimate.denoise(r, assets=ASSETS),
     }
@@ -174,8 +179,10 @@ def show(results):
                 constraint works like shrinking the covariance, so the estimator
                 matters less.
 
-                EWMA and the iterated EWMA come out level with the sample covariance,
-                within a few percent, and behind every shrinkage and factor estimator.
+                EWMA, the iterated EWMA and their fitted combination (CM-IEWMA, which
+                mixes three IEWMAs with weights that maximise the likelihood of the
+                last ten returns) come out level with the sample covariance, within a
+                few percent, and behind every shrinkage and factor estimator.
                 That is what this test should show: the simulated market never
                 changes, so down-weighting old periods only shrinks the effective
                 sample, and there is no change for them to adapt to. Their use is a
@@ -204,7 +211,7 @@ def checks(results):
     assert _invested["nonlinear shrinkage"] < min(_invested["Ledoit-Wolf (identity)"], _invested["OAS"])
     for _factor in ["Ledoit-Wolf (single factor)", "PCA, 3 factors"]:
         assert _invested[_factor] < min(_invested["Ledoit-Wolf (identity)"], _invested["OAS"]), _factor
-    for _adaptive in ["EWMA (half-life 60)", "IEWMA (half-lives 20, 60)"]:
+    for _adaptive in ["EWMA (half-life 60)", "IEWMA (half-lives 20, 60)", "CM-IEWMA"]:
         assert abs(_invested[_adaptive] / _invested["sample"] - 1) < 0.05, _adaptive
         assert _invested[_adaptive] > max(_invested["Ledoit-Wolf (identity)"], _invested["OAS"]), _adaptive
     _long_only = results[results["book"] == "long-only"]["true volatility"]

@@ -52,7 +52,10 @@ src/pymosek/      # the package (src layout)
                   #   alternating projections (Dykstra) for the nearest correlation matrix
                   #   ewma(returns, halflife) and iewma(returns, vol_hl, cor_hl, clip=4.2) -> SampleCovariance:
                   #   weights beta^(T-1-t) normalised to sum 1, not demeaned (RiskMetrics; Johansson et al. 2023);
-                  #   iewma standardises by the previous period's EWMA vols. CM-IEWMA not implemented
+                  #   iewma standardises by the previous period's EWMA vols. cm_iewma(returns, halflife_pairs, window=10) ->
+                  #   CombinedCovariance (.weights): L = sum p_k L_k of the candidates' precision Cholesky factors,
+                  #   p on the simplex maximises the log-likelihood of the last `window` returns (log-barrier Newton,
+                  #   numpy only, gap 1e-10)
                   #   nonlinear_shrinkage (analytical Ledoit-Wolf 2020, transcribed from the authors' Matlab; T >= 13)
                   #   and denoise (Marchenko-Pastur clipping of correlation eigenvalues, sample variances kept)
   objective.py    # MaximizeReturn, MinimizeRisk, MeanVariance, MeanVolatility (mu'w - delta * vol),

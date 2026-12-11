@@ -118,6 +118,9 @@ src/pymosek/      # the package (src layout)
   optimizer.py    # optimize(risk_model, objective, constraints, *, initial_weights=None) -> PortfolioResult;
                   #   OptimizationError on failure. frontier(..., risk_aversions= | max_volatilities=) builds once
                   #   and re-solves with the value as a Fusion parameter (Problem.parameters).
+                  #   Every solve goes through _solve: a reported solution violating a row/bound/cone by > 1e-4
+                  #   (_primal_violation, MOSEK's getpviol*) is re-solved with presolve off (MOSEK 11.2.9 conic
+                  #   presolve calls contradictory parallel rows optimal, #129); Budget refuses a second total.
                   #   Both take time_limit= (s, optimizerMaxTime), mip_gap= (mioTolRelGap) and accept_feasible=;
                   #   results carry status ("optimal" | "feasible") and mip_gap (None without integer variables),
                   #   shadow_prices ({repr: gain per unit relaxation}, from the duals of Problem.limits; None with

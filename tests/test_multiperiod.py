@@ -238,6 +238,23 @@ class TestSolve:
         assert all(result.turnover <= 0.1 + 1e-6 for result in plan.periods)
         assert max(result.turnover for result in plan.periods) == pytest.approx(0.1, abs=1e-6)
 
+    def test_trade_limits_apply_per_period(self) -> None:
+        """Integer trade limits in every period get their own binaries, so periods don't clash by name."""
+        x0 = equal_weights()
+        limits = [*LONG_ONLY, constraint.PositionBounds(0.0, 1.0), constraint.MaxTrades(2), constraint.MinTrade(0.02)]
+        goal = [mean_variance(mean, [objective.FixedTradingCost(1e-4)]) for _, mean in horizon()]
+        plan = multiperiod.optimize(
+            [multiperiod.Period(model, g, limits) for (model, _), g in zip(horizon(), goal, strict=True)],
+            initial_weights=x0,
+        )
+        path = np.vstack([x0, trajectory(plan)])
+        moves = np.abs(np.diff(path, axis=0))
+        # Within MOSEK's integrality noise (1e-5): at most two assets trade per period, each by at least 0.02.
+        traded = moves > 1e-5
+        assert np.all(traded.sum(axis=1) <= 2)
+        assert np.all(moves[traded] >= 0.02 - 1e-6)
+        assert traded.any()
+
     def test_factor_models_and_minimised_objectives(self) -> None:
         """Factor models name their variables per period; minimised objectives are summed too."""
         model, _ = factor_model(0, N, 2)

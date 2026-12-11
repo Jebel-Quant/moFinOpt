@@ -284,6 +284,9 @@ class Problem:
         is traded only if one of its indicators is 1 (MOSEK Portfolio Cookbook, sections
         6.2, 6.4 and 6.5). Built once and shared by every trade-based integer model, and
         tying it to :meth:`trade_parts` keeps variable trading costs on the same split.
+        The big-M values are the largest trades the declared bounds allow: from the
+        current holdings, or in a later period of a plan from anywhere within the
+        previous period's bounds.
         ``who`` names the caller in the errors.
 
         Raises:
@@ -294,11 +297,15 @@ class Problem:
 
         def build() -> tuple[mf.Variable, mf.Variable, mf.Variable, mf.Variable]:
             """Create the binaries and their big-M links to the trade parts."""
-            initial = self.require_initial(who)
+            if self.previous is None:
+                start_low = start_high = self.require_initial(who)
+            else:
+                # In a plan the trade starts from the previous period's weights, which lie
+                # within that period's declared bounds.
+                start_low, start_high = self.previous.position_lower, self.previous.position_upper
+            bounds = (self.position_lower, self.position_upper, start_low, start_high)
             unbounded = [
-                asset
-                for asset, low, high in zip(self.assets, self.position_lower, self.position_upper, strict=True)
-                if not (np.isfinite(low) and np.isfinite(high))
+                asset for asset, *limits in zip(self.assets, *bounds, strict=True) if not np.all(np.isfinite(limits))
             ]
             if unbounded:
                 msg = (
@@ -308,10 +315,10 @@ class Problem:
                 raise ValueError(msg)
             n = len(self.assets)
             buys, sells = self.trade_parts(who)
-            buy_on = self.model.variable("buy_on", n, mf.Domain.binary())
-            sell_on = self.model.variable("sell_on", n, mf.Domain.binary())
-            buy_cap = np.maximum(self.position_upper - initial, 0.0)
-            sell_cap = np.maximum(initial - self.position_lower, 0.0)
+            buy_on = self.model.variable(self.name("buy_on"), n, mf.Domain.binary())
+            sell_on = self.model.variable(self.name("sell_on"), n, mf.Domain.binary())
+            buy_cap = np.maximum(self.position_upper - start_low, 0.0)
+            sell_cap = np.maximum(start_high - self.position_lower, 0.0)
             self.model.constraint(mf.Expr.sub(buys, mf.Expr.mulElm(buy_cap, buy_on)), mf.Domain.lessThan(0.0))
             self.model.constraint(mf.Expr.sub(sells, mf.Expr.mulElm(sell_cap, sell_on)), mf.Domain.lessThan(0.0))
             self.model.constraint(mf.Expr.add(buy_on, sell_on), mf.Domain.lessThan(1.0))

@@ -28,93 +28,114 @@ make install
 ### Quick start
 
 Describe the risk with a model from `risk`, pick an objective from `objective`, and
-list the constraints. Risk limits come from the risk model itself. Matrices are numpy
-arrays, with their rows named by `assets=` (and `factors=`). Per-asset vectors are
-plain `{ticker: value}` dicts (arrays in asset order work too). The result comes back
-as dicts keyed the same way. pandas is not required, though a `pd.Series` is accepted
-anywhere a dict is. No cones are involved.
+list the constraints. Matrices are numpy arrays (or nested lists), with their rows
+named by `assets=`. Per-asset vectors are plain `{ticker: value}` dicts (arrays in asset
+order work too), and the result comes back as dicts keyed the same way. pandas is not
+required, though a `pd.Series` is accepted anywhere a dict is. No cones are involved.
 
 ```pycon
 >>> from pymosek import constraint, objective, optimize, risk
 >>> assets = ["AAA", "BBB", "CCC", "DDD"]
+>>> expected_returns = {"AAA": 0.08, "BBB": 0.04, "CCC": 0.07, "DDD": 0.03}
+>>> covariance = [
+...     [0.04, 0.006, 0.01, 0.002],
+...     [0.006, 0.09, 0.012, 0.004],
+...     [0.01, 0.012, 0.0625, 0.003],
+...     [0.002, 0.004, 0.003, 0.0225],
+... ]
+>>> risk_model = risk.SampleCovariance(covariance, assets=assets)
+>>> long_only = [constraint.LongOnly(), constraint.FullyInvested()]
+>>> result = optimize(risk_model, objective.MeanVariance(expected_returns, risk_aversion=4.0), long_only)
+>>> {asset: round(weight, 2) for asset, weight in result.weights.items()}
+{'AAA': 0.45, 'BBB': 0.05, 'CCC': 0.2, 'DDD': 0.3}
+>>> round(result.expected_return, 2), round(result.volatility, 2)
+(0.06, 0.13)
+
+```
+
+The examples of MOSEK's Portfolio Optimization Cookbook, reworked with this API, are
+in the [notebooks](#notebooks).
+
+#### Factor models
+
+A factor model is another risk model. The API stays the same, and risk limits come
+from the model itself. This long/short book uses the same `assets` and
+`expected_returns`. It is cash-neutral, has no market exposure, and earns its return
+from stock-specific bets within a 10% volatility limit:
+
+```pycon
 >>> exposures = [[1.2, 0.5], [0.9, -0.3], [1.0, 0.1], [0.7, -0.6]]
 >>> factor_covariance = [[0.03, 0.0], [0.0, 0.01]]
 >>> specific_variance = {"AAA": 0.02, "BBB": 0.03, "CCC": 0.01, "DDD": 0.02}
->>> expected_returns = {"AAA": 0.08, "BBB": 0.04, "CCC": 0.07, "DDD": 0.03}
->>> model = risk.FactorRiskModel(
+>>> factor_model = risk.FactorRiskModel(
 ...     exposures, factor_covariance, specific_variance, assets=assets, factors=["market", "value"]
 ... )
 >>> result = optimize(
-...     model,
+...     factor_model,
 ...     objective.MaximizeReturn(expected_returns),
 ...     [
 ...         constraint.CashNeutral(),
 ...         constraint.MaxLeverage(2),
-...         model.max_volatility(0.10),
-...         model.exposure_bounds({"market": (0, 0)}),
+...         factor_model.max_volatility(0.10),
+...         factor_model.exposure_bounds({"market": (0, 0)}),
 ...     ],
 ... )
 >>> {asset: round(weight, 2) for asset, weight in result.weights.items()}
 {'AAA': -0.24, 'BBB': -0.39, 'CCC': 0.65, 'DDD': -0.03}
 >>> round(result.expected_return, 4), round(result.volatility, 3), round(result.gross_leverage, 2)
 (0.0104, 0.1, 1.3)
->>> bool(abs(result.factor_exposures["market"]) < 1e-6)
-True
+>>> round(abs(result.factor_exposures["market"]), 6)
+0.0
 
 ```
 
+#### What's available
+
 | Namespace | Contents |
 |---|---|
-| `risk` | `SampleCovariance(cov, assets=...)`, `FactorRiskModel(B, F, d, assets=..., factors=...)`. Their limits are `model.max_volatility(limit)` and, for factor models, `model.exposure_bounds({factor: (lo, hi)})`, `model.max_factor_volatility(limit)` and `model.max_specific_volatility(limit)`; `model.factor_volatility(w)` and `model.specific_volatility(w)` split a portfolio's risk. |
-| `objective` | `MaximizeReturn(mu)`, `MinimizeRisk()`, `MeanVariance(mu, risk_aversion)` (variance penalty), `MeanVolatility(mu, risk_aversion)` (volatility penalty). Penalties `L1Penalty(strength, target=None)` and `L2Penalty(strength, target=None)`, and the transaction costs `TradingCost(buy, sell=None)` and `MarketImpact(coefficient, exponent=1.5)`, are subtracted from a maximised objective (`MeanVariance(mu, 2) - TradingCost(0.001)`) or added to a minimised one (`MinimizeRisk() + L2Penalty(0.1)`). |
-| `constraint` | `LongOnly()`, `FullyInvested()`, `Budget(total)`, `CashNeutral()`, `MaxLeverage(limit, margins=None)`, `PositionBounds(lower, upper)`, `GroupLimits(groups, bounds)`, `MaxTopHoldings(count, limit)`, `MaxConcentration(limit)`, `MaxTurnover(limit)`, `MinReturn(mu, target)`, `MaxShort(limit)` (total short), `Collateral(ratio)` (shorts at most `ratio` times longs, `0 <= ratio <= 1`), `Cash(rate, lower=0, upper=None)` for a risk-free position that budget constraints count and return objectives earn interest on, and `SelfFinancing(costs, total=1)`, which replaces `FullyInvested` to pay `TradingCost`/`MarketImpact` out of the portfolio (needs `Cash`) |
+| `risk` | `SampleCovariance`, `FactorRiskModel`. Limits are methods: `max_volatility`; for factor models also `exposure_bounds`, `max_factor_volatility`, `max_specific_volatility`. |
+| `objective` | `MaximizeReturn`, `MinimizeRisk`, `MeanVariance`, `MeanVolatility`. Penalties and costs (`L1Penalty`, `L2Penalty`, `TradingCost`, `MarketImpact`) combine as `objective - penalty` (maximised) or `objective + penalty` (minimised). |
+| `constraint` | `LongOnly`, `FullyInvested`, `Budget`, `CashNeutral`, `MaxLeverage`, `MaxShort`, `Collateral`, `PositionBounds`, `GroupLimits`, `MaxTopHoldings`, `MaxConcentration`, `MaxTurnover`, `MinReturn`, `Cash`, `SelfFinancing` (pays costs out of the portfolio; needs `Cash`). |
+
+The [API reference](https://jebel-quant.github.io/pyMosek/api/) documents every
+argument.
 
 `optimize` returns a `PortfolioResult` with `weights` (a `{asset: weight}` dict),
 `expected_return`, `volatility`, `gross_leverage`, `net_exposure` and, for factor
-models, `factor_exposures` (a `{factor: exposure}` dict). When `optimize` is given the
-current holdings (`initial_weights=`), it also reports `turnover`, and with `constraint.Cash`
-the `cash` position (`weights` stay the risky positions); with `constraint.SelfFinancing`,
-the `trading_cost` paid, so that `sum(weights) + cash + trading_cost` is the total. If no
-optimal portfolio exists, it raises `OptimizationError` and says why (for example,
-infeasible constraints, or a missing risk limit). A missing or expired MOSEK license
-raises `LicenseError`, a subclass of `OptimizationError`, which says where MOSEK looks
-for `mosek.lic`.
+models, `factor_exposures`. Given the current holdings (`initial_weights=`), it also
+reports `turnover`; with `constraint.Cash`, the `cash` position; with
+`constraint.SelfFinancing`, the `trading_cost` paid. If no optimal portfolio exists,
+`optimize` raises `OptimizationError` and says why (for example, infeasible
+constraints, or a missing risk limit). A missing or expired MOSEK license raises
+`LicenseError`, a subclass of `OptimizationError`, which says where MOSEK looks for
+`mosek.lic`.
 
 #### Rebalancing
 
-Pass the current holdings as `initial_weights=`. `constraint.MaxTurnover` then caps
-how much is traded. Alternatively, charge for trading: `objective.TradingCost(rate)` is a
-linear cost per unit traded (with an optional separate `sell` rate), and
-`objective.MarketImpact(coefficient)` makes large trades disproportionately expensive:
+Pass the current holdings as `initial_weights=`. With `risk_model` and `long_only`
+from the quick start, moving all the way to the optimal portfolio would trade 70% of
+the book. `constraint.MaxTurnover` caps the trading instead. Alternatively, charge for
+it: `objective.TradingCost(rate)` is a linear cost per unit traded (with an optional
+separate `sell` rate), and `objective.MarketImpact(coefficient)` makes large trades
+disproportionately expensive:
 
 ```pycon
->>> cov = [
-...     [0.04, 0.006, 0.01, 0.002],
-...     [0.006, 0.09, 0.012, 0.004],
-...     [0.01, 0.012, 0.0625, 0.003],
-...     [0.002, 0.004, 0.003, 0.0225],
-... ]
->>> model = risk.SampleCovariance(cov, assets=assets)
 >>> current = {"AAA": 0.10, "BBB": 0.10, "CCC": 0.40, "DDD": 0.40}
->>> long_only = [constraint.LongOnly(), constraint.FullyInvested()]
->>> capped = optimize(
-...     model,
-...     objective.MeanVariance(expected_returns, 4.0),
-...     [*long_only, constraint.MaxTurnover(0.2)],
-...     initial_weights=current,
-... )
+>>> goal = objective.MeanVariance(expected_returns, risk_aversion=4.0)
+>>> round(optimize(risk_model, goal, long_only, initial_weights=current).turnover, 2)
+0.7
+>>> capped = optimize(risk_model, goal, [*long_only, constraint.MaxTurnover(0.2)], initial_weights=current)
 >>> {asset: round(weight, 2) for asset, weight in capped.weights.items()}, round(capped.turnover, 2)
 ({'AAA': 0.2, 'BBB': 0.1, 'CCC': 0.3, 'DDD': 0.4}, 0.2)
->>> costed = optimize(
-...     model,
-...     objective.MeanVariance(expected_returns, 4.0) - objective.TradingCost(0.01),
-...     long_only,
-...     initial_weights=current,
-... )
+>>> costed = optimize(risk_model, goal - objective.TradingCost(0.01), long_only, initial_weights=current)
 >>> round(costed.turnover, 2)
 0.49
 
 ```
+
+The cap is a hard limit. The cost lets the optimizer make only the trades whose gain
+beats 1% per unit traded. So it trades less than without the cost, but more than the
+cap allows.
 
 #### Efficient frontier
 
@@ -124,7 +145,7 @@ re-solves it for each value, instead of rebuilding it each time:
 
 ```pycon
 >>> from pymosek import frontier
->>> points = frontier(model, objective.MeanVariance(expected_returns), long_only, risk_aversions=[1, 4, 16])
+>>> points = frontier(risk_model, objective.MeanVariance(expected_returns), long_only, risk_aversions=[1, 4, 16])
 >>> [(round(p.volatility, 2), round(p.expected_return, 2)) for p in points]
 [(0.17, 0.08), (0.13, 0.06), (0.12, 0.05)]
 

@@ -93,7 +93,7 @@ from stock-specific bets within a 10% volatility limit:
 
 | Namespace | Contents |
 |---|---|
-| `risk` | `SampleCovariance(cov, assets=...)`, `FactorRiskModel(B, F, d, assets=..., factors=...)`. Their limits are `model.max_volatility(limit)` and, for factor models, `model.exposure_bounds({factor: (lo, hi)})`, `model.max_factor_volatility(limit)` and `model.max_specific_volatility(limit)`; `model.factor_volatility(w)` and `model.specific_volatility(w)` split a portfolio's risk. `ScenarioRiskModel(scenarios, probabilities=None, assets=...)` works on `T x n` return scenarios: `model.cvar(w, confidence=0.95)` is the conditional value at risk (expected loss in the worst 5%) and `model.max_cvar(limit, confidence=0.95)` caps it. |
+| `risk` | `SampleCovariance(cov, assets=...)`, `FactorRiskModel(B, F, d, assets=..., factors=...)`. Their limits are `model.max_volatility(limit)` and, for factor models, `model.exposure_bounds({factor: (lo, hi)})`, `model.max_factor_volatility(limit)` and `model.max_specific_volatility(limit)`; `model.risk_contributions(w)` splits a portfolio's volatility by asset, and `model.factor_volatility(w)` and `model.specific_volatility(w)` into its factor and specific parts. `ScenarioRiskModel(scenarios, probabilities=None, assets=...)` works on `T x n` return scenarios: `model.cvar(w, confidence=0.95)` is the conditional value at risk (expected loss in the worst 5%) and `model.max_cvar(limit, confidence=0.95)` caps it. |
 | `estimate` | Risk models from a `T x n` returns table: `sample(returns)`, `ledoit_wolf(returns, target="identity" \| "constant_correlation" \| "single_factor")` and `oas(returns)` (shrunk covariances that report their `shrinkage`), `pca_factor_model(returns, k)` (a `FactorRiskModel`). |
 | `objective` | `MaximizeReturn(mu)`, `MinimizeRisk()`, `MeanVariance(mu, risk_aversion)` (variance penalty), `MeanVolatility(mu, risk_aversion)` (volatility penalty), `MinimizeTrackingError(scenarios, benchmark, assets=None)` (least-squares index tracking over `T x n` return scenarios), `MinimizeCVaR(confidence=0.95)` and `MeanCVaR(mu, risk_aversion, confidence=0.95)` (with a `ScenarioRiskModel`). Penalties `L1Penalty(strength, target=None)` and `L2Penalty(strength, target=None)`, and the transaction costs `TradingCost(buy, sell=None)` and `MarketImpact(coefficient, exponent=1.5)`, are subtracted from a maximised objective (`MeanVariance(mu, 2) - TradingCost(0.001)`) or added to a minimised one (`MinimizeRisk() + L2Penalty(0.1)`). |
 | `constraint` | `LongOnly()`, `FullyInvested()`, `Budget(total)`, `CashNeutral()`, `MaxLeverage(limit, margins=None)`, `PositionBounds(lower, upper)`, `GroupLimits(groups, bounds)`, `MaxTopHoldings(count, limit)`, `MaxConcentration(limit)`, `MaxTurnover(limit)`, `MinReturn(mu, target)`, `MaxShort(limit)` (total short), `MaxPositions(count)` (at most `count` holdings) and `MinPosition(size)` (each holding zero or at least `size`), which add binary variables and need finite bounds on every weight from `LongOnly`/`PositionBounds`, `Collateral(ratio)` (shorts at most `ratio` times longs, `0 <= ratio <= 1`), `Cash(rate, lower=0, upper=None)` for a risk-free position that budget constraints count and return objectives earn interest on, `SelfFinancing(costs, total=1)`, which replaces `FullyInvested` to pay `TradingCost`/`MarketImpact` out of the portfolio (needs `Cash`), and `Custom(function)` to add your own MOSEK Fusion constraints |
@@ -150,6 +150,24 @@ re-solves it for each value, instead of rebuilding it each time:
 ```
 
 `examples/frontier_timing.py` compares it with calling `optimize` once per point.
+
+#### Risk budgeting
+
+`risk_budgeting(risk_model, budgets=None)` finds the long-only, fully invested
+portfolio in which each asset's share of the risk matches its budget; without budgets
+every asset contributes equally (risk parity). It is a function of its own rather than
+an objective, because any further constraint would break the budgets.
+`model.risk_contributions(w)` splits a portfolio's volatility by asset:
+
+```pycon
+>>> from pymosek import risk_budgeting
+>>> parity = risk_budgeting(risk_model)
+>>> {asset: round(weight, 2) for asset, weight in parity.weights.items()}
+{'AAA': 0.26, 'BBB': 0.17, 'CCC': 0.2, 'DDD': 0.37}
+>>> {a: round(c / parity.volatility, 2) for a, c in risk_model.risk_contributions(parity.weights).items()}
+{'AAA': 0.25, 'BBB': 0.25, 'CCC': 0.25, 'DDD': 0.25}
+
+```
 
 #### Custom constraints (MOSEK Fusion)
 

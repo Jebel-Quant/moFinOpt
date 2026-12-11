@@ -364,6 +364,19 @@ class Problem:
 
         return self.cached("variance", build)
 
+    def log_weights(self) -> mf.Variable:
+        """Variable ``t`` with ``t_i <= log(w_i)``: ``(w_i, 1, t_i) in Kexp``, so ``w > 0``."""
+
+        def build() -> mf.Variable:
+            """Create ``t`` and one exponential cone per asset."""
+            n = len(self.assets)
+            t = self.model.variable("log_weights", n, mf.Domain.unbounded())
+            ones = mf.Expr.constTerm(n, 1.0)
+            self.model.constraint(mf.Expr.hstack(self.weights, ones, t), mf.Domain.inPExpCone())
+            return t
+
+        return self.cached("log_weights", build)
+
     def cap_volatility(self, limit: float | mf.Parameter) -> None:
         """Add ``volatility <= limit``: ``(limit, risk_vector) in Q``; ``limit`` may be a parameter."""
         self.cap_norm(self.risk_vector(), limit)

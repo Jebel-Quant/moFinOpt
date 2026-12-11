@@ -82,6 +82,25 @@ class RiskModel(ABC):
         """Portfolio volatility (expected standard deviation) ``sqrt(w' Sigma w)``."""
         return float(np.sqrt(max(self.variance(weights), 0.0)))
 
+    def risk_contributions(self, weights: Vector) -> dict[Hashable, float]:
+        """Each asset's share of the volatility, ``w_i (Sigma w)_i / volatility``.
+
+        The contributions add up to the volatility (Euler's decomposition). A zero
+        portfolio contributes nothing.
+
+        >>> import numpy as np
+        >>> from pymosek import risk
+        >>> model = risk.SampleCovariance(np.diag([0.04, 0.09]), assets=["a", "b"])
+        >>> {k: round(v, 3) for k, v in model.risk_contributions([0.6, 0.4]).items()}
+        {'a': 0.085, 'b': 0.085}
+        """
+        w = self._weights(weights)
+        marginal = self.covariance() @ w
+        volatility = self.volatility(w)
+        if volatility == 0.0:
+            return labelled(np.zeros_like(w), self._assets)
+        return labelled(w * marginal / volatility, self._assets)
+
     def max_volatility(self, limit: float) -> Constraint:
         """Constraint: the portfolio's volatility under this model is at most ``limit``."""
         return _MaxVolatility(self, limit)

@@ -2,9 +2,8 @@
 
 # start
 import numpy as np
-from mosek.fusion import Domain, Expr, Model, ObjectiveSense
-
 from cookbook_data import EQUAL, MU, SIGMA, N
+from mosek.fusion import Domain, Expr, Model, ObjectiveSense
 
 G = np.linalg.cholesky(SIGMA)
 x0, delta = EQUAL, 4.0  # current holdings, risk aversion

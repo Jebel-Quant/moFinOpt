@@ -2,9 +2,9 @@
 
 # start
 import numpy as np
-from mofinopt import constraint, objective, optimize, risk
-
 from cookbook_data import scenarios
+
+from mofinopt import constraint, objective, optimize, risk
 
 model = risk.ScenarioRiskModel(scenarios())  # T x n, equal probabilities
 budget = [constraint.FullyInvested(), constraint.LongOnly()]

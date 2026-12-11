@@ -2,9 +2,8 @@
 
 # start
 import numpy as np
-from mosek.fusion import Domain, Expr, Model, ObjectiveSense
-
 from cookbook_data import EQUAL, N, benchmark_returns, scenarios
+from mosek.fusion import Domain, Expr, Model, ObjectiveSense
 
 R = scenarios(count=200)
 r = benchmark_returns(R)

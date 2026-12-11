@@ -2,9 +2,9 @@
 
 # start
 import numpy as np
-from mofinopt import constraint, objective, optimize, risk
-
 from cookbook_data import G_MARKET, G_SPECIFIC, MU
+
+from mofinopt import constraint, objective, optimize, risk
 
 model = risk.FactorRiskModel(
     G_MARKET[:, None],  # n x 1 loadings, SPY volatility folded in

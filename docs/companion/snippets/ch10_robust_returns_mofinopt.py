@@ -2,9 +2,9 @@
 
 # start
 import numpy as np
-from mofinopt import constraint, objective, optimize, risk, uncertainty
-
 from cookbook_data import MU, SIGMA
+
+from mofinopt import constraint, objective, optimize, risk, uncertainty
 
 model = risk.SampleCovariance(SIGMA)
 returns_set = uncertainty.Ellipsoid(SIGMA / 60, radius=2.0)

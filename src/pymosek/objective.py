@@ -256,7 +256,8 @@ class Objective(ABC):
 
     def _apply(self, problem: Problem) -> None:
         """Set this objective on ``problem``."""
-        sense = mf.ObjectiveSense.Maximize if self._maximizes() else mf.ObjectiveSense.Minimize
+        problem.maximizes = self._maximizes()
+        sense = mf.ObjectiveSense.Maximize if problem.maximizes else mf.ObjectiveSense.Minimize
         problem.model.objective(sense, self._expression(problem))
 
     def _with_penalty(self, penalty: Penalty) -> Penalized:

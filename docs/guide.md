@@ -44,7 +44,10 @@ The chapters most useful alongside pyMosek:
   `OptimizationError`, or with returns and volatilities on very different scales.
 - [8 Duality in conic optimization](https://docs.mosek.com/modeling-cookbook/duality.html):
   how MOSEK certifies that a problem is infeasible or unbounded. `optimize` turns
-  that status into the message of the `OptimizationError` it raises.
+  that status into the message of the `OptimizationError` it raises. The duals are
+  the result's `shadow_prices` (section 2.4.4 for linear problems), and
+  [constraint attribution](https://docs.mosek.com/modeling-cookbook/duality.html#constraint-attribution)
+  (section 8.5.2) is the result's `attribution` for a `MeanVariance` objective.
 - [10 Quadratic optimization](https://docs.mosek.com/modeling-cookbook/qcqo.html):
   turning quadratic objectives into cones, including a
   [factor model example](https://docs.mosek.com/modeling-cookbook/qcqo.html#example-factor-model).

@@ -156,12 +156,14 @@ def optimize(
                 suffix=f"_{t}",
             )
             # As in pymosek.optimize: cash first, the integer constraints last.
-            for item in sorted(period.constraints, key=lambda item: item._stage):
-                item._apply(problem)
+            problem.apply(period.constraints)
+            problem.maximizes = maximizes
             expressions.append(period.objective._expression(problem))
             problems.append(problem)
         if terminal is not None:
-            model.constraint(mf.Expr.sub(problems[-1].weights, terminal), mf.Domain.equalsTo(0.0))
+            last = problems[-1]
+            with last.owned_by("terminal_weights"):
+                last.limit(last.weights, mf.Domain.equalsTo(terminal), "equal", labels=last.assets)
         sense = mf.ObjectiveSense.Maximize if maximizes else mf.ObjectiveSense.Minimize
         model.objective(sense, mf.Expr.add(expressions))
         solution = _solved_weights(model, problems[0], " in the plan")

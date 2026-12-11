@@ -362,11 +362,10 @@ class TestAttribution:
     def test_reconstructs_to_2e_6_when_the_solver_is_accurate(self) -> None:
         """With tight tolerances, w_hat plus the contributions is the optimum to 2e-6.
 
-        The residual is the interior-point solution's own error plus the linear algebra
-        of the attribution, so it depends on the platform: 1.12e-6 on Linux (x86-64)
-        with numpy 2.0, the lowest supported version, and below 1e-6 on macOS and with
-        current numpy. At default tolerances it is of order 1e-5 (see
-        ``optimizer.Attribution``).
+        The residual is the interior-point solution's own error, which is not exactly
+        reproducible across runs: on Linux (x86-64) with numpy 2.0, the lowest supported
+        version, some CI runs gave 1.12e-6 and others stayed below 1e-6, with the same
+        code. At default tolerances it is of order 1e-5 (see ``optimizer.Attribution``).
         """
         result = optimize(MODEL, objective.MeanVariance(MU, GAMMA), list(self.CONSTRAINTS))
         attribution = result.attribution

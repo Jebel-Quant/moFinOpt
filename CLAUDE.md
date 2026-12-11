@@ -32,6 +32,8 @@ src/pymosek/      # the package (src layout)
                   #   max_specific_volatility) returning Constraints; caps use Problem.cap_norm on the risk-vector parts;
                   #   tracking_error(w, bm) / max_tracking_error(bm, limit) (ch. 7) use the _active_risk_vector hook
                   #   (default: dense factor of covariance(); built-in models override it, factor models via B'(w - bm));
+                  #   ScenarioRiskModel adds the linear ones (7.4.3): absolute_tracking_error / downside_tracking_error
+                  #   (+ max_*), LPs via Problem.absolute_/downside_tracking_error, cached per benchmark, not demeaned;
                   #   ScenarioRiskModel (T x n scenarios + probabilities; covariance = weighted scenario covariance)
                   #   adds cvar(w, confidence) and max_cvar(limit, confidence) via Problem.cvar (Rockafellar-Uryasev
                   #   LP, one set of variables per confidence level; ch. 8.2.2), semi_deviation(w, target=None) and
@@ -56,6 +58,7 @@ src/pymosek/      # the package (src layout)
   objective.py    # MaximizeReturn, MinimizeRisk, MeanVariance, MeanVolatility (mu'w - delta * vol),
                   #   MinimizeTrackingError (||R w - r_bm||^2 over T x n scenarios, rotated cone; ch. 12);
                   #   MinimizeActiveRisk(benchmark_weights) (ex-ante sigma(w - w_bm) under the risk model; ch. 7.4.2);
+                  #   MinimizeAbsoluteTrackingError, MinimizeDownsideTrackingError (7.4.3; need a ScenarioRiskModel);
                   #   MinimizeCVaR, MeanCVaR (mu'w - delta * CVaR), MinimizeSemiDeviation, MeanSemiDeviation,
                   #   MinimizeMAD, MeanMAD, MinimizeAlphaShortfall,
                   #   MeanAlphaShortfall, MinimizeHuber need a ScenarioRiskModel (TypeError otherwise);

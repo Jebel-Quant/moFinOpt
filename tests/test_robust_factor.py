@@ -297,6 +297,14 @@ class TestOptimize:
         assert len(plan.periods) == 2
         assert model.volatility(plan.first.weights) == pytest.approx(plan.first.volatility, rel=1e-6)
 
+    def test_one_factor_prints_nothing(self, capfd: pytest.CaptureFixture[str]) -> None:
+        """A single factor solves silently: ``Var.repeat(x, 1)`` made Fusion print ``drepeat ...``."""
+        b = np.linspace(0.5, 1.5, N).reshape(N, 1)
+        model = risk.RobustFactorRiskModel(b, [[0.04]], np.full(N, 0.01), exposure_radius=0.1)
+        result = optimize(model, objective.MinimizeRisk(), LONG_ONLY)
+        assert result.volatility > 0
+        assert "drepeat" not in capfd.readouterr().out
+
 
 class TestCallSite:
     """Arguments are checked when the model is made."""

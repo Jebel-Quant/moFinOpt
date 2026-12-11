@@ -35,6 +35,7 @@ dev = [
     "marimo>=0.26.0",
     "pandas>=2.2.3",
     "plotly>=7.2.0",
+    "skfolio>=1.15.13",
 ]
 test = [
     "pytest>=9.1.1",

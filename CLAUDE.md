@@ -76,7 +76,10 @@ src/pymosek/      # the package (src layout)
                   #   p on the simplex maximises the log-likelihood of the last `window` returns (log-barrier Newton,
                   #   numpy only, gap 1e-10)
                   #   nonlinear_shrinkage (analytical Ledoit-Wolf 2020, transcribed from the authors' Matlab; T >= 13)
-                  #   and denoise (Marchenko-Pastur clipping of correlation eigenvalues, sample variances kept)
+                  #   and denoise (Marchenko-Pastur clipping of correlation eigenvalues, sample variances kept); detone
+                  #   (largest correlation eigenvalues zeroed, rescaled; singular) and gerber (Gerber et al. 2022 PSD statistic,
+                  #   thresholds on the population std as in skfolio, sample variances kept): tests compare both with skfolio,
+                  #   a dev dependency; ewma_mean (ewma weights) -> MeanEstimate
                   #   expected returns (ch. 4.1), in _mean: james_stein (target mean of means by default,
                   #   N_eff - 1 as in 4.5, alpha clipped to [0, 1]: positive part, 0 when N_eff too low), jorion
                   #   (Sigma (T-1)/(T-n-2) S unless given), black_litterman (eq. 4.1, Q in full, views as matrix or

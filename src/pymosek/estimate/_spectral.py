@@ -382,3 +382,101 @@ def condition_regularized(
     clipped = np.clip(eigenvalues, lower, kappa * lower)
     estimate = np.asarray((eigenvectors * clipped) @ eigenvectors.T, dtype=np.float64)
     return ConditionedCovariance((estimate + estimate.T) / 2, kappa, (lower, kappa * lower), assets=names)
+
+
+def _correlation(x: NDArray[np.float64], who: str) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """The sample volatilities (``ddof=1``) and correlation of ``x``; every asset must vary."""
+    s = _sample(x, ddof=1)
+    volatility = np.sqrt(np.diag(s))
+    if np.any(volatility == 0.0):
+        msg = f"{who}: every asset needs a positive sample variance"
+        raise ValueError(msg)
+    return volatility, s / np.outer(volatility, volatility)
+
+
+def detone(returns: ArrayLike, components: int = 1, assets: Iterable[Hashable] | None = None) -> SampleCovariance:
+    """Remove the market mode: the ``components`` largest eigenvalues of the sample correlation.
+
+    The largest eigenvector of a correlation matrix is usually the market, which moves
+    every asset together and drowns out the structure below it. Detoning sets the
+    ``components`` largest eigenvalues to zero, rescales the result to a unit diagonal
+    and turns it back into a covariance with the sample volatilities (Lopez de Prado,
+    *Machine Learning for Asset Managers*, 2020, section 2.6). Every asset keeps its
+    sample variance.
+
+    The result is singular: it has exactly ``components`` zero eigenvalues, so it suits
+    clustering and diagnostics, and a minimum-variance portfolio would load on the
+    removed directions for free. To optimise against it, raise its eigenvalues first
+    with :func:`nearest_psd` and ``min_eigenvalue``. With ``components=0`` it is the
+    sample covariance.
+
+    Args:
+        returns: ``T x n`` returns.
+        components: How many of the largest eigenvalues to remove, from 0 to ``n - 1``.
+        assets: Labels for the columns; see the module docstring.
+
+    Raises:
+        ValueError: As :func:`sample`, if an asset has zero sample variance, or if
+            ``components`` is not an integer from 0 to ``n - 1``.
+
+    """
+    x, names = _returns(returns, assets)
+    n = x.shape[1]
+    if isinstance(components, bool) or not isinstance(components, int | np.integer) or not 0 <= components < n:
+        msg = f"detone: components must be an integer from 0 to n - 1 = {n - 1}, got {components!r}"
+        raise ValueError(msg)
+    volatility, correlation = _correlation(x, "detone")
+    if components:
+        eigenvalues, eigenvectors = np.linalg.eigh(correlation)  # ascending
+        eigenvalues[n - components :] = 0.0
+        correlation = (eigenvectors * eigenvalues) @ eigenvectors.T
+        scale = np.sqrt(np.diag(correlation))
+        correlation = correlation / np.outer(scale, scale)
+        correlation = (correlation + correlation.T) / 2
+    return SampleCovariance(correlation * np.outer(volatility, volatility), assets=names)
+
+
+def gerber(returns: ArrayLike, threshold: float = 0.5, assets: Iterable[Hashable] | None = None) -> SampleCovariance:
+    """Gerber covariance: correlations from co-movements beyond ``threshold`` standard deviations.
+
+    A return counts as a move when it is at least ``threshold`` times its asset's
+    standard deviation away from zero, up or down; smaller returns are noise and
+    ignored. For a pair of assets, a period where both move the same way is concordant
+    and one where they move opposite ways discordant. The Gerber statistic is
+
+    ``g_ij = (concordant - discordant) / (T - neither)``,
+
+    where ``neither`` counts the periods in which neither asset moves (Gerber, Markowitz,
+    Ernst, Miao, Javid and Sargen, *The Gerber statistic: a robust co-movement measure
+    for portfolio optimization*, J. Portfolio Management 48(3), 2022). In matrix form it
+    is ``M'M`` divided elementwise by the periods in which either asset moves, with
+    ``M`` the ``T x n`` matrix of +1 (up), -1 (down) and 0, and it is positive
+    semi-definite. An asset that never moves (possible above ``threshold = 1``) gets
+    zero correlation with every other. The thresholds use the population standard deviation, as in the
+    paper and in skfolio's ``GerberCovariance``; the covariance is the statistic scaled
+    by the sample volatilities, so every asset keeps its sample variance, and scaling
+    an asset's returns scales only its row and column.
+
+    Args:
+        returns: ``T x n`` returns.
+        threshold: The move threshold in standard deviations; positive and finite.
+        assets: Labels for the columns; see the module docstring.
+
+    Raises:
+        ValueError: As :func:`sample`, if an asset has zero sample variance, or if
+            ``threshold`` is not positive and finite.
+
+    """
+    if isinstance(threshold, bool) or not 0 < threshold < np.inf:
+        msg = f"gerber: threshold must be positive and finite, got {threshold!r}"
+        raise ValueError(msg)
+    x, names = _returns(returns, assets)
+    volatility, _ = _correlation(x, "gerber")
+    limit = threshold * x.std(axis=0)
+    moves = (x >= limit).astype(np.float64) - (x <= -limit).astype(np.float64)  # +1 up, -1 down, 0 neither
+    beyond = np.abs(moves)
+    either = x.shape[0] - (1.0 - beyond).T @ (1.0 - beyond)  # periods in which at least one moves
+    # An asset that never moves (possible above threshold 1) is uncorrelated with the rest.
+    statistic = np.divide(moves.T @ moves, either, out=np.zeros_like(either), where=either > 0)
+    np.fill_diagonal(statistic, 1.0)
+    return SampleCovariance(statistic * np.outer(volatility, volatility), assets=names)

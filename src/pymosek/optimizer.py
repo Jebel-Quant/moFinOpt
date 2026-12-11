@@ -640,8 +640,10 @@ def _attribution(
         gradient = cast("Gradient", limit.gradient)(w)
         key = keys[id(limit.owner)]
         pulls[key] = pulls.get(key, np.zeros_like(w)) + gradient.T @ limit.sensitivity()
-    unconstrained = np.linalg.solve(covariance, mu) / gamma
-    moves = {key: -np.linalg.solve(covariance, pull) / gamma for key, pull in pulls.items()}
+    unconstrained = np.asarray(np.linalg.solve(covariance, mu), dtype=np.float64) / gamma
+    moves = {
+        key: -np.asarray(np.linalg.solve(covariance, pull), dtype=np.float64) / gamma for key, pull in pulls.items()
+    }
     residual = w - unconstrained - sum(moves.values(), np.zeros_like(w))
     assets = risk_model.assets
     contributions = {key: labelled(move, assets) for key, move in moves.items()}

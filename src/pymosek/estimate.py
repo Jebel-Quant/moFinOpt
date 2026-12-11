@@ -18,6 +18,9 @@ True
 
 MOSEK Portfolio Cookbook, sections 4.2.1 (covariance shrinkage) and 5.2.2 (implicit
 factor models).
+
+``nearest_psd(matrix)`` repairs a covariance or correlation matrix that is not positive
+semi-definite, for example one assembled from pairwise estimates.
 """
 
 from __future__ import annotations
@@ -255,3 +258,83 @@ def pca_factor_model(returns: ArrayLike, factors: int, assets: Iterable[Hashable
         assets=names,
         factors=[f"PC{i + 1}" for i in range(k)],
     )
+
+
+#: Iteration cap of the alternating projections in :func:`nearest_psd` (correlation mode).
+_MAX_ITERATIONS = 10_000
+#: Relative change below which the alternating projections stop.
+_TOLERANCE = 1e-14
+
+
+def _psd_part(matrix: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Nearest PSD matrix to a symmetric ``matrix``: clip its negative eigenvalues to zero."""
+    eigenvalues, eigenvectors = np.linalg.eigh(matrix)
+    return (eigenvectors * np.clip(eigenvalues, 0.0, None)) @ eigenvectors.T
+
+
+def nearest_psd(matrix: ArrayLike, *, correlation: bool = False) -> NDArray[np.float64]:
+    """The nearest positive semi-definite matrix, in the Frobenius norm.
+
+    A covariance assembled from pairwise or missing-data estimates is often not
+    positive semi-definite, and ``risk.SampleCovariance`` rejects it. This repairs it.
+
+    - ``correlation=False``: the nearest symmetric PSD matrix. It keeps the eigenvectors
+      of the symmetric part ``(A + A') / 2`` and clips its negative eigenvalues to zero
+      (Higham 1988).
+    - ``correlation=True``: the nearest correlation matrix (PSD with a unit diagonal),
+      by Higham's alternating projections with Dykstra's correction (N. J. Higham,
+      *Computing the nearest correlation matrix*, IMA J. Numer. Anal. 22(3), 2002).
+      To repair a covariance this way, convert it to correlations first and scale back.
+
+    A matrix that already qualifies comes back unchanged (as a symmetric copy).
+
+    >>> import numpy as np
+    >>> from pymosek import estimate
+    >>> repaired = estimate.nearest_psd([[1, 1, 0], [1, 1, 1], [0, 1, 1]], correlation=True)
+    >>> np.round(repaired, 2)
+    array([[1.  , 0.76, 0.16],
+           [0.76, 1.  , 0.76],
+           [0.16, 0.76, 1.  ]])
+
+    Args:
+        matrix: A square matrix of finite values.
+        correlation: Also require a unit diagonal.
+
+    Returns:
+        The repaired matrix, symmetric and positive semi-definite.
+
+    Raises:
+        ValueError: If ``matrix`` is not a finite square matrix, or the alternating
+            projections do not converge.
+
+    """
+    a = np.asarray(matrix, dtype=np.float64)
+    if a.ndim != 2 or a.shape[0] != a.shape[1] or a.shape[0] == 0:
+        msg = f"nearest_psd: matrix must be square and non-empty, got shape {a.shape}"
+        raise ValueError(msg)
+    if not np.all(np.isfinite(a)):
+        msg = "nearest_psd: matrix contains NaN or infinite values"
+        raise ValueError(msg)
+    a = (a + a.T) / 2
+    is_psd = float(np.linalg.eigvalsh(a)[0]) >= 0.0
+    if not correlation:
+        return a if is_psd else _psd_part(a)
+    if is_psd and np.all(np.diag(a) == 1.0):
+        return a
+    y, correction = a, np.zeros_like(a)
+    for _ in range(_MAX_ITERATIONS):
+        r = y - correction
+        x = _psd_part(r)
+        correction = x - r
+        y_next = x.copy()
+        np.fill_diagonal(y_next, 1.0)
+        size = np.linalg.norm(y_next)
+        done = np.linalg.norm(y_next - y) <= _TOLERANCE * size and np.linalg.norm(y_next - x) <= _TOLERANCE * size
+        y = y_next
+        if done:
+            # x is PSD and its diagonal is within the tolerance of one; rescaling it
+            # gives an exact unit diagonal and keeps it PSD.
+            scale = np.sqrt(np.diag(x))
+            return x / np.outer(scale, scale)
+    msg = f"nearest_psd: the alternating projections did not converge in {_MAX_ITERATIONS} iterations"
+    raise ValueError(msg)

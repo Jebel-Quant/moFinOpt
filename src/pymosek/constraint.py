@@ -752,6 +752,70 @@ class RoundLots(Constraint):
         return {asset: int(count) for asset, count in zip(assets, counts, strict=True)}
 
 
+@dataclass(frozen=True)
+class GrossExposure(Constraint):
+    """Gross exposure ``sum(|w|)`` equal to ``value``, or at least ``minimum``.
+
+    ``GrossExposure(1.6)`` with ``FullyInvested`` is a 130/30 portfolio: 130% long,
+    30% short. ``GrossExposure(minimum=1.6)`` asks for at least that much, and
+    ``GrossExposure(minimum=1.5, maximum=1.7)`` for a band. An upper limit alone is
+    :class:`MaxLeverage`, which is convex and needs none of the machinery below.
+
+    A lower limit on ``sum(|w|)`` is not convex: split into long and short parts, the
+    solver could meet it by holding both sides of one asset. So, as in the MOSEK
+    Modeling Cookbook (section 9.1.7, exact 1-norm), each asset gets a long and a short
+    binary of which at most one is on, shared with :class:`MaxPositions` and
+    :class:`MinPosition`. Their big-M values are the position bounds, so every weight
+    needs a finite lower and upper bound (``LongOnly`` and/or ``PositionBounds``).
+    When the bounds already fix every weight's sign (lower >= 0 or upper <= 0), the
+    gross exposure is linear and no binaries are added. Cash does not count.
+    """
+
+    value: float | None = None
+    minimum: float | None = None
+    maximum: float | None = None
+    _stage: ClassVar[int] = 2
+
+    def __post_init__(self) -> None:
+        """Require ``value`` alone, or ``minimum`` with an optional ``maximum``; all finite and positive."""
+        if self.value is not None and (self.minimum is not None or self.maximum is not None):
+            msg = "GrossExposure: give value, or minimum (and maximum), not both"
+            raise ValueError(msg)
+        if self.value is None and self.minimum is None:
+            msg = (
+                "GrossExposure: give value or minimum; for an upper limit alone use MaxLeverage"
+                if self.maximum is not None
+                else "GrossExposure: give value or minimum"
+            )
+            raise ValueError(msg)
+        for name in ("value", "minimum", "maximum"):
+            limit = getattr(self, name)
+            if limit is not None and not (0 < limit < float("inf")):
+                msg = f"GrossExposure: {name} must be finite and positive, got {limit!r}"
+                raise ValueError(msg)
+        if self.minimum is not None and self.maximum is not None and self.minimum > self.maximum:
+            msg = f"GrossExposure: minimum {self.minimum} is above maximum {self.maximum}"
+            raise ValueError(msg)
+
+    def _apply(self, problem: Problem) -> None:
+        """Add ``minimum <= sum(long + short) <= maximum``, linear when every sign is fixed."""
+        limits = (self.value, self.value) if self.value is not None else (self.minimum, self.maximum)
+        lower, upper = problem.position_lower, problem.position_upper
+        if np.all((lower >= 0) | (upper <= 0)):
+            signs = np.where(lower >= 0, 1.0, -1.0)
+            gross = mf.Expr.dot(signs, problem.weights)
+        else:
+            _, short, _, _ = problem.position_indicator("GrossExposure")
+            # sum(long + short) written as 2 * sum(short) + sum(w), equal since w = long - short.
+            # With the exact target as sum(long) + sum(short) (or as the Modeling Cookbook's
+            # single-binary form, eq. 9.9-9.10), MOSEK 11.2.9's mixed-integer optimizer returned
+            # solutions it called integer-optimal that broke this row by up to 0.6: in a sweep
+            # of 216 random problems, 197 were wrong. This form was right in all of them and in
+            # 360 more, exact, minimum and band (#113).
+            gross = mf.Expr.add(mf.Expr.mul(2.0, mf.Expr.sum(short)), mf.Expr.sum(problem.weights))
+        bounded(problem, gross, limits)
+
+
 class FusionContext:
     """The MOSEK Fusion model being built, as handed to a :class:`Custom` function.
 

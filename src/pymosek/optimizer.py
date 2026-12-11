@@ -15,7 +15,7 @@ from pymosek._problem import Problem, Vector, align, labelled
 from pymosek.constraint import Constraint
 from pymosek.errors import LicenseError, OptimizationError
 from pymosek.objective import MeanVariance, Objective, Penalized
-from pymosek.risk import FactorRiskModel, RiskModel
+from pymosek.risk import FactorRiskModel, RiskModel, RobustFactorRiskModel
 
 _STATUS_MESSAGES = {
     mf.ProblemStatus.PrimalInfeasible: "the constraints are infeasible (no portfolio satisfies all of them)",
@@ -282,7 +282,8 @@ def risk_budgeting(
         The portfolio and its statistics (``expected_return`` is ``None``).
 
     Raises:
-        TypeError: If ``risk_model`` is not a risk model.
+        TypeError: If ``risk_model`` is not a risk model, or is a
+            :class:`~pymosek.risk.RobustFactorRiskModel` (its worst case has no budgets).
         ValueError: If ``budgets`` or ``signs`` do not match the assets, a budget is not
             positive and finite, a sign is not ``+1`` or ``-1``, or ``signs="auto"`` meets
             a covariance that is not positive definite.
@@ -293,6 +294,9 @@ def risk_budgeting(
     """
     if not isinstance(risk_model, RiskModel):
         msg = f"risk_model must be a pymosek.risk model, got {type(risk_model).__name__}"
+        raise TypeError(msg)
+    if isinstance(risk_model, RobustFactorRiskModel):
+        msg = "risk_budgeting needs a variance that is a quadratic form; RobustFactorRiskModel's worst case is not"
         raise TypeError(msg)
     if budgets is None:
         b = np.full(risk_model.n_assets, 1.0 / risk_model.n_assets)

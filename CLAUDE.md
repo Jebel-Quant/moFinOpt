@@ -97,6 +97,9 @@ src/pymosek/      # the package (src layout)
                   #   shared with fixed costs, #76), RoundLots (integer lot counts k: trade or holding = k * lot *
                   #   price / value via Problem.round_lots, stage 2; Problem.hint adds "add Cash" to the
                   #   infeasible error when an exact Budget has no Cash; Modeling Cookbook 9.1.10),
+                  #   GrossExposure(value | minimum=, maximum=) (sum|w| exact or at
+                  #   least, Modeling Cookbook 9.1.7: position_indicator binaries, linear when the bounds fix every sign;
+                  #   written as 2 sum(short) + sum(w), since the sum(long + short) form broke on MOSEK 11.2.9, #113),
                   #   Collateral (shorts <= ratio * longs, ratio in [0, 1]); Cash (risk-free position, applied
                   #   first: budgets count it via Problem.total_weight, objectives earn it via Problem.expected_return)
                   #   SelfFinancing (weights + cash + costs = total; needs Cash; result charges the exact cost and

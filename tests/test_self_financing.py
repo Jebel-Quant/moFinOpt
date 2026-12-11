@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from api_data import sample_model, values
 
-from pymosek import constraint, frontier, objective, optimize, risk
+from pymosek import OptimizationError, PortfolioResult, constraint, frontier, objective, optimize, risk
 
 COSTS = [objective.TradingCost(0.002, sell=0.004), objective.MarketImpact(0.05)]
 
@@ -189,3 +189,45 @@ class TestSolve:
         )
 
         assert result.trading_cost is None
+
+
+class TestOverpayment:
+    """Costs overpaid to dispose of budget are refused when cash is capped (#137); needs a MOSEK license."""
+
+    ASSETS = tuple(f"S{i}" for i in range(1, 9))
+    MU = np.array([0.0720, 0.1552, 0.1754, 0.0898, 0.4290, 0.3929, 0.3217, 0.1838])
+
+    def solve(self, risk_aversion: float, cash: constraint.Cash) -> PortfolioResult:
+        """Long-only mean-variance from equal weights, costs paid out of the portfolio."""
+        a = np.random.default_rng(0).normal(size=(8, 8))
+        model = risk.SampleCovariance(a @ a.T / 80 + 0.01 * np.eye(8), assets=self.ASSETS)
+        return optimize(
+            model,
+            objective.MeanVariance(self.MU, risk_aversion),
+            [constraint.LongOnly(), cash, constraint.SelfFinancing(objective.TradingCost(0.01, 0.02))],
+            initial_weights=equal_weights(self.ASSETS),
+        )
+
+    def test_overpaying_past_the_cap_is_refused(self) -> None:
+        """At high risk aversion the solver overpays 0.66 rather than invest; cash capped at 0 can't take it."""
+        with pytest.raises(
+            OptimizationError, match=r"No portfolio within Cash\(upper=0\): the optimum overpays"
+        ) as error:
+            self.solve(100.0, constraint.Cash(0.0, upper=0.0))
+        assert "Raise Cash(upper=...)" in str(error.value)
+
+    def test_exact_costs_within_the_cap_pass(self) -> None:
+        """At low risk aversion the money is invested: cash stays at its cap and the cost is exact."""
+        result = self.solve(1.0, constraint.Cash(0.0, upper=0.0))
+        assert result.cash is not None
+        assert result.trading_cost is not None
+        assert result.cash == pytest.approx(0.0, abs=1e-6)
+        assert result.net_exposure + result.cash + result.trading_cost == pytest.approx(1.0, abs=1e-12)
+
+    def test_without_a_cap_the_excess_is_cash(self) -> None:
+        """Uncapped, the same solve keeps the money as cash, which the problem allows."""
+        result = self.solve(100.0, constraint.Cash(0.0))
+        assert result.cash is not None
+        assert result.trading_cost is not None
+        assert result.cash > 0.5
+        assert result.net_exposure + result.cash + result.trading_cost == pytest.approx(1.0, abs=1e-12)

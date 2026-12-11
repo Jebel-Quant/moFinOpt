@@ -108,7 +108,8 @@ src/pymosek/      # the package (src layout)
                   #   Collateral (shorts <= ratio * longs, ratio in [0, 1]); Cash (risk-free position, applied
                   #   first: budgets count it via Problem.total_weight, objectives earn it via Problem.expected_return)
                   #   SelfFinancing (weights + cash + costs = total; needs Cash; result charges the exact cost and
-                  #   returns any solver overpayment to cash; applied last (stage 2), since FixedTradingCost needs the bounds)
+                  #   returns any solver overpayment to cash, raising OptimizationError when that breaks Cash(upper=)
+                  #   (optimizer._check_overpayment, #137); applied last (stage 2), since FixedTradingCost needs the bounds)
                   #   Custom(function): the public Fusion escape hatch; function(FusionContext) runs once per
                   #   build with model, weights, assets, cash, initial_weights and align
   uncertainty.py  # expected-return uncertainty sets (ch. 10.2-10.3.2): Box(radius) -> radius'|w| via Problem.gross,

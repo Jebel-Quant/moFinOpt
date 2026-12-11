@@ -44,7 +44,8 @@ from numpy.typing import NDArray
 from mofinopt._logging import fields, run
 from mofinopt._problem import Problem, Vector, align
 from mofinopt.constraint import Constraint, SelfFinancing
-from mofinopt.objective import Objective, _Ratio
+from mofinopt.objective import Objective
+from mofinopt.objective._base import _Ratio
 from mofinopt.optimizer import (
     _INFEASIBLE,
     PortfolioResult,

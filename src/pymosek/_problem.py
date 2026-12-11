@@ -7,6 +7,7 @@ expressed in portfolio terms.
 
 from __future__ import annotations
 
+import math
 import numbers
 from collections.abc import Callable, Hashable, Iterable, Mapping
 from typing import TYPE_CHECKING, Any, cast
@@ -505,3 +506,35 @@ class Problem:
             return mf.Expr.add(quadratic, mf.Expr.mul(2.0 * threshold, mf.Expr.dot(probabilities, a)))
 
         return self.cached(f"huber:{threshold!r}", build)
+
+    def evar(
+        self, returns: NDArray[np.float64], probabilities: NDArray[np.float64], confidence: float
+    ) -> mf.Expression:
+        """Scalar expression bounding the entropic value at risk of the loss ``-R w`` from above.
+
+        The EVaR is ``inf_{z > 0} z (log sum_s p_s exp(L_s / z) - log(1 - confidence))``
+        (MOSEK Portfolio Cookbook, section 8.2.3). Its conic form is ``t + z log(1 / (1 -
+        confidence))`` with ``sum_s p_s u_s <= z`` and ``(u_s, z, L_s - t) in Kexp``, one
+        exponential cone per scenario. Minimised over ``t``, ``z`` and ``u`` it equals the
+        EVaR; as an upper bound it caps the EVaR. Scenarios of probability zero are left
+        out. One set of variables per confidence level, shared by objectives and limits.
+        """
+
+        def build() -> mf.Expression:
+            """Create ``t``, ``z``, ``u`` and the exponential cones."""
+            keep = probabilities > 0
+            r, p = returns[keep], probabilities[keep]
+            size = r.shape[0]
+            t = self.model.variable(1)
+            z = self.model.variable(1, mf.Domain.greaterThan(0.0))
+            u = self.model.variable(size, mf.Domain.greaterThan(0.0))
+            losses = mf.Expr.neg(self.scenario_returns(r))
+            shifted = mf.Expr.sub(losses, mf.Expr.repeat(t, size, 0))
+            self.model.constraint(
+                mf.Expr.hstack(u, mf.Expr.repeat(z, size, 0), shifted),
+                mf.Domain.inPExpCone(),
+            )
+            self.model.constraint(mf.Expr.sub(z, mf.Expr.dot(p, u)), mf.Domain.greaterThan(0.0))
+            return mf.Expr.add(t, mf.Expr.mul(-math.log(1.0 - confidence), z))
+
+        return self.cached(f"evar:{confidence!r}", build)

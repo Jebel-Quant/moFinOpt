@@ -472,6 +472,17 @@ class MinimizeHuber(Objective):
         return _scenario_model(problem, "MinimizeHuber")._huber(problem, float(self.threshold))
 
 
+def _scenario_evar(problem: Problem, confidence: float, who: str) -> mf.Expression:
+    """The EVaR bound of ``problem``'s scenario risk model; refuse any other risk model."""
+    from pymosek.risk import ScenarioRiskModel
+
+    model = problem.risk_model
+    if not isinstance(model, ScenarioRiskModel):
+        msg = f"{who} needs a risk.ScenarioRiskModel, got {type(model).__name__}"
+        raise TypeError(msg)
+    return model._evar(problem, confidence)
+
+
 def _check_confidence(who: str, confidence: float) -> None:
     """Require a confidence level strictly between 0 and 1."""
     if not 0 < confidence < 1:
@@ -502,6 +513,31 @@ class MinimizeCVaR(Objective):
     def _expression(self, problem: Problem) -> mf.Expression:
         """Return the Rockafellar-Uryasev bound, which the minimisation makes exact."""
         return _scenario_cvar(problem, self.confidence, "MinimizeCVaR")
+
+
+@dataclass(frozen=True)
+class MinimizeEVaR(Objective):
+    """Minimise the entropic value at risk (MOSEK Portfolio Cookbook, section 8.2.3).
+
+    The EVaR at ``confidence`` bounds the CVaR from above (see
+    ``risk.ScenarioRiskModel.evar``); it needs a ``risk.ScenarioRiskModel``. The
+    problem has one exponential cone per scenario. Penalties added with ``+`` are in
+    units of return.
+    """
+
+    confidence: float = 0.95
+
+    def __post_init__(self) -> None:
+        """Require a confidence level in (0, 1)."""
+        _check_confidence("MinimizeEVaR", self.confidence)
+
+    def _maximizes(self) -> bool:
+        """EVaR is minimised."""
+        return False
+
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return the conic EVaR bound, which the minimisation makes exact."""
+        return _scenario_evar(problem, self.confidence, "MinimizeEVaR")
 
 
 @dataclass(frozen=True, eq=False)

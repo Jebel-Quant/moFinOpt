@@ -396,6 +396,8 @@ class ScenarioRiskModel(RiskModel):
     measures of section 8.1.1 work the same way: :meth:`mad` (mean absolute deviation),
     :meth:`alpha_shortfall` and :meth:`huber`, each with a ``max_*`` limit and
     ``objective.Minimize*`` objectives.
+    The entropic value at risk (section 8.2.3), an upper bound on the CVaR, works the same
+    way: :meth:`evar`, :meth:`max_evar` and ``objective.MinimizeEVaR``.
 
     Args:
         scenarios: The ``T x n`` scenario returns, one row per scenario and one column
@@ -500,6 +502,28 @@ class ScenarioRiskModel(RiskModel):
     def _semi_deviation(self, problem: Problem, target: float | None) -> mf.Variable:
         """Upper bound on the downside deviation below ``target``, built once per target."""
         return problem.semi_deviation(self._scenarios, self._probabilities, target)
+
+    def evar(self, weights: Vector, confidence: float = 0.95) -> float:
+        """Entropic value at risk of the loss ``-r' w`` (MOSEK Portfolio Cookbook, section 8.2.3).
+
+        ``EVaR = inf_{z > 0} z (log sum_s p_s exp(L_s / z) - log(1 - confidence))``, the
+        tightest upper bound on the value at risk that the Chernoff inequality gives.
+        It is never below :meth:`cvar`, and is at most the worst loss (its limit as
+        ``z -> 0``). For normally distributed losses with mean ``m`` and standard
+        deviation ``s`` it is ``m + s sqrt(-2 log(1 - confidence))``.
+        """
+        level = _confidence("evar", confidence)
+        keep = self._probabilities > 0
+        losses = -(self._scenarios[keep] @ self._weights(weights))
+        return _evar(losses, self._probabilities[keep], level)
+
+    def max_evar(self, limit: float, confidence: float = 0.95) -> Constraint:
+        """Constraint: the portfolio's EVaR (see :meth:`evar`) is at most ``limit``."""
+        return _MaxEVaR(self, limit, confidence)
+
+    def _evar(self, problem: Problem, confidence: float) -> mf.Expression:
+        """Upper bound on the EVaR at ``confidence`` (exponential cones), built once per level."""
+        return problem.evar(self._scenarios, self._probabilities, confidence)
 
     def _cvar(self, problem: Problem, confidence: float) -> mf.Expression:
         """Upper bound on the CVaR at ``confidence`` (Rockafellar-Uryasev), built once per level."""
@@ -643,6 +667,66 @@ class _MaxHuber(_MaxVolatility):
         self._check_model(problem)
         bound = cast("ScenarioRiskModel", self.model)._huber(problem, self.threshold)
         problem.model.constraint(bound, mf.Domain.lessThan(float(self.limit)))
+
+
+def _evar(losses: NDArray[np.float64], p: NDArray[np.float64], confidence: float) -> float:
+    """``min_{z > 0} z (log sum_s p_s exp(L_s / z) - log(1 - confidence))`` for losses ``L``.
+
+    The function is convex in ``z``, so it is unimodal in ``log z``: a golden-section
+    search over a wide bracket around the losses' scale finds its minimum. Its limit as
+    ``z -> 0`` is the worst loss, which bounds the result from above.
+    """
+    worst = float(np.max(losses))
+    spread = float(worst - np.min(losses))
+    if spread == 0.0:
+        return worst
+    k = -np.log(1.0 - confidence)
+    log_p = np.log(p)
+
+    def value(s: float) -> float:
+        """The objective at ``z = exp(s)``, with a stable log-sum-exp."""
+        z = np.exp(s)
+        return float(z * (worst / z + np.log(np.exp(log_p + (losses - worst) / z).sum()) + k))
+
+    golden = (np.sqrt(5.0) - 1.0) / 2.0
+    lo, hi = np.log(spread) - 30.0, np.log(spread) + 30.0
+    a, b = hi - golden * (hi - lo), lo + golden * (hi - lo)
+    fa, fb = value(a), value(b)
+    for _ in range(200):
+        if fa <= fb:
+            hi, b, fb = b, a, fa
+            a = hi - golden * (hi - lo)
+            fa = value(a)
+        else:
+            lo, a, fa = a, b, fb
+            b = lo + golden * (hi - lo)
+            fb = value(b)
+    return min(fa, fb, worst)
+
+
+class _MaxEVaR(_MaxVolatility):
+    """``EVaR <= limit`` at a confidence level, bound to the scenario model that created it."""
+
+    _name = "max_evar"
+
+    def __init__(self, model: ScenarioRiskModel, limit: float, confidence: float) -> None:
+        """Require a finite limit and a confidence level in (0, 1); a negative limit is allowed."""
+        if not np.isfinite(limit):
+            msg = "max_evar: limit must be finite"
+            raise ValueError(msg)
+        self.model = model
+        self.limit = float(limit)
+        self.confidence = _confidence("max_evar", confidence)
+
+    def __repr__(self) -> str:
+        """Read like the call that made it."""
+        return f"ScenarioRiskModel.max_evar({self.limit!r}, confidence={self.confidence!r})"
+
+    def _apply(self, problem: Problem) -> None:
+        """Cap the EVaR bound; refuse a limit made by a different model."""
+        self._check_model(problem)
+        evar = cast("ScenarioRiskModel", self.model)._evar(problem, self.confidence)
+        problem.model.constraint(evar, mf.Domain.lessThan(self.limit))
 
 
 class _MaxCVaR(_MaxVolatility):

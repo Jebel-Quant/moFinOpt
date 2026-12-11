@@ -30,11 +30,13 @@ import numpy as np
 from pymosek._bounds import Bound, bounded, check_bound, check_non_negative
 from pymosek._problem import as_dict, is_mapping
 from pymosek.objective import FixedTradingCost, MarketImpact, TradingCost
+from pymosek.uncertainty import _check_uncertainty, _repr, _worst_case_return
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from pymosek._problem import Problem, Vector
+    from pymosek.uncertainty import UncertaintySet
 
 
 def _is_real(value: object) -> TypeGuard[float]:
@@ -307,7 +309,7 @@ class MaxConcentration(Constraint):
         problem.model.constraint(s, mf.Domain.lessThan(self.limit))
 
 
-@dataclass(frozen=True, eq=False)
+@dataclass(frozen=True, eq=False, repr=False)
 class MinReturn(Constraint):
     """Expected return ``mu' w`` is at least ``target``.
 
@@ -315,21 +317,29 @@ class MinReturn(Constraint):
     or an array in asset order. With :class:`~pymosek.constraint.Cash` the cash earns
     its rate here too. Paired with ``objective.MinimizeRisk()`` it gives the
     minimum-risk portfolio for a target return (MOSEK Portfolio Cookbook, eq. 2.1).
+
+    With ``uncertainty=`` (a set from :mod:`pymosek.uncertainty`) the worst-case
+    return over that set must reach the target (Cookbook, eq. 10.9).
     """
 
     expected_returns: Vector
     target: float
+    uncertainty: UncertaintySet | None = None
+
+    __repr__ = _repr
 
     def __post_init__(self) -> None:
-        """Require a finite target."""
+        """Require a finite target and an uncertainty set or ``None``."""
         if not math.isfinite(self.target):
             msg = "MinReturn: target must be finite"
             raise ValueError(msg)
+        _check_uncertainty("MinReturn", self.uncertainty)
 
     def _apply(self, problem: Problem) -> None:
-        """Add ``mu' w (+ rate * cash) >= target``."""
+        """Add ``mu' w (+ rate * cash) - shortfall >= target``."""
         mu = problem.align(self.expected_returns, "MinReturn.expected_returns")
-        problem.model.constraint(problem.expected_return(mu), mf.Domain.greaterThan(float(self.target)))
+        wc_return = _worst_case_return(problem, mu, self.uncertainty)
+        problem.model.constraint(wc_return, mf.Domain.greaterThan(float(self.target)))
 
 
 @dataclass(frozen=True, eq=False)

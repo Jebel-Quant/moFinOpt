@@ -1,7 +1,7 @@
 # API reference
 
 ```python
-from pymosek import constraint, objective, optimize, risk
+from pymosek import constraint, objective, optimize, risk, uncertainty
 ```
 
 ## Optimiser
@@ -33,6 +33,10 @@ from pymosek import constraint, objective, optimize, risk
 ## Constraints
 
 ::: pymosek.constraint
+
+## Uncertainty sets
+
+::: pymosek.uncertainty
 
 ## Cone-level functions
 

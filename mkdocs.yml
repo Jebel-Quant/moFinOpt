@@ -8,6 +8,7 @@ repo_name: "Jebel-Quant/moFinOpt"
 
 nav:
   - Home: index.md
+  - User guide: user-guide.md
   - Examples: examples.md
   - MOSEK guide: guide.md
   - Comparison: comparison.md

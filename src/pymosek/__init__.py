@@ -4,13 +4,14 @@ High-level API::
 
     from pymosek import constraint, objective, optimize, risk
 
-``frontier`` re-solves one model for many risk aversions or volatility limits.
+``estimate`` turns a ``T x n`` returns table into a risk model (sample, Ledoit-Wolf,
+OAS, PCA factor model). ``frontier`` re-solves one model for many risk aversions or volatility limits.
 
 The cone-level examples ``long_only_markowitz`` and ``cash_neutral_factor_portfolio``
 remain available.
 """
 
-from pymosek import constraint, objective, risk
+from pymosek import constraint, estimate, objective, risk
 from pymosek.errors import LicenseError, OptimizationError
 from pymosek.factor import cash_neutral_factor_portfolio
 from pymosek.optimizer import PortfolioResult, frontier, optimize
@@ -22,6 +23,7 @@ __all__ = [
     "PortfolioResult",
     "cash_neutral_factor_portfolio",
     "constraint",
+    "estimate",
     "frontier",
     "long_only_markowitz",
     "objective",

@@ -29,6 +29,9 @@ src/pymosek/      # the package (src layout)
   risk.py         # high-level API: RiskModel ABC, SampleCovariance, FactorRiskModel; risk limits are methods
                   #   (model.max_volatility(x), factor_model.exposure_bounds({...}), max_factor_volatility,
                   #   max_specific_volatility) returning Constraints; caps use Problem.cap_norm on the risk-vector parts
+  estimate.py     # T x n returns -> risk model, numpy only: sample, ledoit_wolf (identity / constant_correlation /
+                  #   single_factor targets, 1/T as in the papers) and oas return ShrunkCovariance (a SampleCovariance
+                  #   with .shrinkage, .target); pca_factor_model(returns, k) -> FactorRiskModel (ch. 4.2.1, 5.2.2)
   objective.py    # MaximizeReturn, MinimizeRisk, MeanVariance, MeanVolatility (mu'w - delta * vol),
                   #   MinimizeTrackingError (||R w - r_bm||^2 over T x n scenarios, rotated cone; ch. 12);
                   #   penalties L1Penalty, L2Penalty, TradingCost, MarketImpact (power cone) combine as
@@ -58,8 +61,9 @@ src/pymosek/      # the package (src layout)
 tests/            # pytest suite (testpaths = tests)
 docs/             # MkDocs sources; docs/index.md includes README.md
   notebooks/      # marimo notebooks (PEP 723 headers, pymosek as a path source): the two new-API examples,
-                  #   efficient_frontier (frontier, MinReturn, MeanVolatility) and rebalancing_costs (costs,
-                  #   short/turnover/factor limits, SelfFinancing); cookbook_*.py rework MOSEK's Portfolio
+                  #   efficient_frontier (frontier, MinReturn, MeanVolatility), rebalancing_costs (costs,
+                  #   short/turnover/factor limits, SelfFinancing) and covariance_estimation (estimate.*, rolling
+                  #   out-of-sample min-variance on simulated factor returns); cookbook_*.py rework MOSEK's Portfolio
                   #   Cookbook chapters 2-6 and 12 on its section 2.4 data (uncovered parts left out, see
                   #   docs/guide.md) and assert against its printed results; rhiza's MARIMO workflow runs them with
                   #   `uv run --script`, the book exports them to HTML

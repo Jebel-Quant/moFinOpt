@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Hashable, Iterable
 from dataclasses import dataclass
+from typing import Literal
 
 import mosek
 import mosek.fusion as mf
@@ -233,21 +234,40 @@ def frontier(
         return results
 
 
-def risk_budgeting(risk_model: RiskModel, budgets: Vector | None = None) -> PortfolioResult:
-    """The long-only, fully invested portfolio whose risk contributions match ``budgets``.
+def risk_budgeting(
+    risk_model: RiskModel,
+    budgets: Vector | None = None,
+    *,
+    signs: Vector | Literal["auto"] | None = None,
+) -> PortfolioResult:
+    """The portfolio whose risk contributions match ``budgets``.
 
     Asset ``i`` contributes ``w_i (Sigma w)_i`` to the variance; the result's
     contributions are in proportion to ``budgets``. With no budgets every asset
     contributes equally (risk parity). This is the exponential-cone formulation of the
-    MOSEK Portfolio Cookbook, section 9.3.2: minimise ``w' Sigma w / 2 - sum_i b_i log w_i``
-    and rescale the minimiser to sum to one. Its optimality condition is exactly
-    ``w_i (Sigma w)_i = b_i``, so the problem has a unique solution and no constraints
-    to add: a further constraint would break the budgets, which is why this is a
-    function of its own and not an objective for :func:`optimize`.
+    MOSEK Portfolio Cookbook, section 9.3.2: minimise
+    ``w' Sigma w / 2 - sum_i b_i log(s_i w_i)`` over the orthant ``s_i w_i > 0`` and
+    rescale the minimiser. Its optimality condition is exactly ``w_i (Sigma w)_i = b_i``,
+    so in each orthant the problem has a unique solution and no constraints to add: a
+    further constraint would break the budgets, which is why this is a function of its
+    own and not an objective for :func:`optimize`.
+
+    - ``signs=None`` (the default): long only, every weight positive, weights sum to one.
+    - ``signs`` given (``+1`` long, ``-1`` short per asset): the solution in that orthant
+      (section 9.3.2), scaled to gross exposure ``sum_i |w_i| = 1``. All ``+1`` gives
+      the long-only portfolio.
+    - ``signs="auto"``: binaries choose the orthant too, the mixed-integer problem of
+      section 9.3.3, scaled to gross exposure one. The first asset is taken long, since
+      ``w`` and ``-w`` have the same contributions. Each orthant holds a solution and
+      the chosen one has the largest ``sum_i b_i log|w_i|`` at the common variance,
+      which tends to, but need not, mean the lowest risk. The search is exponential in
+      the worst case. Big-M is the bound ``|w_i| <= sqrt(w' Sigma w / lambda_min)``
+      every orthant's solution meets, so the covariance must be positive definite.
 
     MOSEK solves the conic problem; a few Newton steps on the same objective then
     refine its solution, so the contributions match the budgets to about machine
-    precision rather than the solver's tolerance. Every weight is positive.
+    precision rather than the solver's tolerance. Each contribution ``w_i (Sigma w)_i``
+    is positive, also for short positions.
     :meth:`RiskModel.risk_contributions` reports the contributions of the result.
 
     Args:
@@ -255,13 +275,17 @@ def risk_budgeting(risk_model: RiskModel, budgets: Vector | None = None) -> Port
         budgets: Positive risk budgets as ``{asset: budget}`` (every asset required) or
             an array in asset order. Only their proportions matter. ``None`` means
             equal budgets.
+        signs: ``None``, ``"auto"``, or ``+1``/``-1`` per asset as ``{asset: sign}`` or
+            an array in asset order.
 
     Returns:
         The portfolio and its statistics (``expected_return`` is ``None``).
 
     Raises:
         TypeError: If ``risk_model`` is not a risk model.
-        ValueError: If ``budgets`` do not match the assets or are not all positive and finite.
+        ValueError: If ``budgets`` or ``signs`` do not match the assets, a budget is not
+            positive and finite, a sign is not ``+1`` or ``-1``, or ``signs="auto"`` meets
+            a covariance that is not positive definite.
         OptimizationError: If the solver finds no optimal solution, e.g. for a
             covariance with a zero-variance asset.
         LicenseError: If MOSEK cannot check out a license.
@@ -278,23 +302,58 @@ def risk_budgeting(risk_model: RiskModel, budgets: Vector | None = None) -> Port
             msg = "risk_budgeting: every budget must be positive and finite"
             raise ValueError(msg)
         b = b / b.sum()
+    orientation = _orientation(risk_model, signs)
+    covariance = risk_model.covariance()
     # Scaling the variance by kappa scales the minimiser by 1/sqrt(kappa) and leaves the
     # normalised result unchanged. Pick kappa so the raw weights already sum to about one
     # (exactly so for equal, uncorrelated assets): the solver's accuracy is relative to
     # the weights, and daily-return variances would otherwise make them large.
     n = risk_model.n_assets
-    trace = float(np.trace(risk_model.covariance()))
+    trace = float(np.trace(covariance))
     scale = n * n / trace if trace > 0 else 1.0
     with mf.Model("pymosek-risk-budgeting") as model:
         problem = Problem(model, risk_model)
-        objective = mf.Expr.sub(
-            mf.Expr.mul(0.5 * scale, problem.variance()),
-            mf.Expr.dot(b, problem.log_weights()),
-        )
+        if orientation is None:
+            logs = problem.log_weights()
+        elif isinstance(orientation, np.ndarray):
+            logs = problem.log_abs_weights(orientation)
+        else:
+            # At every orthant's solution scale * w' Sigma w = sum(b) = 1, which bounds
+            # each |w_i|; 1% headroom keeps the bound from touching the solution.
+            bound = 1.01 * np.sqrt(1.0 / (scale * orientation))
+            problem.declare_bounds(np.full(n, -bound), np.full(n, bound))
+            logs = problem.log_abs_weights(None)
+            model.constraint(problem.weights.index(0), mf.Domain.greaterThan(0.0))
+        objective = mf.Expr.sub(mf.Expr.mul(0.5 * scale, problem.variance()), mf.Expr.dot(b, logs))
         model.objective("risk_budgeting", mf.ObjectiveSense.Minimize, objective)
         solution = _solved_weights(model, problem)
-    w = _polish(scale * risk_model.covariance(), b, solution.weights)
-    return _result(risk_model, None, _Solution(w / w.sum()), problem)
+    w = solution.weights
+    if orientation is None:
+        w = _polish(scale * covariance, b, w)
+        return _result(risk_model, None, _Solution(w / w.sum()), problem)
+    s = orientation if isinstance(orientation, np.ndarray) else np.where(w < 0, -1.0, 1.0)
+    w = s * _polish(scale * (s[:, None] * covariance * s[None, :]), b, s * w)
+    return _result(risk_model, None, _Solution(w / np.sum(np.abs(w)), solution.status, solution.mip_gap), problem)
+
+
+def _orientation(risk_model: RiskModel, signs: Vector | str | None) -> NDArray[np.float64] | float | None:
+    """Check ``signs``: ``None``, the aligned array of signs, or for ``"auto"`` the covariance's smallest eigenvalue."""
+    if signs is None:
+        return None
+    if isinstance(signs, str):
+        if signs != "auto":
+            msg = f"risk_budgeting: signs must be None, 'auto' or +1/-1 per asset, got {signs!r}"
+            raise ValueError(msg)
+        smallest = float(np.linalg.eigvalsh(risk_model.covariance())[0])
+        if not smallest > 0:
+            msg = "risk_budgeting: signs='auto' needs a positive definite covariance (its big-M bound)"
+            raise ValueError(msg)
+        return smallest
+    s = align(signs, risk_model.assets, "signs")
+    if not np.all((s == 1.0) | (s == -1.0)):
+        msg = "risk_budgeting: every sign must be +1 or -1"
+        raise ValueError(msg)
+    return s
 
 
 def _polish(

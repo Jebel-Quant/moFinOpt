@@ -166,7 +166,7 @@ re-solves it for each value, instead of rebuilding it each time:
 
 #### Risk budgeting
 
-`risk_budgeting(risk_model, budgets=None)` finds the long-only, fully invested
+`risk_budgeting(risk_model, budgets=None, *, signs=None)` finds the long-only, fully invested
 portfolio in which each asset's share of the risk matches its budget; without budgets
 every asset contributes equally (risk parity). It is a function of its own rather than
 an objective, because any further constraint would break the budgets.
@@ -179,6 +179,23 @@ an objective, because any further constraint would break the budgets.
 {'AAA': 0.26, 'BBB': 0.17, 'CCC': 0.2, 'DDD': 0.37}
 >>> {a: round(c / parity.volatility, 2) for a, c in risk_model.risk_contributions(parity.weights).items()}
 {'AAA': 0.25, 'BBB': 0.25, 'CCC': 0.25, 'DDD': 0.25}
+
+```
+
+`signs=` gives a long-short pattern, +1 long and -1 short per asset; the result is the
+risk budgeting portfolio in that orthant, scaled to gross exposure one. `signs="auto"`
+lets a mixed-integer search pick the orthant as well (the first asset is kept long).
+Each short position still contributes its full budget:
+
+```pycon
+>>> hedged = risk_budgeting(risk_model, signs={"AAA": 1, "BBB": -1, "CCC": 1, "DDD": 1})
+>>> {asset: round(weight, 2) for asset, weight in hedged.weights.items()}
+{'AAA': 0.25, 'BBB': -0.21, 'CCC': 0.2, 'DDD': 0.34}
+>>> chosen = risk_budgeting(risk_model, signs="auto")
+>>> {asset: round(weight, 2) for asset, weight in chosen.weights.items()}
+{'AAA': 0.27, 'BBB': 0.17, 'CCC': -0.23, 'DDD': -0.33}
+>>> round(parity.volatility, 3), round(chosen.volatility, 3)
+(0.121, 0.096)
 
 ```
 

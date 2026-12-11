@@ -423,16 +423,35 @@ class Problem:
 
     def log_weights(self) -> mf.Variable:
         """Variable ``t`` with ``t_i <= log(w_i)``: ``(w_i, 1, t_i) in Kexp``, so ``w > 0``."""
+        return self._log_of(self.weights, "log_weights")
+
+    def log_abs_weights(self, signs: NDArray[np.float64] | None) -> mf.Variable:
+        """Variable ``t`` with ``t_i <= log|w_i|``, for weights of the given or of any signs.
+
+        - ``signs`` an array of ``+1``/``-1``: ``(s_i w_i, 1, t_i) in Kexp``, which keeps
+          every weight in that orthant (MOSEK Portfolio Cookbook, eq. 9.8).
+        - ``signs`` is ``None``: ``|w_i| = long_i + short_i`` through
+          :meth:`position_indicator`, so each asset is long or short and the binaries
+          choose which (eq. 9.9). Needs bounds declared by :meth:`declare_bounds`.
+        """
+        if signs is not None:
+            oriented = mf.Expr.mulElm(signs, self.weights)
+            return self._log_of(oriented, "log_abs_weights:" + ",".join(f"{s:+.0f}" for s in signs))
+        long, short, _, _ = self.position_indicator("risk_budgeting(signs='auto')")
+        return self._log_of(mf.Expr.add(long, short), "log_abs_weights:auto")
+
+    def _log_of(self, magnitude: mf.Expression, key: str) -> mf.Variable:
+        """Variable ``t`` with ``t_i <= log(magnitude_i)``: one exponential cone per asset, cached by ``key``."""
 
         def build() -> mf.Variable:
             """Create ``t`` and one exponential cone per asset."""
             n = len(self.assets)
-            t = self.model.variable("log_weights", n, mf.Domain.unbounded())
+            t = self.model.variable(n, mf.Domain.unbounded())
             ones = mf.Expr.constTerm(n, 1.0)
-            self.model.constraint(mf.Expr.hstack(self.weights, ones, t), mf.Domain.inPExpCone())
+            self.model.constraint(mf.Expr.hstack(magnitude, ones, t), mf.Domain.inPExpCone())
             return t
 
-        return self.cached("log_weights", build)
+        return self.cached(key, build)
 
     def mixture_cgf(
         self,

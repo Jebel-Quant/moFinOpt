@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import itertools
+
 import numpy as np
 import pytest
 
@@ -142,3 +144,96 @@ def test_polish_keeps_weights_positive() -> None:
     covariance = np.array([[1.266, 1.372], [1.372, 1.894]])
     start = np.array([0.264, 2.02])
     assert np.array_equal(_polish(covariance, np.array([0.5, 0.5]), start), start)
+
+
+class TestSignsCallSite:
+    """``signs`` is checked before MOSEK is involved."""
+
+    @pytest.mark.parametrize("signs", [[1.0, 0.0], [1.0, 2.0], [-1.0, np.nan]])
+    def test_rejects_signs_other_than_plus_minus_one(self, signs: list[float]) -> None:
+        """Each sign is +1 or -1."""
+        with pytest.raises(ValueError, match=r"every sign must be \+1 or -1"):
+            risk_budgeting(risk.SampleCovariance(np.eye(2)), signs=signs)
+
+    def test_rejects_signs_for_other_assets(self) -> None:
+        """Labelled signs must name exactly the model's assets."""
+        with pytest.raises(ValueError, match="signs"):
+            risk_budgeting(risk.SampleCovariance(np.eye(2), assets=["a", "b"]), signs={"a": 1.0, "c": -1.0})
+
+    def test_rejects_an_unknown_string(self) -> None:
+        """The only string is ``"auto"``."""
+        with pytest.raises(ValueError, match="signs must be None, 'auto'"):
+            risk_budgeting(risk.SampleCovariance(np.eye(2)), signs="long")  # type: ignore[arg-type]
+
+    def test_auto_needs_a_positive_definite_covariance(self) -> None:
+        """The big-M bound divides by the smallest eigenvalue."""
+        with pytest.raises(ValueError, match="positive definite"):
+            risk_budgeting(risk.SampleCovariance(np.ones((2, 2))), signs="auto")
+
+
+@pytest.mark.usefixtures("mosek_license")
+class TestLongShort:
+    """Budgets in a given orthant (cookbook 9.3.2) and the mixed-integer choice of orthant (9.3.3)."""
+
+    def test_diagonal_covariance_has_the_signed_closed_form(self) -> None:
+        """Uncorrelated assets: ``w_i = s_i sqrt(b_i) / sigma_i``, scaled to gross exposure one."""
+        sigma = np.array([0.1, 0.2, 0.3, 0.4])
+        budgets = np.array([1.0, 2.0, 3.0, 4.0])
+        signs = np.array([1.0, -1.0, -1.0, 1.0])
+        result = risk_budgeting(risk.SampleCovariance(np.diag(sigma**2)), budgets, signs=signs)
+        expected = signs * np.sqrt(budgets) / sigma
+        assert np.allclose(_weights(result), expected / np.abs(expected).sum(), rtol=1e-9)
+
+    @pytest.mark.parametrize("seed", [2, 3, 4])
+    def test_contributions_follow_the_budgets_in_the_orthant(self, seed: int) -> None:
+        """Every weight keeps its sign and contributes its budget; gross exposure is one."""
+        model = risk.SampleCovariance(_dense(6, seed))
+        budgets = np.arange(1.0, 7.0)
+        signs = np.array([1.0, -1.0, 1.0, -1.0, -1.0, 1.0])
+        w = _weights(risk_budgeting(model, budgets, signs=signs))
+        assert np.array_equal(np.sign(w), signs)
+        assert np.abs(w).sum() == pytest.approx(1.0, abs=1e-12)
+        assert np.allclose(_shares(model, w), budgets / budgets.sum(), rtol=1e-9)
+
+    def test_all_long_signs_give_the_long_only_portfolio(self) -> None:
+        """``signs`` of all +1 is the default problem."""
+        model = risk.SampleCovariance(_dense(5, 7))
+        budgets = np.linspace(1.0, 3.0, 5)
+        signed = _weights(risk_budgeting(model, budgets, signs=np.ones(5)))
+        assert np.allclose(signed, _weights(risk_budgeting(model, budgets)), rtol=1e-9)
+
+    def test_labelled_signs_are_aligned(self) -> None:
+        """Mapping signs are matched to the assets by label."""
+        model = risk.SampleCovariance(_dense(3, 8), assets=["a", "b", "c"])
+        result = risk_budgeting(model, signs={"c": 1.0, "a": -1.0, "b": 1.0})
+        w = _weights(result)
+        assert np.array_equal(np.sign(w), [-1.0, 1.0, 1.0])
+        assert result.gross_leverage == pytest.approx(1.0, abs=1e-12)
+        assert np.allclose(_shares(model, w), 1 / 3, rtol=1e-9)
+
+    @pytest.mark.parametrize("seed", [1, 2])
+    def test_auto_picks_the_best_orthant(self, seed: int) -> None:
+        """The mixed-integer result is the orthant solution with the lowest objective, by brute force.
+
+        At the solution of any orthant ``w' Sigma w = sum(b)``; scaled to that variance, the
+        objective is ``-b' log|w|``. The first asset is long, which removes the ``w``/``-w`` twin.
+        """
+        n = 5
+        model = risk.SampleCovariance(_dense(n, seed))
+        budgets = np.arange(1.0, n + 1.0) / np.arange(1.0, n + 1.0).sum()
+
+        def objective(w: np.ndarray) -> float:
+            """``-b' log|w|`` at unit volatility."""
+            return float(-budgets @ np.log(np.abs(w / model.volatility(w))))
+
+        candidates = [
+            _weights(risk_budgeting(model, budgets, signs=np.array((1.0, *rest))))
+            for rest in itertools.product([1.0, -1.0], repeat=n - 1)
+        ]
+        values = sorted(objective(w) for w in candidates)
+        assert values[1] - values[0] > 1e-2  # a clear winner
+        best = min(candidates, key=objective)
+        auto = _weights(risk_budgeting(model, budgets, signs="auto"))
+        assert auto[0] > 0
+        assert np.allclose(auto, best, rtol=1e-9, atol=1e-12)
+        assert np.allclose(_shares(model, auto), budgets, rtol=1e-9)

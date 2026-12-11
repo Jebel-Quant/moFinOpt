@@ -927,16 +927,24 @@ class Problem:
         """
 
         def build() -> mf.Expression:
-            """Create ``t``, the excess losses ``u`` and their linear constraints."""
-            t = self.model.variable(1)
-            u = self.model.variable(returns.shape[0], mf.Domain.greaterThan(0.0))
-            losses = mf.Expr.neg(self.scenario_returns(returns))
-            excess = mf.Expr.sub(losses, mf.Expr.repeat(t, returns.shape[0], 0))
-            self.model.constraint(mf.Expr.sub(u, excess), mf.Domain.greaterThan(0.0))
-            tail = mf.Expr.mul(1.0 / (1.0 - confidence), mf.Expr.dot(probabilities, u))
-            return mf.Expr.add(t, tail)
+            """The tail mean of the scenario losses ``-R w``."""
+            return self._tail_mean(mf.Expr.neg(self.scenario_returns(returns)), probabilities, confidence)
 
         return self.cached(f"cvar:{confidence!r}", build)
+
+    def _tail_mean(self, losses: mf.Expression, probabilities: NDArray[np.float64], confidence: float) -> mf.Expression:
+        """Rockafellar-Uryasev bound ``t + p' u / (1 - confidence)``, ``u >= 0``, ``u >= losses - t``.
+
+        Minimised over ``t`` and ``u`` it is the mean of ``losses`` over their worst
+        ``1 - confidence`` of probability; it is increasing in every loss.
+        """
+        size = probabilities.size
+        t = self.model.variable(1)
+        u = self.model.variable(size, mf.Domain.greaterThan(0.0))
+        excess = mf.Expr.sub(losses, mf.Expr.repeat(t, size, 0))
+        self.model.constraint(mf.Expr.sub(u, excess), mf.Domain.greaterThan(0.0))
+        tail = mf.Expr.mul(1.0 / (1.0 - confidence), mf.Expr.dot(probabilities, u))
+        return mf.Expr.add(t, tail)
 
     def semi_deviation(
         self, returns: NDArray[np.float64], probabilities: NDArray[np.float64], target: float | None
@@ -1032,36 +1040,99 @@ class Problem:
 
         return self.cached(f"downside_tracking_error:{benchmark.tobytes().hex()}", build)
 
-    def drawdown(self, returns: NDArray[np.float64]) -> mf.Variable:
-        """Variable ``d`` bounding the maximum drawdown of the cumulative return path from above.
+    def drawdowns(self, returns: NDArray[np.float64]) -> mf.Expression:
+        """Expression ``u - x`` bounding the drawdown of every period of the cumulative return path from above.
 
         The rows of ``returns`` are periods in time order. The path is
         ``x_k = sum_{s <= k} r_s' w`` (summed, not compounded), starting from
         ``x_0 = 0``, and a cash position earns ``rate * cash`` each period. MOSEK
         Modeling Cookbook, section 2.2.7, eq. 2.13: running maxima ``u`` with
-        ``u_1 >= 0``, ``u_k >= u_{k-1}``, ``u_k >= x_k`` and ``u_k - x_k <= d``. Any
-        feasible ``u`` lies above the true running maximum, so ``d`` is at least the
-        drawdown, and equal to it once minimised or capped. Linear; built once.
+        ``u_1 >= 0``, ``u_k >= u_{k-1}`` and ``u_k >= x_k``. Any feasible ``u`` lies
+        above the true running maximum, so ``u_k - x_k`` is at least the drawdown in
+        period ``k``; every measure built on it (maximum, mean, tail mean, root mean
+        square, entropic) increases with each entry, so minimising or capping it makes
+        the bound exact. Linear; built once and shared by all drawdown measures.
         """
 
-        def build() -> mf.Variable:
-            """Create the running maxima ``u``, the bound ``d`` and their linear constraints."""
+        def build() -> mf.Expression:
+            """Create the running maxima ``u`` and their linear constraints."""
             t = returns.shape[0]
             path = mf.Expr.mul(mf.Matrix.dense(np.cumsum(returns, axis=0)), self.weights)
             if self.cash is not None:
                 periods = self.cash_rate * np.arange(1.0, t + 1.0)
                 path = mf.Expr.add(path, mf.Expr.mulElm(periods, mf.Expr.repeat(self.cash, t, 0)))
             u = self.model.variable(t, mf.Domain.unbounded())
-            d = self.model.variable(1, mf.Domain.greaterThan(0.0))
             self.model.constraint(u.index(0), mf.Domain.greaterThan(0.0))
             if t > 1:
                 self.model.constraint(mf.Expr.sub(u.slice(1, t), u.slice(0, t - 1)), mf.Domain.greaterThan(0.0))
-            self.model.constraint(mf.Expr.sub(u, path), mf.Domain.greaterThan(0.0))
-            gap = mf.Expr.sub(mf.Expr.sub(u, path), mf.Expr.repeat(d, t, 0))
-            self.model.constraint(gap, mf.Domain.lessThan(0.0))
+            gaps = mf.Expr.sub(u, path)
+            self.model.constraint(gaps, mf.Domain.greaterThan(0.0))
+            return gaps
+
+        return self.cached("drawdowns", build)
+
+    def drawdown(self, returns: NDArray[np.float64]) -> mf.Variable:
+        """Variable ``d`` bounding the maximum drawdown from above: ``d >= u_k - x_k`` (see :meth:`drawdowns`)."""
+
+        def build() -> mf.Variable:
+            """Create ``d`` above every period's drawdown."""
+            d = self.model.variable(1, mf.Domain.greaterThan(0.0))
+            excess = mf.Expr.sub(self.drawdowns(returns), mf.Expr.repeat(d, returns.shape[0], 0))
+            self.model.constraint(excess, mf.Domain.lessThan(0.0))
             return d
 
         return self.cached("drawdown", build)
+
+    def average_drawdown(self, returns: NDArray[np.float64]) -> mf.Expression:
+        """Scalar expression bounding the mean drawdown over the periods from above (linear)."""
+
+        def build() -> mf.Expression:
+            """The mean of the per-period drawdown bounds."""
+            return mf.Expr.mul(1.0 / returns.shape[0], mf.Expr.sum(self.drawdowns(returns)))
+
+        return self.cached("average_drawdown", build)
+
+    def cdar(self, returns: NDArray[np.float64], confidence: float) -> mf.Expression:
+        """Scalar expression bounding the conditional drawdown at risk from above.
+
+        The mean of the worst ``1 - confidence`` of the periods' drawdowns, each period
+        weighted ``1 / T``: Rockafellar-Uryasev on the drawdowns (Chekhlov, Uryasev and
+        Zabarankin 2005). Linear; one set of variables per confidence level.
+        """
+
+        def build() -> mf.Expression:
+            """The tail mean of the drawdowns."""
+            t = returns.shape[0]
+            return self._tail_mean(self.drawdowns(returns), np.full(t, 1.0 / t), confidence)
+
+        return self.cached(f"cdar:{confidence!r}", build)
+
+    def ulcer_index(self, returns: NDArray[np.float64]) -> mf.Variable:
+        """Variable ``s >= sqrt(sum_k d_k^2 / T)``: the root mean square drawdown, one quadratic cone."""
+
+        def build() -> mf.Variable:
+            """Create ``s`` and the cone ``(s, d / sqrt(T)) in Q``."""
+            t = returns.shape[0]
+            s = self.model.variable(1, mf.Domain.greaterThan(0.0))
+            scaled = mf.Expr.mul(1.0 / math.sqrt(t), self.drawdowns(returns))
+            self.model.constraint(mf.Expr.vstack(s, scaled), mf.Domain.inQCone())
+            return s
+
+        return self.cached("ulcer_index", build)
+
+    def edar(self, returns: NDArray[np.float64], confidence: float) -> mf.Expression:
+        """Scalar expression bounding the entropic drawdown at risk from above.
+
+        The EVaR of the periods' drawdowns, each weighted ``1 / T`` (one exponential
+        cone per period; see :meth:`evar`). One set of variables per confidence level.
+        """
+
+        def build() -> mf.Expression:
+            """The entropic bound on the drawdowns."""
+            t = returns.shape[0]
+            return self._entropic(self.drawdowns(returns), np.full(t, 1.0 / t), confidence)
+
+        return self.cached(f"edar:{confidence!r}", build)
 
     def alpha_shortfall(
         self, returns: NDArray[np.float64], probabilities: NDArray[np.float64], alpha: float
@@ -1123,20 +1194,24 @@ class Problem:
         """
 
         def build() -> mf.Expression:
-            """Create ``t``, ``z``, ``u`` and the exponential cones."""
+            """The entropic bound on the losses of the scenarios with positive probability."""
             keep = probabilities > 0
-            r, p = returns[keep], probabilities[keep]
-            size = r.shape[0]
-            t = self.model.variable(1)
-            z = self.model.variable(1, mf.Domain.greaterThan(0.0))
-            u = self.model.variable(size, mf.Domain.greaterThan(0.0))
-            losses = mf.Expr.neg(self.scenario_returns(r))
-            shifted = mf.Expr.sub(losses, mf.Expr.repeat(t, size, 0))
-            self.model.constraint(
-                mf.Expr.hstack(u, mf.Expr.repeat(z, size, 0), shifted),
-                mf.Domain.inPExpCone(),
-            )
-            self.model.constraint(mf.Expr.sub(z, mf.Expr.dot(p, u)), mf.Domain.greaterThan(0.0))
-            return mf.Expr.add(t, mf.Expr.mul(-math.log(1.0 - confidence), z))
+            losses = mf.Expr.neg(self.scenario_returns(returns[keep]))
+            return self._entropic(losses, probabilities[keep], confidence)
 
         return self.cached(f"evar:{confidence!r}", build)
+
+    def _entropic(self, losses: mf.Expression, probabilities: NDArray[np.float64], confidence: float) -> mf.Expression:
+        """Conic entropic bound ``t + z log(1 / (1 - confidence))`` on ``losses`` (positive probabilities).
+
+        ``sum_s p_s u_s <= z`` and ``(u_s, z, L_s - t) in Kexp``, one exponential cone per
+        entry (MOSEK Portfolio Cookbook, section 8.2.3); increasing in every loss.
+        """
+        size = probabilities.size
+        t = self.model.variable(1)
+        z = self.model.variable(1, mf.Domain.greaterThan(0.0))
+        u = self.model.variable(size, mf.Domain.greaterThan(0.0))
+        shifted = mf.Expr.sub(losses, mf.Expr.repeat(t, size, 0))
+        self.model.constraint(mf.Expr.hstack(u, mf.Expr.repeat(z, size, 0), shifted), mf.Domain.inPExpCone())
+        self.model.constraint(mf.Expr.sub(z, mf.Expr.dot(probabilities, u)), mf.Domain.greaterThan(0.0))
+        return mf.Expr.add(t, mf.Expr.mul(-math.log(1.0 - confidence), z))

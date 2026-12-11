@@ -50,7 +50,10 @@ src/pymosek/      # the package (src layout)
                   #   cached per parameter); evar(w, confidence) (numpy golden-section search over log z) and
                   #   max_evar via Problem.evar (one exp cone per scenario; ch. 8.2.3); drawdown(w) / max_drawdown(limit)
                   #   read the rows as a time-ordered path (summed returns from 0, probabilities ignored) via
-                  #   Problem.drawdown (running maxima, Modeling Cookbook 2.2.7 eq. 2.13; LP, cached)
+                  #   Problem.drawdown (running maxima, Modeling Cookbook 2.2.7 eq. 2.13; LP, cached); the same
+                  #   per-period gaps u - x (Problem.drawdowns, cached) give average_drawdown, cdar (Problem._tail_mean,
+                  #   shared with cvar), ulcer_index (one cone) and edar (Problem._entropic, shared with evar), each
+                  #   with max_* and objective.Minimize* (#148); every measure increases in the gaps, so one u serves all
                   #   GaussianMixture (K regimes p_k, mu_k, S_k; covariance = mixture covariance) adds
                   #   certainty_equivalent, evar (golden-section in log t) and max_evar via Problem.mixture_cgf /
                   #   mixture_evar (exp + rotated cones per component; ch. 8.3; 8.34 needs the perspective (q, t, G'w))
@@ -90,7 +93,8 @@ src/pymosek/      # the package (src layout)
                   #   MinimizeAbsoluteTrackingError, MinimizeDownsideTrackingError (7.4.3; need a ScenarioRiskModel);
                   #   MinimizeCVaR, MeanCVaR (mu'w - delta * CVaR), MinimizeSemiDeviation, MeanSemiDeviation,
                   #   MinimizeMAD, MeanMAD, MinimizeAlphaShortfall,
-                  #   MeanAlphaShortfall, MinimizeHuber, MinimizeMaxDrawdown need a ScenarioRiskModel (TypeError otherwise);
+                  #   MeanAlphaShortfall, MinimizeHuber, MinimizeMaxDrawdown, MinimizeAverageDrawdown,
+                  #   MinimizeCDaR, MinimizeUlcerIndex, MinimizeEDaR need a ScenarioRiskModel (TypeError otherwise);
                   #   MaximizeExpectedUtility (certainty equivalent -K(-d)/d) needs a GaussianMixture;
                   #   MinimizeEVaR takes either (dispatches to the model's _evar);
                   #   penalties L1Penalty, L2Penalty, TradingCost (flat rates, or convex tiers [(breakpoint, rate), ...]

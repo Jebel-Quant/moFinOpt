@@ -1,0 +1,66 @@
+{
+  "v": 5,
+  "createdOnFiles": {
+    "v": 1,
+    "at": "2026-12-10T11:06:06Z"
+  },
+  "lists": "css",
+  "format": {
+    "v": 1,
+    "shared": [
+      "project/deck.css"
+    ]
+  },
+  "title": "pymosek",
+  "cover": "cover",
+  "order": [
+    "cover",
+    "chasm",
+    "gap",
+    "what",
+    "problem",
+    "idea",
+    "catalogue",
+    "frontier",
+    "layers",
+    "custom",
+    "cookbook",
+    "quality",
+    "outlook",
+    "dreams",
+    "start"
+  ],
+  "sections": {
+    "s1": {
+      "description": "Why pyMosek: MOSEK is the right solver, Fusion is the wrong level for portfolio work.",
+      "start": "cover"
+    },
+    "s2": {
+      "description": "The API: risk models, objectives and constraints, with no cones in user code.",
+      "start": "idea"
+    },
+    "s3": {
+      "description": "In practice: efficient frontiers and custom Fusion constraints.",
+      "start": "frontier"
+    },
+    "s4": {
+      "description": "Proof: the MOSEK Portfolio Cookbook reproduced, the test suite, what's next, wild dreams and how to start.",
+      "start": "cookbook"
+    }
+  },
+  "faces": {
+    "space-grotesk": {
+      "family": "Space Grotesk",
+      "href": "https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300..700&display=swap"
+    },
+    "inter": {
+      "family": "Inter",
+      "href": "https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap"
+    },
+    "jetbrains-mono": {
+      "family": "JetBrains Mono",
+      "href": "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&display=swap"
+    }
+  },
+  "designSystems": []
+}

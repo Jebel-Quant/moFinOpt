@@ -1,0 +1,13 @@
+<section id="quality" class="alt" data-transition="fade">
+<div class="head">
+<p class="eyebrow">Engineering</p>
+<h2>Tested against a real solver</h2>
+</div>
+<div class="stats">
+<div class="stat"><p class="num">314</p><p class="caption">tests, run with a MOSEK licence in CI</p></div>
+<div class="stat"><p class="num">100%</p><p class="caption">line coverage (90% floor)</p></div>
+<div class="stat"><p class="num">6</p><p class="caption">cookbook notebooks, asserted</p></div>
+</div>
+<p>README examples run as doctests. ruff, ty, interrogate, deptry, bandit and a licence scan gate every PR. The licence reaches only the test jobs, never Dependabot.</p>
+<aside>Every gate runs on every pull request through the rhiza template: tests with a real MOSEK licence, coverage, type checks, docstring coverage, dependency checks, a security scan and a licence scan. The README’s code blocks are doctests, so the examples on these slides can’t go stale. The MOSEK licence is a CI secret written only for jobs that solve; Dependabot does not get it.</aside>
+</section>

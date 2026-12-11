@@ -1,0 +1,27 @@
+<section id="custom" class="dark" data-transition="fade">
+<div class="head">
+<p class="eyebrow">Escape hatch</p>
+<h2>constraint.Custom: raw Fusion when you need it</h2>
+</div>
+<div class="row">
+<pre class="code custom-code">esg = {"AAA": 0.3, "BBB": 0.9, "CCC": 0.6, "DDD": 0.8}
+
+<span class="k">def</span> esg_floor(context):
+    scores = context.align(esg, "esg")
+    context.model.constraint(
+        mf.Expr.dot(scores, context.weights),
+        mf.Domain.greaterThan(0.65),
+    )
+
+optimize(risk_model, goal,
+         [*long_only, constraint.Custom(esg_floor)])</pre>
+<div class="col">
+<div class="stats-2">
+<div class="stat"><p class="num">0.54</p><p class="caption">average ESG score, before</p></div>
+<div class="stat"><p class="num num-hi">0.65</p><p class="caption">with the floor</p></div>
+</div>
+<p>The context holds model, weights, assets, cash, initial_weights and align. It runs once per build, so every frontier point complies.</p>
+</div>
+</div>
+<aside>For anything pyMosek doesn’t offer, constraint.Custom hands you the Fusion model while it is being built. You get the weights variable, the asset labels, the cash variable if there is one, the current holdings, and align to turn a ticker dict into asset order. Here an ESG floor lifts the portfolio’s average score from 0.54 to 0.65. Add constraints and variables; don’t solve or change the objective.</aside>
+</section>

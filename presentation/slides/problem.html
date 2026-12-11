@@ -1,0 +1,38 @@
+<section id="problem" data-transition="fade">
+<div class="head">
+<p class="eyebrow">The problem</p>
+<h2>MOSEK Fusion is powerful, and verbose</h2>
+</div>
+<div class="row">
+<div class="col col-fusion">
+<h3>Fusion · Cookbook §2.4.1</h3>
+<pre class="code">G = np.linalg.cholesky(S)
+<span class="k">with</span> Model("MarkowitzReturn") <span class="k">as</span> M:
+    x = M.variable("x", N, Domain.greaterThan(0.0))
+    M.constraint("budget", Expr.sum(x) == 1)
+    M.objective("obj", ObjectiveSense.Maximize,
+                x.T @ m)
+    M.constraint("risk",
+                 Expr.vstack(gamma2, 0.5, G.T @ x),
+                 Domain.inRotatedQCone())
+    M.solve()
+    portfolio = x.level()</pre>
+</div>
+<div class="col col-pymosek">
+<h3>pyMosek</h3>
+<pre class="code">gamma = 0.05 ** 0.5
+risk_model = risk.SampleCovariance(S)
+result = optimize(
+    risk_model,
+    objective.MaximizeReturn(m),
+    [
+        constraint.FullyInvested(),
+        constraint.LongOnly(),
+        risk_model.max_volatility(gamma),
+    ],
+)</pre>
+</div>
+</div>
+<p class="caption">Same portfolio: expected return 0.2768, where the cookbook prints 0.2767. The difference is solver tolerance.</p>
+<aside>Left: the cookbook’s own Fusion code for its first example, a long-only portfolio that maximises return under a variance limit of 0.05. You need the Cholesky factor, a rotated quadratic cone and the right argument order. Right: the same problem in pyMosek. No cones, no factorisation, and the limit reads like the policy it is. Both give the same weights; the expected return matches the cookbook’s printed 0.2767 to solver tolerance.</aside>
+</section>

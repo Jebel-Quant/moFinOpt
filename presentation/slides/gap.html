@@ -1,0 +1,22 @@
+<section id="gap" class="alt" data-transition="fade">
+<div class="head">
+<p class="eyebrow">Two tribes, one problem</p>
+<h2>Lost in translation</h2>
+</div>
+<div class="tribes">
+<p class="tribe">The optimisation crowd says</p>
+<p class="tribe tribe-mid">pyMosek writes</p>
+<p class="tribe">The people managing money say</p>
+<p class="bubble bubble-opt rise" style="--i:0">“Bound the variance with a rotated quadratic cone over Gᵀx.”</p>
+<p class="xlate rise" style="--i:1">← model.max_volatility(0.10) →</p>
+<p class="bubble bubble-pm rise" style="--i:2">“Keep the risk under 10%.”</p>
+<p class="bubble bubble-opt rise" style="--i:3">“Introduce t ≥ −x, t ≥ 0 and bound 1ᵀt.”</p>
+<p class="xlate rise" style="--i:4">← constraint.MaxShort(0.3) →</p>
+<p class="bubble bubble-pm rise" style="--i:5">“130/30, please.”</p>
+<p class="bubble bubble-opt rise" style="--i:6">“The problem is dual infeasible.”</p>
+<p class="xlate rise" style="--i:7">← OptimizationError: add a risk, leverage or position limit →</p>
+<p class="bubble bubble-pm rise" style="--i:8">“So… can I buy it or not?”</p>
+</div>
+<p class="moon-joke rise" style="--i:9">Bilingual? You’re a legend. Now take a holiday.</p>
+<aside>Two groups who need each other and talk past each other. On the left, the optimisation people: cones, auxiliary variables, duality. On the right, the people who manage money: risk limits, 130/30, a yes or no. pyMosek sits in the middle and translates. Each line in the middle is real pyMosek: a volatility cap, a total short limit, and the error message you get when the problem is unbounded, which tells you what to add instead of saying ‘dual infeasible’. And then there are the rare people who have lived in both lands: they can write the cone and explain it to the investment committee. Everyone in the building knows who they are, because every request ends up on their desk. Ask who in the room is one of them. pyMosek is for them too: it does the translating, so they can go on holiday.</aside>
+</section>

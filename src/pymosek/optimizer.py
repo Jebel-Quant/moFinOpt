@@ -15,7 +15,15 @@ from pymosek._constraint import Constraint, _homogeneous
 from pymosek._problem import Gradient, Limit, Problem, Vector, align, labelled
 from pymosek.constraint import Cash, Custom
 from pymosek.errors import LicenseError, OptimizationError
-from pymosek.objective import MaximizeSharpe, MeanVariance, Objective, Penalized
+from pymosek.objective import (
+    MaximizeDiversification,
+    MaximizeSharpe,
+    MeanVariance,
+    Objective,
+    Penalized,
+    _asset_volatilities,
+    _Ratio,
+)
 from pymosek.risk import FactorRiskModel, RiskModel, RobustFactorRiskModel
 
 _STATUS_MESSAGES = {
@@ -156,6 +164,8 @@ class PortfolioResult:
             (``constraint.MaxPositions``, ``constraint.MinPosition``); ``None`` otherwise.
         sharpe_ratio: ``(mu - risk_free)' w / volatility`` for ``objective.MaximizeSharpe``;
             ``None`` otherwise.
+        diversification_ratio: ``w' sigma / volatility`` with ``sigma = sqrt(diag Sigma)``
+            for ``objective.MaximizeDiversification``; ``None`` otherwise.
         shadow_prices: What each limit costs: the gain in the optimal objective per unit
             of relaxing it, ``{constraint: price}`` keyed by the constraint's repr (a
             repeated repr gets `` (2)``, `` (3)``, ...). A limit is relaxed by raising
@@ -170,7 +180,8 @@ class PortfolioResult:
             period. Constraints without a limit of their own (``Cash`` without bounds,
             ``Custom``) have no entry. ``None`` for problems with integer variables,
             which have no duals, for ``risk_budgeting``, and for
-            ``objective.MaximizeSharpe``, whose rows are rescaled by the homogenisation.
+            ``objective.MaximizeSharpe`` and ``objective.MaximizeDiversification``, whose
+            rows are rescaled by the homogenisation.
         attribution: For a plain ``MeanVariance`` objective, how each constraint moved
             the portfolio away from the unconstrained optimum; see :class:`Attribution`.
             ``None`` otherwise.
@@ -189,6 +200,7 @@ class PortfolioResult:
     status: str = "optimal"
     mip_gap: float | None = None
     sharpe_ratio: float | None = None
+    diversification_ratio: float | None = None
     shadow_prices: dict[str, float | dict[Hashable, float]] | None = None
     attribution: Attribution | None = None
 
@@ -367,8 +379,8 @@ def frontier(
 
     """
     constraints = _check_arguments(risk_model, objective, constraints)
-    if isinstance(objective, MaximizeSharpe):
-        msg = "frontier does not take objective.MaximizeSharpe: it has a single optimum; use optimize"
+    if isinstance(objective, _Ratio):
+        msg = f"frontier does not take objective.{type(objective).__name__}: it has a single optimum; use optimize"
         raise TypeError(msg)
     options = _SolverOptions(time_limit, mip_gap, accept_feasible)
     name, values = _sweep(risk_aversions, max_volatilities)
@@ -588,7 +600,7 @@ def _build(
     """Add the weights, the constraints and the objective to ``model``."""
     problem = Problem(model, risk_model, initial_weights)
     problem.parameters.update(parameters or {})
-    if isinstance(objective, MaximizeSharpe):
+    if isinstance(objective, _Ratio):
         _homogenise(problem, objective, constraints)
     if "max_volatility" in problem.parameters:
         with problem.owned_by(_FRONTIER_CAP):
@@ -598,30 +610,27 @@ def _build(
     return problem
 
 
-def _homogenise(problem: Problem, objective: MaximizeSharpe, constraints: list[Constraint]) -> None:
-    """Prepare ``problem`` for ``objective.MaximizeSharpe``, refusing constraints that don't scale.
+def _homogenise(problem: Problem, objective: _Ratio, constraints: list[Constraint]) -> None:
+    """Prepare ``problem`` for a ratio objective (``MaximizeSharpe``, ``MaximizeDiversification``).
+
+    Constraints that don't scale with the portfolio are refused.
 
     See ``Problem.homogenise``: the weights become ``y = z w`` and every constraint must
     be positively homogeneous apart from its constants (``Constraint._homogeneous``).
     """
+    name = f"objective.{type(objective).__name__}"
     if any(isinstance(item, Cash) for item in constraints):
-        msg = (
-            "objective.MaximizeSharpe does not take constraint.Cash: risk_free is the cash rate, and "
-            "mixing the tangency portfolio with cash leaves its Sharpe ratio unchanged"
-        )
+        msg = f"{name} does not take constraint.Cash: {objective._cash_reason}"
         raise TypeError(msg)
     refused = [repr(item) for item in constraints if not _homogeneous(item)]
     if refused:
         msg = (
-            f"objective.MaximizeSharpe cannot use {', '.join(refused)}: its constraints must scale with the "
+            f"{name} cannot use {', '.join(refused)}: its constraints must scale with the "
             "portfolio (see objective.MaximizeSharpe for the ones that do)"
         )
         raise TypeError(msg)
     problem.homogenise()
-    problem.infeasible_reason = (
-        f"no portfolio that satisfies the constraints earns more than risk_free={objective.risk_free:g}, "
-        "or the constraints are infeasible"
-    )
+    problem.infeasible_reason = objective._infeasible_reason()
 
 
 def _weight_levels(problem: Problem, where: str) -> NDArray[np.float64]:
@@ -881,6 +890,9 @@ def _result(
     sharpe_ratio = None
     if isinstance(objective, MaximizeSharpe) and expected_return is not None:
         sharpe_ratio = (expected_return - objective.risk_free * float(w.sum())) / volatility
+    diversification_ratio = None
+    if isinstance(objective, MaximizeDiversification):
+        diversification_ratio = float(_asset_volatilities(risk_model) @ w) / volatility
     return PortfolioResult(
         weights=labelled(w, risk_model.assets),
         expected_return=expected_return,
@@ -894,6 +906,7 @@ def _result(
         status=solution.status,
         mip_gap=solution.mip_gap,
         sharpe_ratio=sharpe_ratio,
+        diversification_ratio=diversification_ratio,
         shadow_prices=_shadow_prices(problem, solution) if objective is not None and problem.scale is None else None,
         attribution=_attribution(risk_model, objective, solution, problem),
     )

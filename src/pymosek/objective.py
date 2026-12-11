@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from numpy.typing import ArrayLike, NDArray
 
     from pymosek._problem import Labels, Problem, Vector
+    from pymosek.risk import RiskModel
     from pymosek.uncertainty import UncertaintySet
 
 
@@ -999,6 +1000,93 @@ class MeanSemiDeviation(Objective):
         return mf.Expr.sub(problem.expected_return(mu), mf.Expr.mul(float(self.risk_aversion), bound))
 
 
+@dataclass(frozen=True)
+class MinimizeWorstRealization(Objective):
+    """Minimise the worst scenario loss ``max_s -r_s' w`` (minimax; Young 1998).
+
+    Needs a ``risk.ScenarioRiskModel``; its ``worst_realization(w)`` evaluates the
+    result. Linear: one row per scenario. Pair it with a budget, as with ``MinimizeRisk``.
+    """
+
+    def _maximizes(self) -> bool:
+        """The worst loss is minimised."""
+        return False
+
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return the worst-loss bound, which the minimisation makes exact."""
+        return _scenario_model(problem, "MinimizeWorstRealization")._worst_realization(problem)
+
+
+@dataclass(frozen=True)
+class MinimizeLowerPartialMoment(Objective):
+    """Minimise the expected shortfall below ``target`` (first lower partial moment; Cookbook, 8.1.2).
+
+    ``sum_s p_s max(tau - r_s' w, 0)`` with ``tau = target``, or the portfolio's mean
+    return when ``target`` is ``None``. Needs a ``risk.ScenarioRiskModel``; its
+    ``lower_partial_moment(w, target)`` evaluates the result. Linear.
+    """
+
+    target: float | None = None
+
+    def __post_init__(self) -> None:
+        """Require a finite target or ``None``."""
+        _check_target("MinimizeLowerPartialMoment", self.target)
+
+    def _maximizes(self) -> bool:
+        """The expected shortfall is minimised."""
+        return False
+
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return the expected-shortfall bound, which the minimisation makes exact."""
+        model = _scenario_model(problem, "MinimizeLowerPartialMoment")
+        return model._lower_partial_moment(problem, self.target)
+
+
+@dataclass(frozen=True, eq=False)
+class MeanLowerPartialMoment(Objective):
+    """Maximise ``mu' w - risk_aversion * lower partial moment`` (Cookbook, section 8.1.2).
+
+    The linear analogue of :class:`MeanSemiDeviation`, with the same caveat: both terms
+    scale linearly with the weights, so pair it with a budget or leverage limit.
+    Needs a ``risk.ScenarioRiskModel``; ``target=None`` measures the shortfall below
+    the portfolio's mean return.
+    """
+
+    expected_returns: Vector
+    risk_aversion: float = 1.0
+    target: float | None = None
+
+    def __post_init__(self) -> None:
+        """Require a finite, non-negative risk aversion and a finite target or ``None``."""
+        _check_risk_aversion("MeanLowerPartialMoment", self.risk_aversion)
+        _check_target("MeanLowerPartialMoment", self.target)
+
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return ``mu' w - delta * lpm``; maximising makes the bound exact."""
+        mu = problem.align(self.expected_returns, "expected_returns")
+        model = _scenario_model(problem, "MeanLowerPartialMoment")
+        bound = model._lower_partial_moment(problem, self.target)
+        return mf.Expr.sub(problem.expected_return(mu), mf.Expr.mul(float(self.risk_aversion), bound))
+
+
+@dataclass(frozen=True)
+class MinimizeGini(Objective):
+    """Minimise the Gini mean difference ``sum_{s,k} p_s p_k |r_s' w - r_k' w|`` of the portfolio return.
+
+    Needs a ``risk.ScenarioRiskModel`` with equally likely scenarios (``ValueError``
+    otherwise); its ``gini(w)`` evaluates the result. Linear: the sorted scenario returns
+    through a relaxed sorting network, ``O(T log^2 T)`` rows. Pair it with a budget.
+    """
+
+    def _maximizes(self) -> bool:
+        """The Gini mean difference is minimised."""
+        return False
+
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return the Gini bound, which the minimisation makes exact."""
+        return _scenario_model(problem, "MinimizeGini")._gini(problem)
+
+
 def _gaussian_mixture(problem: Problem, who: str) -> GaussianMixture:
     """``problem``'s risk model if it is a ``risk.GaussianMixture``; refuse any other."""
     model = problem.risk_model
@@ -1113,8 +1201,69 @@ class MeanVolatility(Objective):
         return mf.Expr.sub(wc_return, mf.Expr.mul(float(self.risk_aversion), problem.volatility()))
 
 
+class _Ratio(Objective):
+    """A ratio ``numerator' w / volatility``, maximised through the substitution ``y = z w``.
+
+    ``optimize`` homogenises the problem first (``Problem.homogenise``); the ratio then
+    fixes ``numerator' y = 1`` and minimises the volatility of ``y`` (MOSEK Modeling
+    Cookbook, section 3.3.4). Shared by :class:`MaximizeSharpe` and
+    :class:`MaximizeDiversification`, which ``optimize``, ``frontier``,
+    ``multiperiod.Period`` and penalties treat alike.
+    """
+
+    #: Why ``constraint.Cash`` makes no sense with this ratio.
+    _cash_reason = ""
+
+    @abstractmethod
+    def _numerator(self, problem: Problem) -> NDArray[np.float64]:
+        """The per-asset coefficients ``a`` of the numerator ``a' w``."""
+
+    @abstractmethod
+    def _infeasible_reason(self) -> str:
+        """Why the homogenised problem can be infeasible, for ``OptimizationError``."""
+
+    def _apply(self, problem: Problem) -> None:
+        """Minimise the volatility of the scaled weights (the reciprocal of the ratio)."""
+        problem.model.objective(mf.ObjectiveSense.Minimize, self._expression(problem))
+
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Add ``a' y = 1`` and return the volatility bound of ``y``.
+
+        ``optimize`` has already homogenised ``problem``, so ``problem.weights`` is ``y``.
+        """
+        name = type(self).__name__
+        total = problem.budget_total
+        if total is None or not total > 0:
+            msg = (
+                f"{name} needs a budget with a positive total, constraint.FullyInvested() or "
+                f"constraint.Budget(total): the ratio doesn't change with the portfolio's scale, "
+                "so the budget has to fix it"
+            )
+            raise ValueError(msg)
+        problem.model.constraint(mf.Expr.dot(self._numerator(problem), problem.weights), mf.Domain.equalsTo(1.0))
+        return problem.volatility()
+
+    def __sub__(self, other: object) -> Objective:
+        """Refuse penalties: a cost subtracted from a ratio has no conic form."""
+        return self._refuse_penalty(other)
+
+    def __add__(self, other: object) -> Objective:
+        """Refuse penalties, as for ``-``."""
+        return self._refuse_penalty(other)
+
+    def _refuse_penalty(self, other: object) -> Objective:
+        """Raise ``TypeError`` for a penalty; leave other operands to Python."""
+        if not isinstance(other, Penalty):
+            return NotImplemented
+        msg = (
+            f"{type(self).__name__} takes no penalties: a ratio less a cost is not a conic problem; "
+            "use MeanVolatility or MeanVariance with the penalty instead"
+        )
+        raise TypeError(msg)
+
+
 @dataclass(frozen=True, eq=False)
-class MaximizeSharpe(Objective):
+class MaximizeSharpe(_Ratio):
     """Maximise the Sharpe ratio ``(mu - risk_free)' w / volatility``: the tangency portfolio.
 
     With ``constraint.FullyInvested()`` the excess return ``(mu - risk_free)' w`` is
@@ -1155,44 +1304,52 @@ class MaximizeSharpe(Objective):
             msg = "MaximizeSharpe: risk_free must be finite"
             raise ValueError(msg)
 
-    def _apply(self, problem: Problem) -> None:
-        """Minimise the volatility of the scaled weights (the reciprocal of the Sharpe ratio)."""
-        problem.model.objective(mf.ObjectiveSense.Minimize, self._expression(problem))
+    _cash_reason = (
+        "risk_free is the cash rate, and mixing the tangency portfolio with cash leaves its Sharpe ratio unchanged"
+    )
 
-    def _expression(self, problem: Problem) -> mf.Expression:
-        """Add ``(mu - r_f)' y = 1`` and return the volatility bound of ``y``.
+    def _numerator(self, problem: Problem) -> NDArray[np.float64]:
+        """The excess returns ``mu - risk_free``."""
+        return problem.align(self.expected_returns, "expected_returns") - self.risk_free
 
-        ``optimize`` has already homogenised ``problem``, so ``problem.weights`` is ``y``.
-        """
-        total = problem.budget_total
-        if total is None or not total > 0:
-            msg = (
-                "MaximizeSharpe needs a budget with a positive total, constraint.FullyInvested() or "
-                "constraint.Budget(total): the Sharpe ratio doesn't change with the portfolio's scale, "
-                "so the budget has to fix it"
-            )
-            raise ValueError(msg)
-        mu = problem.align(self.expected_returns, "expected_returns")
-        problem.model.constraint(mf.Expr.dot(mu - self.risk_free, problem.weights), mf.Domain.equalsTo(1.0))
-        return problem.volatility()
-
-    def __sub__(self, other: object) -> Objective:
-        """Refuse penalties: a cost subtracted from a ratio has no conic form."""
-        return self._refuse_penalty(other)
-
-    def __add__(self, other: object) -> Objective:
-        """Refuse penalties, as for ``-``."""
-        return self._refuse_penalty(other)
-
-    def _refuse_penalty(self, other: object) -> Objective:
-        """Raise ``TypeError`` for a penalty; leave other operands to Python."""
-        if not isinstance(other, Penalty):
-            return NotImplemented
-        msg = (
-            "MaximizeSharpe takes no penalties: the Sharpe ratio less a cost is not a conic problem; "
-            "use MeanVolatility or MeanVariance with the penalty instead"
+    def _infeasible_reason(self) -> str:
+        """No allowed portfolio beats the risk-free rate."""
+        return (
+            f"no portfolio that satisfies the constraints earns more than risk_free={self.risk_free:g}, "
+            "or the constraints are infeasible"
         )
-        raise TypeError(msg)
+
+
+@dataclass(frozen=True, eq=False)
+class MaximizeDiversification(_Ratio):
+    """Maximise the diversification ratio ``w' sigma / volatility(w)``, ``sigma = sqrt(diag Sigma)``.
+
+    The most-diversified portfolio (Choueifaty and Coignard 2008): the weighted average
+    of the asset volatilities over the portfolio's volatility, at least 1 for a long-only
+    portfolio and 1 for a single asset. It is :class:`MaximizeSharpe` with the asset
+    volatilities as expected returns and no risk-free rate, solved by the same
+    substitution ``y = z w`` (MOSEK Modeling Cookbook, section 3.3.4), with the same
+    rules: a budget with a positive total, only constraints that scale with the
+    portfolio, no ``constraint.Cash``, no penalties, no ``frontier`` and no multi-period
+    plans. The result reports its ``diversification_ratio``.
+
+    ``sigma`` is taken from the risk model's ``covariance()``.
+    """
+
+    _cash_reason = "cash has no volatility, so it adds nothing to the ratio's numerator or denominator"
+
+    def _numerator(self, problem: Problem) -> NDArray[np.float64]:
+        """The asset volatilities ``sqrt(diag Sigma)``."""
+        return _asset_volatilities(problem.risk_model)
+
+    def _infeasible_reason(self) -> str:
+        """No allowed portfolio has a positive weighted volatility."""
+        return "no portfolio that satisfies the constraints has a positive w' sigma, or the constraints are infeasible"
+
+
+def _asset_volatilities(risk_model: RiskModel) -> NDArray[np.float64]:
+    """``sqrt(diag Sigma)`` of ``risk_model``'s covariance (negative rounding clipped to 0)."""
+    return np.sqrt(np.clip(np.diag(risk_model.covariance()), 0.0, None))
 
 
 @dataclass(frozen=True, eq=False)
@@ -1216,7 +1373,7 @@ class Penalized(Objective):
         if not self.penalties or not all(isinstance(penalty, Penalty) for penalty in self.penalties):
             msg = "Penalized: penalties must be a non-empty tuple of penalties from pymosek.objective"
             raise TypeError(msg)
-        if isinstance(self.objective, MaximizeSharpe):
+        if isinstance(self.objective, _Ratio):
             self.objective._refuse_penalty(self.penalties[0])
         object.__setattr__(self, "expected_returns", self.objective.expected_returns)
 

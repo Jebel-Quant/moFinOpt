@@ -963,7 +963,27 @@ class Problem:
         """
 
         def build() -> mf.Variable:
-            """Create the shortfalls ``u``, the bound ``s`` and their constraints."""
+            """Create the bound ``s`` and the cone over the shared shortfalls."""
+            u = self._shortfalls(returns, probabilities, target)
+            s = self.model.variable(1, mf.Domain.greaterThan(0.0))
+            weighted = mf.Expr.mulElm(np.sqrt(probabilities), u)
+            self.model.constraint(mf.Expr.vstack(s, weighted), mf.Domain.inQCone())
+            return s
+
+        return self.cached(f"semi_deviation:{target!r}", build)
+
+    def _shortfalls(
+        self, returns: NDArray[np.float64], probabilities: NDArray[np.float64], target: float | None
+    ) -> mf.Variable:
+        """Variables ``u >= tau - R w``, ``u >= 0``: the scenario shortfalls below ``target`` (or the mean).
+
+        Shared by :meth:`semi_deviation` and :meth:`lower_partial_moment`, one set per
+        target. Below the mean, ``tau - R w = -(R - 1 m') w`` with ``m = R' p`` a constant
+        (#138): ``T x n`` nonzeros, and a cash position cancels.
+        """
+
+        def build() -> mf.Variable:
+            """Create ``u`` and its linear constraint."""
             t = returns.shape[0]
             if target is None:
                 centred = returns - probabilities @ returns
@@ -972,12 +992,83 @@ class Problem:
                 shortfall = mf.Expr.sub(mf.Expr.constTerm(t, target), self.scenario_returns(returns))
             u = self.model.variable(t, mf.Domain.greaterThan(0.0))
             self.model.constraint(mf.Expr.sub(u, shortfall), mf.Domain.greaterThan(0.0))
-            s = self.model.variable(1, mf.Domain.greaterThan(0.0))
-            weighted = mf.Expr.mulElm(np.sqrt(probabilities), u)
-            self.model.constraint(mf.Expr.vstack(s, weighted), mf.Domain.inQCone())
-            return s
+            return u
 
-        return self.cached(f"semi_deviation:{target!r}", build)
+        return self.cached(f"shortfalls:{target!r}", build)
+
+    def lower_partial_moment(
+        self, returns: NDArray[np.float64], probabilities: NDArray[np.float64], target: float | None
+    ) -> mf.Expression:
+        """Scalar expression ``p' u`` bounding the expected shortfall ``sum_s p_s max(tau - r_s' w, 0)`` from above.
+
+        The first lower partial moment (MOSEK Portfolio Cookbook, section 8.1.2), on the
+        shortfalls of :meth:`_shortfalls`. Linear; one per target.
+        """
+
+        def build() -> mf.Expression:
+            """The probability-weighted shortfalls."""
+            return mf.Expr.dot(probabilities, self._shortfalls(returns, probabilities, target))
+
+        return self.cached(f"lower_partial_moment:{target!r}", build)
+
+    def worst_realization(self, returns: NDArray[np.float64]) -> mf.Variable:
+        """Variable ``v >= -r_s' w`` for every scenario: the worst loss (minimax). Linear; built once."""
+
+        def build() -> mf.Variable:
+            """Create ``v`` above every scenario's loss."""
+            v = self.model.variable(1, mf.Domain.unbounded())
+            losses = mf.Expr.neg(self.scenario_returns(returns))
+            above = mf.Expr.sub(mf.Expr.repeat(v, returns.shape[0], 0), losses)
+            self.model.constraint(above, mf.Domain.greaterThan(0.0))
+            return v
+
+        return self.cached("worst_realization", build)
+
+    def gini(self, returns: NDArray[np.float64]) -> mf.Expression:
+        """Scalar expression bounding the Gini mean difference of equally likely scenarios from above.
+
+        With probabilities ``1/T`` the measure ``sum_{s,k} |(r_s - r_k)' w| / T^2`` is the
+        ordered weighted average ``sum_i c_i x_(i)`` of the sorted scenario returns,
+        ``c_i = 2 (2 i - T - 1) / T^2``, built by :meth:`_sorted_gini` in
+        ``O(T log^2 T)`` rows. A cash position, the same in every scenario, cancels.
+        Linear; built once.
+        """
+        return self.cached("gini", lambda: self._sorted_gini(returns))
+
+    def _sorted_gini(self, returns: NDArray[np.float64]) -> mf.Expression:
+        """The ordered weighted average of the scenario returns through a relaxed sorting network.
+
+        Batcher's merge-exchange network (:func:`_sorting_network`) sorts ``x = R w``
+        ascending. Each comparator ``(i, j)`` is relaxed to ``hi >= x_i``, ``hi >= x_j``,
+        ``lo + hi = x_i + x_j``, with ``hi`` going to the upper position ``j``. The
+        weights ``c_i`` increase with the position, so for any fixed ``x`` the smallest
+        ``sum_i c_i y_i`` over the relaxation is attained with ``hi = max`` (exact
+        sorting) and equals the ordered weighted average: minimising or capping the
+        expression makes it exact. ``3`` rows and ``2`` variables per comparator, plus
+        ``T`` rows for ``x = R w``.
+        """
+        t = returns.shape[0]
+        network = _sorting_network(t)
+        size = t + 2 * len(network)
+        values = self.model.variable(size, mf.Domain.unbounded())  # x, then (lo, hi) per comparator
+        self.model.constraint(
+            mf.Expr.sub(values.slice(0, t), mf.Expr.mul(mf.Matrix.dense(returns), self.weights)),
+            mf.Domain.equalsTo(0.0),
+        )
+        position = list(range(t))  # where each position's current value lives in ``values``
+        upper_rows: list[tuple[int, int]] = []  # hi - a >= 0, as (hi, a)
+        sum_rows: list[tuple[int, int, int, int]] = []  # lo + hi - a - b = 0
+        for c, (i, j) in enumerate(network):
+            lo, hi = t + 2 * c, t + 2 * c + 1
+            a, b = position[i], position[j]
+            upper_rows += [(hi, a), (hi, b)]
+            sum_rows.append((lo, hi, a, b))
+            position[i], position[j] = lo, hi
+        if network:
+            self.model.constraint(_difference_rows(upper_rows, size, values), mf.Domain.greaterThan(0.0))
+            self.model.constraint(_sum_rows(sum_rows, size, values), mf.Domain.equalsTo(0.0))
+        weights = 2.0 * (2.0 * np.arange(1, t + 1) - t - 1) / t**2
+        return mf.Expr.dot(weights, values.pick(position))
 
     def _scenario_absolute(self, expr: mf.Expression, size: int) -> mf.Variable:
         """New variable ``a`` with ``a >= |expr|`` elementwise, for a per-scenario ``expr``."""
@@ -1215,3 +1306,45 @@ class Problem:
         self.model.constraint(mf.Expr.hstack(u, mf.Expr.repeat(z, size, 0), shifted), mf.Domain.inPExpCone())
         self.model.constraint(mf.Expr.sub(z, mf.Expr.dot(probabilities, u)), mf.Domain.greaterThan(0.0))
         return mf.Expr.add(t, mf.Expr.mul(-math.log(1.0 - confidence), z))
+
+
+def _sorting_network(n: int) -> list[tuple[int, int]]:
+    """Comparators ``(i, j)``, ``i < j``, of Batcher's merge exchange sort of ``n`` items (ascending).
+
+    Knuth, *The Art of Computer Programming* 3, section 5.2.2, Algorithm M: about
+    ``n log2(n)^2 / 4`` comparators, for any ``n``.
+    """
+    comparators: list[tuple[int, int]] = []
+    if n < 2:
+        return comparators
+    t = math.ceil(math.log2(n))
+    p = 1 << (t - 1)
+    while p > 0:
+        q, r, d = 1 << (t - 1), 0, p
+        while True:
+            comparators += [(i, i + d) for i in range(n - d) if i & p == r]
+            if q == p:
+                break
+            d, q, r = q - p, q >> 1, p
+        p >>= 1
+    return comparators
+
+
+def _difference_rows(rows: list[tuple[int, int]], size: int, values: mf.Variable) -> mf.Expression:
+    """The expressions ``values[hi] - values[a]``, one per ``(hi, a)``."""
+    index = np.array(rows, dtype=np.int64)
+    count = index.shape[0]
+    subi = np.repeat(np.arange(count), 2)
+    subj = index.ravel()
+    val = np.tile([1.0, -1.0], count)
+    return mf.Expr.mul(mf.Matrix.sparse(count, size, subi.tolist(), subj.tolist(), val.tolist()), values)
+
+
+def _sum_rows(rows: list[tuple[int, int, int, int]], size: int, values: mf.Variable) -> mf.Expression:
+    """The expressions ``lo + hi - a - b``, one per comparator."""
+    index = np.array(rows, dtype=np.int64)
+    count = index.shape[0]
+    subi = np.repeat(np.arange(count), 4)
+    subj = index.ravel()
+    val = np.tile([1.0, 1.0, -1.0, -1.0], count)
+    return mf.Expr.mul(mf.Matrix.sparse(count, size, subi.tolist(), subj.tolist(), val.tolist()), values)

@@ -54,6 +54,12 @@ src/pymosek/      # the package (src layout)
                   #   per-period gaps u - x (Problem.drawdowns, cached) give average_drawdown, cdar (Problem._tail_mean,
                   #   shared with cvar), ulcer_index (one cone) and edar (Problem._entropic, shared with evar), each
                   #   with max_* and objective.Minimize* (#148); every measure increases in the gaps, so one u serves all
+                  #   (#149) worst_realization (max_s -r_s'w, LP; limit finite, either sign), lower_partial_moment
+                  #   (expected shortfall below target/mean; Problem.lower_partial_moment = p'u on Problem._shortfalls,
+                  #   the u that semi_deviation's cone also uses, cached per target) and gini (sum p_s p_k |x_s - x_k|,
+                  #   numpy for any p; optimised only with equal p, else ValueError: Problem.gini = OWA weights on a
+                  #   relaxed Batcher merge-exchange sorting network, _sorting_network, O(T log^2 T) rows; no exact
+                  #   LP is O(T), the permutahedron's extension complexity is Theta(T log T); slow beyond T ~ 2000)
                   #   GaussianMixture (K regimes p_k, mu_k, S_k; covariance = mixture covariance) adds
                   #   certainty_equivalent, evar (golden-section in log t) and max_evar via Problem.mixture_cgf /
                   #   mixture_evar (exp + rotated cones per component; ch. 8.3; 8.34 needs the perspective (q, t, G'w))
@@ -91,13 +97,16 @@ src/pymosek/      # the package (src layout)
                   #   Problem.constrain / cap_norm, which multiply them by z, and opt in with their own
                   #   Constraint._homogeneous = True (not inherited; others are refused by name); needs a positive
                   #   Budget; result weights y / z and sharpe_ratio; refused by frontier, penalties, multiperiod, Cash;
+                  #   MaximizeDiversification() (w'sigma / vol, sigma = sqrt(diag covariance())) shares it through the
+                  #   _Ratio base (_numerator, _infeasible_reason, _cash_reason); result diversification_ratio;
                   #   MinimizeTrackingError (||R w - r_bm||^2 over T x n scenarios, rotated cone; ch. 12);
                   #   MinimizeActiveRisk(benchmark_weights) (ex-ante sigma(w - w_bm) under the risk model; ch. 7.4.2);
                   #   MinimizeAbsoluteTrackingError, MinimizeDownsideTrackingError (7.4.3; need a ScenarioRiskModel);
                   #   MinimizeCVaR, MeanCVaR (mu'w - delta * CVaR), MinimizeSemiDeviation, MeanSemiDeviation,
                   #   MinimizeMAD, MeanMAD, MinimizeAlphaShortfall,
                   #   MeanAlphaShortfall, MinimizeHuber, MinimizeMaxDrawdown, MinimizeAverageDrawdown,
-                  #   MinimizeCDaR, MinimizeUlcerIndex, MinimizeEDaR need a ScenarioRiskModel (TypeError otherwise);
+                  #   MinimizeCDaR, MinimizeUlcerIndex, MinimizeEDaR, MinimizeWorstRealization,
+                  #   MinimizeLowerPartialMoment, MeanLowerPartialMoment, MinimizeGini need a ScenarioRiskModel (TypeError otherwise);
                   #   MaximizeExpectedUtility (certainty equivalent -K(-d)/d) needs a GaussianMixture;
                   #   MinimizeEVaR takes either (dispatches to the model's _evar);
                   #   penalties L1Penalty, L2Penalty, TradingCost (flat rates, or convex tiers [(breakpoint, rate), ...]
@@ -137,7 +146,7 @@ src/pymosek/      # the package (src layout)
                   #   Both take time_limit= (s, optimizerMaxTime), mip_gap= (mioTolRelGap) and accept_feasible=;
                   #   results carry status ("optimal" | "feasible") and mip_gap (None without integer variables),
                   #   shadow_prices ({repr: gain per unit relaxation}, from the duals of Problem.limits; None with
-                  #   integers or MaximizeSharpe, whose rows are rescaled) and attribution (MeanVariance only, Modeling Cookbook 8.5.2: w_hat + one move per
+                  #   integers or ratio objectives, whose rows are rescaled) and attribution (MeanVariance only, Modeling Cookbook 8.5.2: w_hat + one move per
                   #   constraint + residual, needs a Limit.gradient on every limit; None otherwise).
                   #   Infeasible (continuous) solves: _diagnosis reads the certificate's limit rows
                   #   (_certificate_owners), then _irreducible drops each candidate and re-solves a fresh model

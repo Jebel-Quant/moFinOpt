@@ -28,7 +28,7 @@ The examples of MOSEK's
 [Portfolio Optimization Cookbook](https://docs.mosek.com/portfolio-cookbook/index.html),
 rewritten with pyMosek's API, one notebook per chapter. They use the cookbook's data
 (the eight stocks of its section 2.4) and assert agreement where the cookbook prints a
-result. Where a chapter prints no numbers (chapters 6 to 10), the notebook checks
+result. Where a chapter prints no numbers (chapters 6 to 11), the notebook checks
 properties of its solutions instead, or compares. The few parts left out, such as
 resampling (4.4) and estimating uncertainty sets by regression (10.4), are listed per
 chapter in the [MOSEK guide](guide.md).
@@ -44,4 +44,5 @@ chapter in the [MOSEK guide](guide.md).
 | [Chapter 8: other risk measures](notebooks/cookbook_risk_measures.html) | 8.4 the mean-CVaR frontier (figures 8.1, 8.2) on seeded log-normal scenarios, against mean-variance; one minimum-risk portfolio per measure of 8.1-8.2 (volatility, MAD, alpha-shortfall, Huber, semi-deviation, CVaR, EVaR); 8.3 expected utility and EVaR under a two-regime Gaussian mixture. The chapter prints no numbers to check against. |
 | [Chapter 9: risk budgeting](notebooks/cookbook_risk_budgeting.html) | 9.1 risk contributions; 9.4 the risk parity portfolio, next to equal weights and minimum variance; unequal budgets; 9.3.2 a long-short orthant; 9.3.3 the mixed-integer choice of orthant, checked against all 128 orthants. |
 | [Chapter 10: robust optimization](notebooks/cookbook_robust.html) | 10.5 robust mean-variance (10.17): frontiers and weights as the ellipsoid's radius grows, compared rather than asserted (the chapter prints no numbers); the worst-case return floor (10.9) with a box against an ellipsoid; 10.3 a robust one-factor model with uncertain loadings. |
+| [Chapter 11: multi-period optimization](notebooks/cookbook_multiperiod.html) | 11.3 the example (eq. 11.8) planned over six periods with a rotating forecast: the plan against trading one period at a time, the periods decoupling without costs, turnover falling as costs rise, and 11.2 a terminal portfolio (eq. 11.6) reached in one jump or spread out by market impact. The chapter prints no numbers, so the notebook checks properties of the plan. |
 | [Chapter 12: regularization](notebooks/cookbook_regularization.html) | 12.2 the ridge, LASSO and 3/2 penalties on the trade, attached to a mean-variance problem (the tracking objective of 12.3 is not covered). |

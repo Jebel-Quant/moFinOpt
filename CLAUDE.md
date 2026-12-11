@@ -38,6 +38,9 @@ src/pymosek/      # the package (src layout)
                   #   alpha_shortfall / huber with max_* limits via Problem.mad / alpha_shortfall / huber (ch. 8.1.1,
                   #   cached per parameter); evar(w, confidence) (numpy golden-section search over log z) and
                   #   max_evar via Problem.evar (one exp cone per scenario; ch. 8.2.3)
+                  #   GaussianMixture (K regimes p_k, mu_k, S_k; covariance = mixture covariance) adds
+                  #   certainty_equivalent, evar (golden-section in log t) and max_evar via Problem.mixture_cgf /
+                  #   mixture_evar (exp + rotated cones per component; ch. 8.3; 8.34 needs the perspective (q, t, G'w))
   estimate.py     # T x n returns -> risk model, numpy only: sample, ledoit_wolf (identity / constant_correlation /
                   #   single_factor targets, 1/T as in the papers) and oas return ShrunkCovariance (a SampleCovariance
                   #   with .shrinkage, .target); pca_factor_model(returns, k) -> FactorRiskModel (ch. 4.2.1, 5.2.2)
@@ -47,7 +50,9 @@ src/pymosek/      # the package (src layout)
                   #   MinimizeTrackingError (||R w - r_bm||^2 over T x n scenarios, rotated cone; ch. 12);
                   #   MinimizeCVaR, MeanCVaR (mu'w - delta * CVaR), MinimizeSemiDeviation, MeanSemiDeviation,
                   #   MinimizeMAD, MeanMAD, MinimizeAlphaShortfall,
-                  #   MeanAlphaShortfall, MinimizeHuber, MinimizeEVaR need a ScenarioRiskModel (TypeError otherwise);
+                  #   MeanAlphaShortfall, MinimizeHuber need a ScenarioRiskModel (TypeError otherwise);
+                  #   MaximizeExpectedUtility (certainty equivalent -K(-d)/d) needs a GaussianMixture;
+                  #   MinimizeEVaR takes either (dispatches to the model's _evar);
                   #   penalties L1Penalty, L2Penalty, TradingCost, MarketImpact (power cone) combine as
                   #   `objective - penalty` (maximised) / `objective + penalty` (minimised) into Penalized
   constraint.py   # LongOnly, FullyInvested, Budget, CashNeutral, MaxLeverage (opt. margins), PositionBounds,

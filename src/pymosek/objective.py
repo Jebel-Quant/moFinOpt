@@ -22,7 +22,7 @@ import mosek.fusion as mf
 import numpy as np
 
 from pymosek._bounds import check_non_negative
-from pymosek._problem import check_labels, labels
+from pymosek._problem import as_dict, check_labels, is_mapping, labels
 
 if TYPE_CHECKING:
     from numpy.typing import ArrayLike, NDArray
@@ -314,6 +314,41 @@ class MinimizeRisk(Objective):
     def _expression(self, problem: Problem) -> mf.Expression:
         """Return the volatility bound ``t``."""
         return problem.volatility()
+
+
+@dataclass(frozen=True, eq=False)
+class MinimizeActiveRisk(Objective):
+    """Minimise the ex-ante tracking error ``sqrt((w - w_bm)' Sigma (w - w_bm))``.
+
+    Passive management against a benchmark (MOSEK Portfolio Cookbook, section 7.4.2):
+    the volatility of the active weights under the risk model being optimised, so a
+    factor model keeps its factor structure (eq. 7.6). ``benchmark_weights`` is a
+    mapping from asset to benchmark weight (every asset required) or an array in
+    asset order. With no other constraints the optimum is the benchmark itself.
+
+    Not to be confused with :class:`MinimizeTrackingError`, which fits a benchmark's
+    return history by least squares over scenarios (chapter 12). Cap the tracking
+    error instead with ``model.max_tracking_error(benchmark_weights, limit)``.
+    """
+
+    benchmark_weights: Vector
+
+    def __post_init__(self) -> None:
+        """Require finite benchmark weights, one per asset."""
+        values = self.benchmark_weights
+        raw = list(as_dict(values).values()) if is_mapping(values) else values
+        array = np.asarray(raw, dtype=np.float64)
+        if array.ndim != 1 or array.size == 0 or not np.isfinite(array).all():
+            msg = "MinimizeActiveRisk: benchmark_weights must be a non-empty, finite vector"
+            raise ValueError(msg)
+
+    def _maximizes(self) -> bool:
+        """Tracking error is minimised."""
+        return False
+
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return ``t`` with ``t >= sigma(w - w_bm)``."""
+        return problem.tracking_error(problem.align(self.benchmark_weights, "MinimizeActiveRisk.benchmark_weights"))
 
 
 @dataclass(frozen=True, eq=False)

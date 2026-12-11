@@ -30,6 +30,8 @@ src/pymosek/      # the package (src layout)
                   #   SampleCovariance, FactorRiskModel; risk limits are methods
                   #   (model.max_volatility(x), factor_model.exposure_bounds({...}), max_factor_volatility,
                   #   max_specific_volatility) returning Constraints; caps use Problem.cap_norm on the risk-vector parts;
+                  #   tracking_error(w, bm) / max_tracking_error(bm, limit) (ch. 7) use the _active_risk_vector hook
+                  #   (default: dense factor of covariance(); built-in models override it, factor models via B'(w - bm));
                   #   ScenarioRiskModel (T x n scenarios + probabilities; covariance = weighted scenario covariance)
                   #   adds cvar(w, confidence) and max_cvar(limit, confidence) via Problem.cvar (Rockafellar-Uryasev
                   #   LP, one set of variables per confidence level; ch. 8.2.2), semi_deviation(w, target=None) and
@@ -53,6 +55,7 @@ src/pymosek/      # the package (src layout)
                   #   and denoise (Marchenko-Pastur clipping of correlation eigenvalues, sample variances kept)
   objective.py    # MaximizeReturn, MinimizeRisk, MeanVariance, MeanVolatility (mu'w - delta * vol),
                   #   MinimizeTrackingError (||R w - r_bm||^2 over T x n scenarios, rotated cone; ch. 12);
+                  #   MinimizeActiveRisk(benchmark_weights) (ex-ante sigma(w - w_bm) under the risk model; ch. 7.4.2);
                   #   MinimizeCVaR, MeanCVaR (mu'w - delta * CVaR), MinimizeSemiDeviation, MeanSemiDeviation,
                   #   MinimizeMAD, MeanMAD, MinimizeAlphaShortfall,
                   #   MeanAlphaShortfall, MinimizeHuber need a ScenarioRiskModel (TypeError otherwise);
@@ -62,7 +65,7 @@ src/pymosek/      # the package (src layout)
                   #   like MaxTrades), MarketImpact (power cone) combine as
                   #   `objective - penalty` (maximised) / `objective + penalty` (minimised) into Penalized
   constraint.py   # LongOnly, FullyInvested, Budget, CashNeutral, MaxLeverage (opt. margins), PositionBounds,
-                  #   GroupLimits, MaxTopHoldings, MaxConcentration, MaxTurnover, MinReturn (mu'w >= target),
+                  #   GroupLimits, MaxTopHoldings, MaxConcentration, MaxTurnover, MinReturn (mu'w >= target), BetaBounds (beta'w; ch. 7.3),
                   #   MaxShort (total short), MaxPositions / MinPosition (mixed-integer cardinality and buy-in:
                   #   binaries from Problem.position_indicator, big-M = bounds declared by LongOnly/PositionBounds,
                   #   so they run last via Constraint._stage), MaxTrades / MinTrade (the same on trades: binaries

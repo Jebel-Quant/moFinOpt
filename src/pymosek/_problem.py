@@ -515,6 +515,26 @@ class Problem:
         """Add ``volatility <= limit``: ``(limit, risk_vector) in Q``; ``limit`` may be a parameter."""
         self.cap_norm(self.risk_vector(), limit)
 
+    def active_risk_vector(self, benchmark: NDArray[np.float64]) -> mf.Expression:
+        """Affine expression whose norm is the tracking error against ``benchmark`` (aligned weights)."""
+        key = f"active_risk_vector:{benchmark.tobytes().hex()}"
+        return self.cached(key, lambda: self.risk_model._active_risk_vector(self, benchmark))
+
+    def tracking_error(self, benchmark: NDArray[np.float64]) -> mf.Variable:
+        """Variable ``t`` with ``t >= sigma(w - w_bm)``: ``(t, active_risk_vector) in Q``."""
+
+        def build() -> mf.Variable:
+            """Create ``t`` and its quadratic cone."""
+            t = self.model.variable(1, mf.Domain.greaterThan(0.0))
+            self.model.constraint(mf.Expr.vstack(t, self.active_risk_vector(benchmark)), mf.Domain.inQCone())
+            return t
+
+        return self.cached(f"tracking_error:{benchmark.tobytes().hex()}", build)
+
+    def cap_tracking_error(self, benchmark: NDArray[np.float64], limit: float) -> None:
+        """Add ``sigma(w - w_bm) <= limit``: ``(limit, active_risk_vector) in Q``."""
+        self.cap_norm(self.active_risk_vector(benchmark), limit)
+
     def cap_norm(self, expr: mf.Expression, limit: float | mf.Parameter) -> None:
         """Add ``||expr|| <= limit``: ``(limit, expr) in Q``; ``limit`` may be a parameter."""
         bound = limit if isinstance(limit, mf.Parameter) else mf.Expr.constTerm(limit)

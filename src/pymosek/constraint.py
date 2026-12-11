@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import math
 import numbers
-from abc import ABC, abstractmethod
 from collections.abc import Callable, Hashable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, ClassVar, TypeGuard, cast
@@ -28,6 +27,7 @@ import mosek.fusion as mf
 import numpy as np
 
 from pymosek._bounds import Bound, bounded, check_bound, check_non_negative
+from pymosek._constraint import Constraint
 from pymosek._problem import align, as_dict, is_mapping
 from pymosek.objective import FixedTradingCost, MarketImpact, TradingCost
 from pymosek.uncertainty import _check_uncertainty, _repr, _worst_case_return
@@ -42,34 +42,6 @@ if TYPE_CHECKING:
 def _is_real(value: object) -> TypeGuard[float]:
     """True for a plain real number (int, float, numpy scalar), False for arrays and mappings."""
     return isinstance(value, numbers.Real)
-
-
-class Constraint(ABC):
-    """A portfolio constraint; build one with the names in this module (or a risk model)."""
-
-    #: When ``optimize`` applies it: ``Cash`` first (0), most constraints next (1), and the
-    #: integer constraints and ``SelfFinancing`` last (2), once every position bound has been declared.
-    _stage: ClassVar[int] = 1
-
-    #: Whether ``objective.MaximizeSharpe`` can use it: true when the constraint is
-    #: positively homogeneous in the weights apart from its constants, which it writes
-    #: through ``Problem.constrain`` or ``Problem.cap_norm`` (see ``Problem.homogenise``).
-    #: Each class opts in itself; a subclass does not inherit it (see :func:`_homogeneous`).
-    _homogeneous: ClassVar[bool] = False
-
-    @abstractmethod
-    def _apply(self, problem: Problem) -> None:
-        """Add this constraint to ``problem``."""
-
-
-def _homogeneous(item: Constraint) -> bool:
-    """True if ``item``'s own class declares it homogeneous (see ``Constraint._homogeneous``).
-
-    Only the class itself counts, not a parent: a new subclass of a homogeneous
-    constraint, such as another risk limit, may add constants that don't scale, so it is
-    refused until it opts in.
-    """
-    return bool(type(item).__dict__.get("_homogeneous", False))
 
 
 @dataclass(frozen=True)

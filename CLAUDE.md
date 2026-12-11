@@ -32,7 +32,9 @@ src/pymosek/      # the package (src layout)
                   #   max_specific_volatility) returning Constraints; caps use Problem.cap_norm on the risk-vector parts;
                   #   ScenarioRiskModel (T x n scenarios + probabilities; covariance = weighted scenario covariance)
                   #   adds cvar(w, confidence) and max_cvar(limit, confidence) via Problem.cvar (Rockafellar-Uryasev
-                  #   LP, one set of variables per confidence level; ch. 8.2.2)
+                  #   LP, one set of variables per confidence level; ch. 8.2.2), semi_deviation(w, target=None) and
+                  #   max_semi_deviation(limit, target=None) via Problem.semi_deviation (shortfalls below target or
+                  #   the portfolio mean in one quadratic cone, one set per target; ch. 8.1.2)
   estimate.py     # T x n returns -> risk model, numpy only: sample, ledoit_wolf (identity / constant_correlation /
                   #   single_factor targets, 1/T as in the papers) and oas return ShrunkCovariance (a SampleCovariance
                   #   with .shrinkage, .target); pca_factor_model(returns, k) -> FactorRiskModel (ch. 4.2.1, 5.2.2)
@@ -40,7 +42,8 @@ src/pymosek/      # the package (src layout)
                   #   alternating projections (Dykstra) for the nearest correlation matrix
   objective.py    # MaximizeReturn, MinimizeRisk, MeanVariance, MeanVolatility (mu'w - delta * vol),
                   #   MinimizeTrackingError (||R w - r_bm||^2 over T x n scenarios, rotated cone; ch. 12);
-                  #   MinimizeCVaR, MeanCVaR (mu'w - delta * CVaR) need a ScenarioRiskModel (TypeError otherwise);
+                  #   MinimizeCVaR, MeanCVaR (mu'w - delta * CVaR), MinimizeSemiDeviation, MeanSemiDeviation
+                  #   need a ScenarioRiskModel (TypeError otherwise);
                   #   penalties L1Penalty, L2Penalty, TradingCost, MarketImpact (power cone) combine as
                   #   `objective - penalty` (maximised) / `objective + penalty` (minimised) into Penalized
   constraint.py   # LongOnly, FullyInvested, Budget, CashNeutral, MaxLeverage (opt. margins), PositionBounds,

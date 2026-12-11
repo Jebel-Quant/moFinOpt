@@ -51,14 +51,32 @@ class Constraint(ABC):
     #: integer constraints and ``SelfFinancing`` last (2), once every position bound has been declared.
     _stage: ClassVar[int] = 1
 
+    #: Whether ``objective.MaximizeSharpe`` can use it: true when the constraint is
+    #: positively homogeneous in the weights apart from its constants, which it writes
+    #: through ``Problem.constrain`` or ``Problem.cap_norm`` (see ``Problem.homogenise``).
+    #: Each class opts in itself; a subclass does not inherit it (see :func:`_homogeneous`).
+    _homogeneous: ClassVar[bool] = False
+
     @abstractmethod
     def _apply(self, problem: Problem) -> None:
         """Add this constraint to ``problem``."""
 
 
+def _homogeneous(item: Constraint) -> bool:
+    """True if ``item``'s own class declares it homogeneous (see ``Constraint._homogeneous``).
+
+    Only the class itself counts, not a parent: a new subclass of a homogeneous
+    constraint, such as another risk limit, may add constants that don't scale, so it is
+    refused until it opts in.
+    """
+    return bool(type(item).__dict__.get("_homogeneous", False))
+
+
 @dataclass(frozen=True)
 class LongOnly(Constraint):
     """No short positions: every weight is non-negative."""
+
+    _homogeneous: ClassVar[bool] = True
 
     def _apply(self, problem: Problem) -> None:
         """Add ``w >= 0``."""
@@ -82,10 +100,13 @@ class Budget(Constraint):
             msg = "Budget: total must not be NaN"
             raise ValueError(msg)
 
+    _homogeneous: ClassVar[bool] = True
+
     def _apply(self, problem: Problem) -> None:
         """Add ``sum(w) (+ cash) = total``."""
         problem.claim_budget("budget")
-        problem.model.constraint(problem.total_weight(), mf.Domain.equalsTo(self.total))
+        problem.budget_total = float(self.total)
+        problem.constrain(problem.total_weight(), "==", float(self.total))
 
 
 @dataclass(frozen=True)
@@ -93,6 +114,7 @@ class FullyInvested(Budget):
     """Weights sum to one (with ``constraint.Cash``, weights plus cash do)."""
 
     total: float = field(default=1.0, init=False, repr=False)
+    _homogeneous: ClassVar[bool] = True
 
 
 @dataclass(frozen=True)
@@ -206,6 +228,7 @@ class CashNeutral(Budget):
     """Weights sum to zero: longs are financed by shorts."""
 
     total: float = field(default=0.0, init=False, repr=False)
+    _homogeneous: ClassVar[bool] = True
 
 
 @dataclass(frozen=True, eq=False)
@@ -230,6 +253,8 @@ class MaxLeverage(Constraint):
             raise ValueError(msg)
         check_non_negative("MaxLeverage: margins", self.margins, allow_scalar=False)
 
+    _homogeneous: ClassVar[bool] = True
+
     def _apply(self, problem: Problem) -> None:
         """Add ``sum(m * z) <= limit`` with ``z >= |w|`` (``m = 1`` without margins)."""
         gross = problem.gross()
@@ -237,7 +262,7 @@ class MaxLeverage(Constraint):
             total = mf.Expr.sum(gross)
         else:
             total = mf.Expr.dot(problem.align(self.margins, "MaxLeverage.margins"), gross)
-        problem.model.constraint(total, mf.Domain.lessThan(self.limit))
+        problem.constrain(total, "<=", float(self.limit))
 
 
 @dataclass(frozen=True)
@@ -263,6 +288,8 @@ class MaxTopHoldings(Constraint):
             msg = "MaxTopHoldings: limit must be positive"
             raise ValueError(msg)
 
+    _homogeneous: ClassVar[bool] = True
+
     def _apply(self, problem: Problem) -> None:
         """Add ``count * t + sum(u) <= limit`` with ``u + t >= x``, ``u >= 0`` (sum of largest)."""
         n = len(problem.assets)
@@ -273,10 +300,7 @@ class MaxTopHoldings(Constraint):
         t = problem.model.variable(1, mf.Domain.unbounded())
         u = problem.model.variable(n, mf.Domain.greaterThan(0.0))
         problem.model.constraint(mf.Expr.sub(mf.Expr.add(u, mf.Var.repeat(t, n)), x), mf.Domain.greaterThan(0.0))
-        problem.model.constraint(
-            mf.Expr.add(mf.Expr.mul(float(self.count), t), mf.Expr.sum(u)),
-            mf.Domain.lessThan(self.limit),
-        )
+        problem.constrain(mf.Expr.add(mf.Expr.mul(float(self.count), t), mf.Expr.sum(u)), "<=", float(self.limit))
 
 
 @dataclass(frozen=True, eq=False)
@@ -335,11 +359,13 @@ class MinReturn(Constraint):
             raise ValueError(msg)
         _check_uncertainty("MinReturn", self.uncertainty)
 
+    _homogeneous: ClassVar[bool] = True
+
     def _apply(self, problem: Problem) -> None:
         """Add ``mu' w (+ rate * cash) - shortfall >= target``."""
         mu = problem.align(self.expected_returns, "MinReturn.expected_returns")
         wc_return = _worst_case_return(problem, mu, self.uncertainty)
-        problem.model.constraint(wc_return, mf.Domain.greaterThan(float(self.target)))
+        problem.constrain(wc_return, ">=", float(self.target))
 
 
 @dataclass(frozen=True, eq=False)
@@ -365,6 +391,8 @@ class BetaBounds(Constraint):
         if array.ndim != 1 or array.size == 0 or not np.isfinite(array).all():
             msg = "BetaBounds: beta must be a non-empty, finite vector"
             raise ValueError(msg)
+
+    _homogeneous: ClassVar[bool] = True
 
     def _apply(self, problem: Problem) -> None:
         """Add ``lower <= beta' w <= upper``."""
@@ -412,9 +440,11 @@ class MaxShort(Constraint):
             msg = "MaxShort: limit must be finite and non-negative"
             raise ValueError(msg)
 
+    _homogeneous: ClassVar[bool] = True
+
     def _apply(self, problem: Problem) -> None:
         """Add ``sum(t) <= limit`` with ``t >= max(-w, 0)``."""
-        problem.model.constraint(mf.Expr.sum(problem.short_part()), mf.Domain.lessThan(float(self.limit)))
+        problem.constrain(mf.Expr.sum(problem.short_part()), "<=", float(self.limit))
 
 
 @dataclass(frozen=True)
@@ -443,6 +473,8 @@ class Collateral(Constraint):
                 "is not convex and cannot be solved by MOSEK"
             )
             raise ValueError(msg)
+
+    _homogeneous: ClassVar[bool] = True
 
     def _apply(self, problem: Problem) -> None:
         """Add ``sum(u) <= 0`` with ``u >= -w`` and ``u >= -ratio * w``."""
@@ -479,6 +511,8 @@ class PositionBounds(Constraint):
             return np.full(len(problem.assets), np.inf if name == "upper" else -np.inf)
         return problem.per_asset(value, f"PositionBounds.{name}")
 
+    _homogeneous: ClassVar[bool] = True
+
     def _apply(self, problem: Problem) -> None:
         """Add ``lower <= w <= upper`` elementwise, skipping an open side."""
         lower = self._side(problem, self.lower, "lower")
@@ -486,9 +520,10 @@ class PositionBounds(Constraint):
         if np.any(lower > upper):
             msg = "PositionBounds: a lower bound exceeds its upper bound"
             raise ValueError(msg)
-        for given, domain in ((self.lower, mf.Domain.greaterThan(lower)), (self.upper, mf.Domain.lessThan(upper))):
-            if given is not None:
-                problem.model.constraint(problem.weights, domain)
+        if self.lower is not None:
+            problem.constrain(problem.weights, ">=", lower)
+        if self.upper is not None:
+            problem.constrain(problem.weights, "<=", upper)
         problem.declare_bounds(lower, upper)
 
 
@@ -539,6 +574,8 @@ class GroupLimits(Constraint):
             msg = f"GroupLimits: groups must have one entry per asset ({len(problem.assets)})"
             raise ValueError(msg)
         return membership
+
+    _homogeneous: ClassVar[bool] = True
 
     def _apply(self, problem: Problem) -> None:
         """Add ``lower <= sum(w[group]) <= upper`` for every bounded group."""

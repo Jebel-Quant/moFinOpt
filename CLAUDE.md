@@ -75,6 +75,11 @@ src/pymosek/      # the package (src layout)
                   #   {asset: coef} rows, V may be 0) and implied_returns (delta Sigma x_mkt) -> MeanEstimate, a read-only
                   #   {asset: mu} Mapping (.vector, .target, .shrinkage, .effective_dimension) usable as expected_returns
   objective.py    # MaximizeReturn, MinimizeRisk, MeanVariance, MeanVolatility (mu'w - delta * vol),
+                  #   MaximizeSharpe(mu, risk_free) (tangency; Modeling Cookbook 3.3.4): optimizer._homogenise calls
+                  #   Problem.homogenise (weights become y = z w, scale z); constraints write constants through
+                  #   Problem.constrain / cap_norm, which multiply them by z, and opt in with their own
+                  #   Constraint._homogeneous = True (not inherited; others are refused by name); needs a positive
+                  #   Budget; result weights y / z and sharpe_ratio; refused by frontier, penalties, multiperiod, Cash;
                   #   MinimizeTrackingError (||R w - r_bm||^2 over T x n scenarios, rotated cone; ch. 12);
                   #   MinimizeActiveRisk(benchmark_weights) (ex-ante sigma(w - w_bm) under the risk model; ch. 7.4.2);
                   #   MinimizeAbsoluteTrackingError, MinimizeDownsideTrackingError (7.4.3; need a ScenarioRiskModel);

@@ -41,7 +41,7 @@ import numpy as np
 
 from pymosek._problem import Problem, Vector, align
 from pymosek.constraint import Constraint, SelfFinancing
-from pymosek.objective import Objective
+from pymosek.objective import MaximizeSharpe, Objective
 from pymosek.optimizer import PortfolioResult, _check_arguments, _result, _Solution, _solved_weights
 from pymosek.risk import RiskModel
 
@@ -66,6 +66,12 @@ class Period:
     def __post_init__(self) -> None:
         """Type-check the parts and store the constraints as a tuple."""
         checked = tuple(_check_arguments(self.risk_model, self.objective, self.constraints))
+        if isinstance(self.objective, MaximizeSharpe):
+            msg = (
+                "multiperiod.Period does not support objective.MaximizeSharpe: a plan adds the periods' "
+                "objectives, and a sum of ratios has no conic form; use MeanVolatility or MeanVariance"
+            )
+            raise TypeError(msg)
         if any(isinstance(item, SelfFinancing) for item in checked):
             msg = (
                 "multiperiod.Period does not support constraint.SelfFinancing: charge the costs in the "

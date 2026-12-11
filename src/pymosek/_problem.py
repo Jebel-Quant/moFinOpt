@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 import numbers
 from collections.abc import Callable, Hashable, Iterable, Mapping
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import mosek.fusion as mf
 import numpy as np
@@ -142,11 +142,58 @@ class Problem:
         #: big-M values of the integer constraints); infinite where none was given.
         self.position_lower = np.full(len(self.assets), -np.inf)
         self.position_upper = np.full(len(self.assets), np.inf)
+        #: The total a ``Budget`` fixed ``sum(w) (+ cash)`` to, if one was applied.
+        self.budget_total: float | None = None
+        #: In a homogenised problem (see :meth:`homogenise`), the scale ``z`` with
+        #: ``weights = z * w``; ``None`` otherwise.
+        self.scale: mf.Variable | None = None
+        #: Replaces the generic message when the solver proves the problem infeasible.
+        self.infeasible_reason: str | None = None
         self._cache: dict[str, Any] = {}
 
     def name(self, base: str) -> str:
         """The Fusion name for the variable ``base`` of this period (``base`` itself outside a plan)."""
         return base + self.suffix
+
+    def homogenise(self) -> None:
+        """Turn ``weights`` into the scaled weights ``y = z * w`` of a ratio objective.
+
+        ``objective.MaximizeSharpe`` maximises ``(mu' w - r_f) / sigma(w)``, which is
+        not concave in ``w``. Substituting ``y = z w`` with ``z >= 0`` makes it a conic
+        problem (MOSEK Modeling Cookbook, sections 2.2.5 and 3.3.4): every constraint
+        that is positively homogeneous apart from its constant keeps its form with the
+        constant multiplied by ``z``. Constraints write their constants through
+        :meth:`constrain` and :meth:`cap_norm`, which do that once ``scale`` exists;
+        the solved portfolio is ``y / z``.
+        """
+        self.scale = self.model.variable(self.name("scale"), 1, mf.Domain.greaterThan(0.0))
+
+    def constrain(
+        self, expr: mf.Expression, relation: Literal["<=", ">=", "=="], value: float | NDArray[np.float64]
+    ) -> None:
+        """Add ``expr <relation> value``, elementwise for a vector ``value``.
+
+        An infinite entry of a vector ``value`` constrains nothing and is left out
+        (MOSEK rejects infinite bounds). In a homogenised problem the right-hand side is
+        ``value * z`` (see :meth:`homogenise`).
+        """
+        domain = {"<=": mf.Domain.lessThan, ">=": mf.Domain.greaterThan, "==": mf.Domain.equalsTo}[relation]
+        if isinstance(value, numbers.Real):
+            if self.scale is None:
+                self.model.constraint(expr, domain(float(value)))
+            else:
+                self.model.constraint(mf.Expr.sub(expr, mf.Expr.mul(float(value), self.scale)), domain(0.0))
+            return
+        bounds = np.asarray(value, dtype=np.float64)
+        rows = np.flatnonzero(np.isfinite(bounds))
+        if rows.size == 0:
+            return
+        picked = expr if rows.size == bounds.size else expr.pick(rows.tolist())
+        if self.scale is None:
+            self.model.constraint(picked, domain(bounds[rows]))
+            return
+        scaled = mf.Expr.mulElm(bounds[rows], mf.Var.repeat(self.scale, int(rows.size)))
+        self.model.constraint(mf.Expr.sub(picked, scaled), domain(0.0))
 
     def declare_bounds(self, lower: NDArray[np.float64], upper: NDArray[np.float64]) -> None:
         """Record per-asset bounds ``lower <= w <= upper``, keeping the tightest seen so far."""
@@ -703,8 +750,16 @@ class Problem:
         self.cap_norm(self.active_risk_vector(benchmark), limit)
 
     def cap_norm(self, expr: mf.Expression, limit: float | mf.Parameter) -> None:
-        """Add ``||expr|| <= limit``: ``(limit, expr) in Q``; ``limit`` may be a parameter."""
-        bound = limit if isinstance(limit, mf.Parameter) else mf.Expr.constTerm(limit)
+        """Add ``||expr|| <= limit``: ``(limit, expr) in Q``; ``limit`` may be a parameter.
+
+        In a homogenised problem the bound is ``limit * z`` (see :meth:`homogenise`).
+        """
+        if isinstance(limit, mf.Parameter):
+            bound: mf.Expression = limit
+        elif self.scale is not None:
+            bound = mf.Expr.mul(float(limit), self.scale)
+        else:
+            bound = mf.Expr.constTerm(limit)
         self.model.constraint(mf.Expr.vstack([bound, expr]), mf.Domain.inQCone())
 
     def cvar(

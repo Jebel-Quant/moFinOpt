@@ -1035,6 +1035,88 @@ class MeanVolatility(Objective):
 
 
 @dataclass(frozen=True, eq=False)
+class MaximizeSharpe(Objective):
+    """Maximise the Sharpe ratio ``(mu - risk_free)' w / volatility``: the tangency portfolio.
+
+    With ``constraint.FullyInvested()`` the excess return ``(mu - risk_free)' w`` is
+    ``mu' w - risk_free``. The ratio is not concave in the weights, but substituting
+    ``y = z w`` with ``z >= 0`` turns it into a conic problem (MOSEK Modeling Cookbook,
+    section 3.3.4): minimise the volatility of ``y`` subject to ``(mu - risk_free)' y =
+    1``, with every constraint's constants multiplied by ``z``. The result reports ``w =
+    y / z`` and its ``sharpe_ratio``.
+
+    Rules that follow from the substitution:
+
+    - It needs a budget with a positive total, ``constraint.FullyInvested()`` or
+      ``constraint.Budget(total)``: the ratio doesn't change when the portfolio is
+      scaled, so the budget fixes the scale. ``Budget(100)`` gives 100 times the
+      ``FullyInvested`` portfolio.
+    - Only constraints that scale with the portfolio can be used: ``LongOnly``,
+      ``FullyInvested``, ``Budget``, ``PositionBounds``, ``GroupLimits``,
+      ``MaxLeverage``, ``MaxShort``, ``Collateral``, ``MaxTopHoldings``, ``MinReturn``,
+      ``BetaBounds``, and the risk model's ``max_volatility``,
+      ``max_factor_volatility``, ``max_specific_volatility`` and ``exposure_bounds``.
+      ``optimize`` refuses the others by name (integer constraints, trades against
+      ``initial_weights``, squared or scenario measures, ``Cash``, ``Custom``).
+    - No penalties, no ``frontier`` (there is a single optimum) and no multi-period plans.
+    - The risk model's volatility must scale with the weights, as it does for every
+      built-in model; a user-defined ``_risk_vector`` has to be positively homogeneous too.
+
+    ``optimize`` raises :class:`~pymosek.errors.OptimizationError` when no allowed
+    portfolio earns more than ``risk_free``, and when the ratio only approaches its
+    supremum as positions grow without bound (add a leverage or position limit).
+    """
+
+    expected_returns: Vector
+    risk_free: float = 0.0
+
+    def __post_init__(self) -> None:
+        """Require a finite risk-free rate."""
+        if not math.isfinite(self.risk_free):
+            msg = "MaximizeSharpe: risk_free must be finite"
+            raise ValueError(msg)
+
+    def _apply(self, problem: Problem) -> None:
+        """Minimise the volatility of the scaled weights (the reciprocal of the Sharpe ratio)."""
+        problem.model.objective(mf.ObjectiveSense.Minimize, self._expression(problem))
+
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Add ``(mu - r_f)' y = 1`` and return the volatility bound of ``y``.
+
+        ``optimize`` has already homogenised ``problem``, so ``problem.weights`` is ``y``.
+        """
+        total = problem.budget_total
+        if total is None or not total > 0:
+            msg = (
+                "MaximizeSharpe needs a budget with a positive total, constraint.FullyInvested() or "
+                "constraint.Budget(total): the Sharpe ratio doesn't change with the portfolio's scale, "
+                "so the budget has to fix it"
+            )
+            raise ValueError(msg)
+        mu = problem.align(self.expected_returns, "expected_returns")
+        problem.model.constraint(mf.Expr.dot(mu - self.risk_free, problem.weights), mf.Domain.equalsTo(1.0))
+        return problem.volatility()
+
+    def __sub__(self, other: object) -> Objective:
+        """Refuse penalties: a cost subtracted from a ratio has no conic form."""
+        return self._refuse_penalty(other)
+
+    def __add__(self, other: object) -> Objective:
+        """Refuse penalties, as for ``-``."""
+        return self._refuse_penalty(other)
+
+    def _refuse_penalty(self, other: object) -> Objective:
+        """Raise ``TypeError`` for a penalty; leave other operands to Python."""
+        if not isinstance(other, Penalty):
+            return NotImplemented
+        msg = (
+            "MaximizeSharpe takes no penalties: the Sharpe ratio less a cost is not a conic problem; "
+            "use MeanVolatility or MeanVariance with the penalty instead"
+        )
+        raise TypeError(msg)
+
+
+@dataclass(frozen=True, eq=False)
 class Penalized(Objective):
     """An objective with penalty terms charged to it.
 
@@ -1055,6 +1137,8 @@ class Penalized(Objective):
         if not self.penalties or not all(isinstance(penalty, Penalty) for penalty in self.penalties):
             msg = "Penalized: penalties must be a non-empty tuple of penalties from pymosek.objective"
             raise TypeError(msg)
+        if isinstance(self.objective, MaximizeSharpe):
+            self.objective._refuse_penalty(self.penalties[0])
         object.__setattr__(self, "expected_returns", self.objective.expected_returns)
 
     def _maximizes(self) -> bool:

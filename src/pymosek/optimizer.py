@@ -12,9 +12,9 @@ import numpy as np
 from numpy.typing import NDArray
 
 from pymosek._problem import Problem, Vector, align, labelled
-from pymosek.constraint import Constraint
+from pymosek.constraint import Cash, Constraint, _homogeneous
 from pymosek.errors import LicenseError, OptimizationError
-from pymosek.objective import MeanVariance, Objective, Penalized
+from pymosek.objective import MaximizeSharpe, MeanVariance, Objective, Penalized
 from pymosek.risk import FactorRiskModel, RiskModel, RobustFactorRiskModel
 
 _STATUS_MESSAGES = {
@@ -27,6 +27,7 @@ _STATUS_MESSAGES = {
     mf.ProblemStatus.IllPosed: "the problem is ill-posed (check the inputs for extreme values)",
 }
 
+#: Statuses in which the solver proved that no portfolio satisfies the constraints.
 _INFEASIBLE = frozenset(
     {
         mf.ProblemStatus.PrimalInfeasible,
@@ -34,6 +35,9 @@ _INFEASIBLE = frozenset(
         mf.ProblemStatus.PrimalAndDualInfeasible,
     }
 )
+
+#: Below this relative size the scale ``z`` of a homogenised problem counts as zero.
+_SCALE_TOLERANCE = 1e-7
 
 _LICENSE_HELP = "point MOSEKLM_LICENSE_FILE at your mosek.lic, or place the file at ~/mosek/mosek.lic"
 
@@ -76,6 +80,8 @@ class PortfolioResult:
             not prove optimal (only with ``accept_feasible=True``).
         mip_gap: MOSEK's relative optimality gap for problems with integer variables
             (``constraint.MaxPositions``, ``constraint.MinPosition``); ``None`` otherwise.
+        sharpe_ratio: ``(mu - risk_free)' w / volatility`` for ``objective.MaximizeSharpe``;
+            ``None`` otherwise.
 
     """
 
@@ -90,6 +96,7 @@ class PortfolioResult:
     trading_cost: float | None = None
     status: str = "optimal"
     mip_gap: float | None = None
+    sharpe_ratio: float | None = None
 
 
 @dataclass(frozen=True)
@@ -221,6 +228,9 @@ def frontier(
 
     """
     constraints = _check_arguments(risk_model, objective, constraints)
+    if isinstance(objective, MaximizeSharpe):
+        msg = "frontier does not take objective.MaximizeSharpe: it has a single optimum; use optimize"
+        raise TypeError(msg)
     options = _SolverOptions(time_limit, mip_gap, accept_feasible)
     name, values = _sweep(risk_aversions, max_volatilities)
     if name == "risk_aversion":
@@ -435,6 +445,8 @@ def _build(
     """Add the weights, the constraints and the objective to ``model``."""
     problem = Problem(model, risk_model, initial_weights)
     problem.parameters.update(parameters or {})
+    if isinstance(objective, MaximizeSharpe):
+        _homogenise(problem, objective, constraints)
     if "max_volatility" in problem.parameters:
         problem.cap_volatility(problem.parameters["max_volatility"])
     # The cash position must exist before any budget constraint counts it, and the integer
@@ -443,6 +455,47 @@ def _build(
         item._apply(problem)
     objective._apply(problem)
     return problem
+
+
+def _homogenise(problem: Problem, objective: MaximizeSharpe, constraints: list[Constraint]) -> None:
+    """Prepare ``problem`` for ``objective.MaximizeSharpe``, refusing constraints that don't scale.
+
+    See ``Problem.homogenise``: the weights become ``y = z w`` and every constraint must
+    be positively homogeneous apart from its constants (``Constraint._homogeneous``).
+    """
+    if any(isinstance(item, Cash) for item in constraints):
+        msg = (
+            "objective.MaximizeSharpe does not take constraint.Cash: risk_free is the cash rate, and "
+            "mixing the tangency portfolio with cash leaves its Sharpe ratio unchanged"
+        )
+        raise TypeError(msg)
+    refused = [repr(item) for item in constraints if not _homogeneous(item)]
+    if refused:
+        msg = (
+            f"objective.MaximizeSharpe cannot use {', '.join(refused)}: its constraints must scale with the "
+            "portfolio (see objective.MaximizeSharpe for the ones that do)"
+        )
+        raise TypeError(msg)
+    problem.homogenise()
+    problem.infeasible_reason = (
+        f"no portfolio that satisfies the constraints earns more than risk_free={objective.risk_free:g}, "
+        "or the constraints are infeasible"
+    )
+
+
+def _weight_levels(problem: Problem, where: str) -> NDArray[np.float64]:
+    """The solved weights; ``y / z`` in a homogenised problem (see ``Problem.homogenise``)."""
+    levels = np.asarray(problem.weights.level(), dtype=np.float64)
+    if problem.scale is None:
+        return levels
+    scale = float(problem.scale.level()[0])
+    if not scale > _SCALE_TOLERANCE * max(1.0, float(np.abs(levels).sum())):
+        msg = (
+            f"No optimal portfolio{where}: the Sharpe ratio only approaches its best value as the positions "
+            "grow without bound; add a leverage or position limit (MaxLeverage, PositionBounds)."
+        )
+        raise OptimizationError(msg)
+    return levels / scale
 
 
 @dataclass(frozen=True)
@@ -470,7 +523,7 @@ def _solved_weights(
     gap = float(model.getSolverDoubleInfo("mioObjRelGap")) if integer else None
     solution_status = model.getPrimalSolutionStatus()
     if solution_status == mf.SolutionStatus.Optimal:
-        return _Solution(np.asarray(problem.weights.level(), dtype=np.float64), "optimal", gap)
+        return _Solution(_weight_levels(problem, where), "optimal", gap)
     if integer and solution_status == mf.SolutionStatus.Feasible:
         if options.accept_feasible:
             model.acceptedSolutionStatus(mf.AccSolutionStatus.Feasible)
@@ -483,6 +536,8 @@ def _solved_weights(
         raise OptimizationError(msg)
     status = model.getProblemStatus()
     reason = _STATUS_MESSAGES.get(status, f"the solver stopped without an optimal solution ({status})")
+    if problem.infeasible_reason is not None and status in _INFEASIBLE:
+        reason = problem.infeasible_reason
     if status == mf.ProblemStatus.Unknown and options.time_limit is not None:
         reason = f"the solver found no solution within time_limit={options.time_limit:g}s; raise time_limit"
     if status in _INFEASIBLE and problem.hints():
@@ -510,10 +565,14 @@ def _result(
         expected_return = float(align(objective.expected_returns, risk_model.assets, "expected_returns") @ w)
         if cash is not None:
             expected_return += problem.cash_rate * cash
+    volatility = risk_model.volatility(w)
+    sharpe_ratio = None
+    if isinstance(objective, MaximizeSharpe) and expected_return is not None:
+        sharpe_ratio = (expected_return - objective.risk_free * float(w.sum())) / volatility
     return PortfolioResult(
         weights=labelled(w, risk_model.assets),
         expected_return=expected_return,
-        volatility=risk_model.volatility(w),
+        volatility=volatility,
         gross_leverage=float(np.abs(w).sum()),
         net_exposure=float(w.sum()),
         factor_exposures=risk_model.factor_exposures(w) if isinstance(risk_model, FactorRiskModel) else None,
@@ -522,4 +581,5 @@ def _result(
         trading_cost=trading_cost,
         status=solution.status,
         mip_gap=solution.mip_gap,
+        sharpe_ratio=sharpe_ratio,
     )

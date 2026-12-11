@@ -139,6 +139,22 @@ class TestSolve:
         assert min(result.weights.values()) >= -0.1 - 1e-7
         assert max(result.weights.values()) <= 0.5 + 1e-7
 
+    def test_infinite_per_asset_bounds_are_open(self) -> None:
+        """An infinite entry leaves that asset unbounded on that side (MOSEK itself rejects infinite bounds)."""
+        model, mean = sample_model()
+        upper = np.full(model.n_assets, np.inf)
+        upper[0] = 0.0
+        lower = np.full(model.n_assets, -np.inf)
+        lower[1] = 0.05
+        result = optimize(
+            model,
+            objective.MeanVariance(mean, 1.0),
+            [constraint.FullyInvested(), constraint.PositionBounds(lower=lower, upper=upper)],
+        )
+
+        assert result.weights[model.assets[0]] <= 1e-7
+        assert result.weights[model.assets[1]] >= 0.05 - 1e-7
+
     def test_inconsistent_per_asset_bounds(self) -> None:
         """Lower above upper for some asset is reported."""
         model, _mean = sample_model()

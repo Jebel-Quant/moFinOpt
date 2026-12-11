@@ -58,12 +58,12 @@ def bounded(problem: Problem, expr: mf.Expression, bound: Bound) -> None:
     """Constrain a scalar expression to ``bound``."""
     lower, upper = bound
     if lower is not None and upper is not None and lower == upper:
-        problem.model.constraint(expr, mf.Domain.equalsTo(lower))
+        problem.constrain(expr, "==", float(lower))
         return
     if lower is not None:
-        problem.model.constraint(expr, mf.Domain.greaterThan(lower))
+        problem.constrain(expr, ">=", float(lower))
     if upper is not None:
-        problem.model.constraint(expr, mf.Domain.lessThan(upper))
+        problem.constrain(expr, "<=", float(upper))
 
 
 def check_exposures(b: NDArray[np.float64], n_assets: int | None = None) -> None:

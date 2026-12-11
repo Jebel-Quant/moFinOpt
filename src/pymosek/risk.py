@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Hashable, Iterable, Mapping
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, ClassVar, cast
 
 import mosek.fusion as mf
 import numpy as np
@@ -176,6 +176,8 @@ class _MaxVolatility(Constraint):
         if problem.risk_model is not self.model:
             msg = f"{self._name} was created by a different risk model than the one being optimised"
             raise ValueError(msg)
+
+    _homogeneous: ClassVar[bool] = True
 
     def _apply(self, problem: Problem) -> None:
         """Cap the volatility; refuse a limit made by a different model."""
@@ -371,6 +373,8 @@ class _MaxFactorVolatility(_MaxVolatility):
 
     _name = "max_factor_volatility"
 
+    _homogeneous: ClassVar[bool] = True
+
     def _apply(self, problem: Problem) -> None:
         """Cap ``||L' y||``; refuse a limit made by a different model."""
         self._check_model(problem)
@@ -382,6 +386,8 @@ class _MaxSpecificVolatility(_MaxVolatility):
     """``specific volatility <= limit``, bound to the factor model that created it."""
 
     _name = "max_specific_volatility"
+
+    _homogeneous: ClassVar[bool] = True
 
     def _apply(self, problem: Problem) -> None:
         """Cap ``||sqrt(d) * w||``; refuse a limit made by a different model."""
@@ -410,6 +416,8 @@ class _ExposureBounds(Constraint):
     def __repr__(self) -> str:
         """Read like the call that made it."""
         return f"FactorRiskModel.exposure_bounds({self.bounds!r})"
+
+    _homogeneous: ClassVar[bool] = True
 
     def _apply(self, problem: Problem) -> None:
         """Bound each named factor's exposure; refuse bounds made by a different model."""

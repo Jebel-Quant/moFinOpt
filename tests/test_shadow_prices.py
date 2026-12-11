@@ -359,12 +359,19 @@ class TestAttribution:
         assert np.abs(residual).max() < TOL
 
     @pytest.mark.usefixtures("tight_tolerances")
-    def test_reconstructs_to_1e_6_when_the_solver_is_accurate(self) -> None:
-        """With tight tolerances, w_hat plus the contributions is the optimum to 1e-6."""
+    def test_reconstructs_to_2e_6_when_the_solver_is_accurate(self) -> None:
+        """With tight tolerances, w_hat plus the contributions is the optimum to 2e-6.
+
+        The residual is the interior-point solution's own error plus the linear algebra
+        of the attribution, so it depends on the platform: 1.12e-6 on Linux (x86-64)
+        with numpy 2.0, the lowest supported version, and below 1e-6 on macOS and with
+        current numpy. At default tolerances it is of order 1e-5 (see
+        ``optimizer.Attribution``).
+        """
         result = optimize(MODEL, objective.MeanVariance(MU, GAMMA), list(self.CONSTRAINTS))
         attribution = result.attribution
         assert attribution is not None
-        assert total(attribution) == pytest.approx(values(result.weights), abs=1e-6)
+        assert total(attribution) == pytest.approx(values(result.weights), abs=2e-6)
 
     def test_slack_constraints_contribute_nothing(self) -> None:
         """MinReturn at 0.02 and a 1.0 volatility cap do not bind: zero contributions."""

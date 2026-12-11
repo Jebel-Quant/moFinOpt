@@ -1,0 +1,200 @@
+\chapter{Risk measures beyond variance}\label{ch:measures}
+
+Variance treats a surprise gain exactly like a surprise loss of the same size,
+and it says nothing about how bad the bad days are. Real return distributions
+have fat tails and are often skewed. This chapter introduces risk measures
+that look at losses directly, computes them from \emph{scenarios}, and shows a
+technique that is central to practical optimisation: turning a complicated
+objective into a simple one by adding variables.
+
+\section{Scenarios}
+
+A \emph{scenario} is one possible vector of asset returns over the next
+period. A set of $T$ scenarios $r_1,\dots,r_T$, with probabilities
+$p_1,\dots,p_T$, describes the distribution of returns as a table: it may come
+from history (each past month is a scenario), from a simulation, or from an
+economic model. The portfolio's return in scenario $k$ is simply $r_k\T\w$, so
+any statistic of the portfolio's return distribution becomes a function of
+$\w$ computed from the table.
+
+moFinOpt's \code{risk.\allowbreak ScenarioRiskModel} holds such a table. It is a risk
+model like the others, so it has a covariance (the probability-weighted one)
+and works with every objective of the previous chapters, but it also knows
+the measures of this chapter. Our scenarios are 1000 draws from a fat-tailed
+Student-$t$ distribution with four degrees of freedom, scaled to the means
+and covariances of Section~\ref{sec:data}.
+
+\section{Value-at-risk and conditional value-at-risk}
+
+The \emph{value-at-risk} at confidence $\alpha$, say $95\,\%$, is the loss
+that is exceeded only with probability $1-\alpha$: the 5\,\% quantile of the
+return distribution, with the sign flipped. It is widely reported, but it is a
+poor objective. It ignores how large the losses beyond it are, and as a
+function of the weights it is not convex: diversifying can increase it, and
+minimising it is a hard, non-convex problem.
+
+The \emph{conditional value-at-risk} (CVaR), also called expected shortfall,
+answers the better question: \emph{if} we are in the worst $5\,\%$ of
+outcomes, how much do we lose on average? Figure~\ref{fig:cvar} shows both.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[x=1.6cm,y=4cm,>=stealth,
+      declare function={phi(\x) = exp(-\x*\x/2)/sqrt(2*pi);}]
+    \fill[code!25, domain=1.645:3.4, samples=30]
+      (1.645,0) -- plot (\x,{phi(\x)}) -- (3.4,0) -- cycle;
+    \draw[->] (-3.4,0) -- (3.8,0) node[right] {loss};
+    \draw[thick, domain=-3.4:3.4, samples=80] plot (\x,{phi(\x)});
+    \draw[dashed] (1.645,0) -- (1.645,0.32) node[above, font=\small] {VaR};
+    \draw[dashed, code] (2.063,0) -- (2.063,0.2) node[above right, font=\small, code] {CVaR};
+    \node[font=\small, align=center] at (2.9,0.12) {worst\\[-2pt]5\,\%};
+    \node[font=\small] at (-1.6,0.3) {gains};
+    \node[font=\small] at (0.8,0.42) {losses};
+  \end{tikzpicture}
+  \caption{The distribution of losses (an illustration). The value-at-risk is
+    the boundary of the worst 5\,\% of outcomes; the conditional value-at-risk
+    is the average loss within them.}
+  \label{fig:cvar}
+\end{figure}
+
+CVaR is convex in the weights, and it has a remarkable representation found
+by Rockafellar and Uryasev~\cite{rockafellar2000}:
+\[
+  \operatorname{CVaR}_\alpha(\w) = \min_{t}\ \Bigl( t + \frac{1}{1-\alpha}
+    \sum_{k=1}^{T} p_k \max\bigl(-r_k\T\w - t,\ 0\bigr) \Bigr).
+\]
+At the optimum, $t$ is the value-at-risk, and the sum averages the losses
+beyond it. The formula still contains a maximum, which has a kink; the next
+idea removes it.
+
+\begin{idea}{Adding variables to remove kinks}
+A term $\max(a, 0)$ in an objective that we minimise can be replaced by a new
+variable $u$ with two linear constraints, $u \ge a$ and $u \ge 0$. Since the
+objective wants $u$ as small as possible, at the optimum $u$ equals the
+larger of the two, $\max(a,0)$. With one such variable per scenario,
+minimising CVaR becomes
+\[
+  \begin{array}{ll}
+    \text{minimise}   & t + \frac{1}{1-\alpha}\sum_k p_k u_k \\
+    \text{subject to} & u_k \ge -r_k\T\w - t,\quad u_k \ge 0,\quad k=1,\dots,T,
+  \end{array}
+\]
+a \emph{linear program}: linear objective, linear constraints, $T + 1$ extra
+variables. The same trick turns absolute values, maxima of several linear
+functions, turnover and drawdowns into linear constraints. moFinOpt adds such
+variables for you; you only ever see the weights.
+\end{idea}
+
+\section{Semi-deviation}
+
+The \emph{semi-deviation} is a volatility that only counts the downside:
+\[
+  \sqrt{\textstyle\sum_k p_k \max\bigl(\bar r(\w) - r_k\T\w,\ 0\bigr)^2},
+\]
+where $\bar r(\w)$ is the portfolio's mean return. For a symmetric
+distribution it equals the volatility divided by $\sqrt2$; for a skewed one it
+punishes long left tails and ignores right tails.
+
+\section{Three measures, three portfolios}
+
+The example minimises each of the three measures under the same constraints,
+long only, fully invested, and at least 25\,\% expected return, and then
+evaluates each optimal portfolio under all three measures.
+
+\example{ch05_measures}
+
+\begin{table}[ht]
+  \centering
+  \begin{tabular}{lrrr}
+    \toprule
+    Minimised       & Volatility & CVaR 95\,\% & Semi-deviation \\
+    \midrule
+    variance        & \textbf{\pct{\measureVarVol}} & \pct{\measureVarCVaR} & \pct{\measureVarSemi} \\
+    CVaR 95\,\%     & \pct{\measureCVaRVol} & \textbf{\pct{\measureCVaRCVaR}} & \pct{\measureCVaRSemi} \\
+    semi-deviation  & \pct{\measureSemiVol} & \pct{\measureSemiCVaR} & \textbf{\pct{\measureSemiSemi}} \\
+    \bottomrule
+  \end{tabular}
+  \caption{Each row is the portfolio that minimises one measure; each column
+    evaluates one measure. The diagonal, in bold, is the best in each column.}
+  \label{tab:measures}
+\end{table}
+
+Table~\ref{tab:measures} shows that each portfolio wins in its own column, as
+it must: it is optimal for that measure. More interesting is the size of the
+differences. Minimising CVaR lowers the average loss in the worst 5\,\% of
+cases from \pct{\measureVarCVaR} to \pct{\measureCVaRCVaR}, but at the price of
+a volatility of \pct{\measureCVaRVol} instead of \pct{\measureVarVol}. The
+semi-deviation portfolio is close to the variance one, because the Student-$t$
+scenarios are symmetric. With fat tails it is the tail measure, CVaR, that
+picks a different portfolio.
+
+A caution: CVaR is estimated from the few scenarios in the tail, here 50 of
+1000. It is therefore much noisier than the variance, and an optimiser that
+minimises it fits that noise. The robust variant of Chapter~\ref{ch:estimation},
+\code{objective.\allowbreak MinimizeRobustCVaR}, protects against this by judging the
+portfolio under the worst distribution within a small distance of the
+scenarios.
+
+\section{Drawdowns}
+
+So far a scenario was one possible future. If instead the rows of the table
+are consecutive periods of a history, they form a path, and we can ask about
+the path: how far did the portfolio fall from its previous peak? The
+\emph{maximum drawdown} is the largest such fall. With cumulative returns
+$x_k = \sum_{s\le k} r_s\T\w$ (summed, not compounded, which keeps everything
+linear), it is $\max_k \bigl(\max_{s\le k} x_s - x_k\bigr)$.
+
+The running maximum is another kink, and it is removed with the same trick:
+variables $u_k$ with $u_k \ge u_{k-1}$, $u_k \ge x_k$ and $u_0 \ge 0$ track the
+peak, and the drawdown in period $k$ is $u_k - x_k$. Minimising the largest
+drawdown is then again a linear program. moFinOpt offers the maximum
+drawdown, the average drawdown, the conditional drawdown-at-risk (the mean of
+the worst drawdowns) and the ulcer index, each as an objective and as a limit.
+
+\example{ch05_drawdown}
+
+The scenarios are now five years of weekly returns, simulated in time order.
+Figure~\ref{fig:drawdown} shows the cumulative return paths of the two
+portfolios. The minimum-variance portfolio had a worst drawdown of
+\pct{\ddCalmMax}; the drawdown-minimising portfolio cut it to \pct{\ddShallowMax}.
+But it paid for that elsewhere: its weekly volatility is \pct{\ddShallowVol}
+instead of \pct{\ddCalmVol}, and its \emph{average} drawdown is higher,
+\pct{\ddShallowAvg} against \pct{\ddCalmAvg}.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[x=0.04cm,y=4cm,>=stealth]
+    \draw[->] (0,0) -- (275,0) node[right] {week};
+    \draw[->] (0,-0.2) -- (0,1.25) node[above] {cumulative return};
+    \foreach \x in {52,104,156,208,260} { \draw (\x,0) -- (\x,-0.03) node[below] {\small\x}; }
+    \foreach \y in {0.5,1} { \draw (0,\y) -- (-3,\y) node[left] {\small\pgfmathparse{100*\y}\pgfmathprintnumber[fixed,precision=0]{\pgfmathresult}\,\%}; }
+    \draw[black!55] plot file {figures/path_calm.dat};
+    \draw[code, thick] plot file {figures/path_shallow.dat};
+    \node[black!55, font=\small, right] at (262,1.11) {minimum variance};
+    \node[code, font=\small, right] at (262,0.96) {minimum drawdown};
+  \end{tikzpicture}
+  \caption{Cumulative (summed) returns of the two portfolios over the
+    simulated 260 weeks.}
+  \label{fig:drawdown}
+\end{figure}
+
+A drawdown is a statement about one particular path. Minimising the
+largest drawdown of a historical path optimises against one event, the worst
+stretch of that history, and there is no reason the next bad stretch will
+look the same. Drawdown objectives are best used with long histories, or as
+one limit among others rather than the only goal.
+
+\section{Summary}
+
+\begin{itemize}
+  \item A scenario model represents risk by a table of possible returns;
+    any statistic of the portfolio's return distribution becomes a function
+    of the weights.
+  \item CVaR, the average loss in the worst cases, is convex; value-at-risk
+    is not.
+  \item Kinks such as $\max(a,0)$, absolute values and running maxima are
+    removed by adding variables and linear constraints; CVaR and drawdown
+    problems become linear programs.
+  \item Different risk measures pick different portfolios; tail measures are
+    noisier to estimate than the variance.
+\end{itemize}

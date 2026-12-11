@@ -1,0 +1,185 @@
+\chapter{Estimation error and robustness}\label{ch:estimation}
+
+Everything so far assumed that we know the expected returns $\muv$ and the
+covariance $\Sigma$. We do not; we estimate them from data, and the estimates
+are noisy. This chapter shows how badly the noise hurts, why the optimiser
+makes it worse, and three remedies: better estimates, a principled way to mix
+data with judgement, and optimisation that plans for being wrong.
+
+\section{How noisy are expected returns?}
+
+The sample mean of $T$ independent returns with volatility $\sigma$ has a
+standard error of $\sigma/\sqrt{T}$ in the same time unit. For annual returns
+estimated from five years of data, a stock with a volatility of 40\,\% has an
+expected return known only to within about $40/\sqrt5 \approx 18$ percentage
+points. For S5, the most volatile of our stocks, the standard error is
+\pct{\meansStandardError}, almost half of its estimated expected return.
+Monthly data do not help: the standard error of a mean depends on the length of
+the history, not on how often it is sampled. Covariances are a different
+story: they \emph{do} become more precise with higher sampling frequency,
+which is why risk is much easier to estimate than return.
+
+\section{The optimiser amplifies errors}
+
+An optimiser looks for the assets with the best estimated trade-off between
+return and risk, and the assets that look best are disproportionately those
+whose returns were \emph{overestimated}. Michaud called mean-variance
+optimisation an ``error maximiser''~\cite{michaud1989} for this reason.
+
+The next example makes this concrete. We treat the data of
+Section~\ref{sec:data} as the truth, simulate five years of monthly returns
+from it, estimate the expected returns from the simulated history, and
+optimise with those estimates. Then we evaluate the resulting portfolio with
+the \emph{true} parameters and compare it with the portfolio we would have
+chosen had we known them.
+
+\example{ch09_means}
+
+With three different simulated histories, the largest error in an estimated
+mean reaches \pct{\meansErrorMax}. The portfolio optimal for the true
+parameters has a true objective value of \meansIdealValue; the portfolios built
+on estimates lose between \meansLossMin{} and \meansLossMax{} of it. The loss
+is not a flaw of the optimiser, which did exactly what it was asked. It is the
+price of acting on noisy inputs as if they were exact. The remedies below
+reduce it in different ways.
+
+\section{Better covariance estimates: shrinkage}
+
+The sample covariance is the natural estimate of $\Sigma$, but with few
+observations per parameter it is unreliable in a systematic way: its largest
+eigenvalues are too large and its smallest too small. The optimiser loves the
+smallest ones, because they describe portfolios that look almost riskless.
+\emph{Shrinkage} pulls the sample covariance towards a simple, stable
+target, such as a multiple of the identity or a matrix with constant
+correlation:
+\[
+  \hat\Sigma = (1-\delta)\, S + \delta\, \text{target}.
+\]
+Ledoit and Wolf~\cite{ledoit2004} showed how to choose the intensity $\delta$
+from the data so as to minimise the expected error. \code{estimate.\allowbreak ledoit\_wolf}
+does this and returns a risk model that can be optimised directly.
+
+\example{ch09_shrinkage}
+
+Here the shrinkage intensity is \shrinkIntensity. The minimum-variance
+portfolio built on the sample covariance promises a volatility of
+\pct{\shrinkSampleBelieved} and delivers, under the true covariance,
+\pct{\shrinkSampleActual}; built on the shrunk covariance it promises
+\pct{\shrinkLWBelieved} and delivers \pct{\shrinkLWActual}.
+The best possible, with the true covariance, is \pct{\minVol}. With only
+eight assets and sixty months the gain is modest; it grows quickly with the
+number of assets relative to the length of the history. The \code{estimate}
+module offers several other estimators: exponentially weighted covariances
+that adapt to changing volatility (\code{estimate.\allowbreak ewma}), statistical factor
+models (\code{estimate.\allowbreak pca\_factor\_model}) and shrinkage of the eigenvalues
+themselves.
+
+For expected returns, the classical shrinkage estimator is James and Stein's,
+\code{estimate.\allowbreak james\_stein}: it pulls each sample mean towards the average of
+all of them, by an amount that grows with the noise. When the true means are
+far apart, as in our data, the data justify little shrinkage, and the
+estimator leaves the sample means almost unchanged.
+
+\section{Mixing data and judgement: Black--Litterman}
+
+The Black--Litterman model~\cite{black1992} starts from a neutral prior and
+moves away from it only where the investor has a view. The prior is the set of
+expected returns that would make the market portfolio optimal, the
+\emph{implied returns} $\boldsymbol\pi = \delta\,\Sigma\,\w_{\text{mkt}}$,
+obtained by running mean-variance optimisation backwards. A view is a
+statement about a combination of returns, such as ``S5 will outperform S1 by
+10\,\% a year'', held with some confidence. The posterior is a precision-weighted
+average of prior and views.
+
+\example{ch09_views}
+
+With equal weights as the ``market'', the implied returns make the equally
+weighted portfolio optimal, so the prior portfolio holds
+\pct{\blPriorWeight} of each stock. The view moves the expected return of S5
+from \pct{\blPriorSFive} to \pct{\blPostSFive} and that of S1 from
+\pct{\blPriorSOne} to \pct{\blPostSOne}, and the portfolio responds: S5 rises to
+\pct{\blPostWeightSFive} and S1 falls to \pct{\blPostWeightSOne}. Every other
+position stays at \pct{\blPriorWeight}. This is the appeal of the method: views move the
+portfolio in the direction they point to, and the portfolio stays
+diversified.
+
+\emph{Entropy pooling}, introduced by Meucci~\cite{meucci2008}, does the same
+for scenario models. Instead of changing the scenarios, it changes their
+probabilities as little as possible, in the sense of relative entropy, so that
+the views hold.
+
+\example{ch09_entropy}
+
+The view caps the mean of S5 at 30\,\%, while the scenarios give it
+\pct{\epPriorSFive}; after reweighting it is \pct{\epPostSFive}, exactly at the
+cap. The new probabilities have a relative entropy of
+\epEntropy{} to the old ones, and the largest of them is
+$\epMaxProb/1000$, compared with $1/1000$ before: the scenarios in which S5
+did badly gain weight. The result is again a scenario model, so it can be
+optimised directly, here for the lowest CVaR. Finding the new probabilities is
+itself a convex optimisation problem, which \code{estimate.\allowbreak entropy\_pooling}
+solves.
+
+\section{Planning for being wrong: robust optimisation}
+
+Instead of improving the estimates, one can accept that they are uncertain
+and optimise for the worst case. Suppose we know only that the true expected
+returns lie in an \emph{uncertainty set} $U$ around the estimate $\muv_0$. A
+robust portfolio maximises the worst expected return over the set:
+\[
+  \text{maximise}\ \ \min_{\muv\in U}\ \muv\T\w - \tfrac{\gamma}{2}\w\T\Sigma\w .
+\]
+This looks like a much harder problem, an optimisation inside an
+optimisation, but for the usual sets the inner minimum has a closed form.
+
+\begin{idea}{Robust counterparts}
+For a \emph{box} $U = \{\muv : |\mu_i - \mu_{0,i}| \le \delta_i\}$ the worst
+case puts every return at the end of its interval that hurts the portfolio,
+and the worst expected return is $\muv_0\T\w - \sum_i \delta_i |w_i|$. For an
+\emph{ellipsoid} $U = \{\muv : (\muv-\muv_0)\T Q^{-1}(\muv-\muv_0) \le \kappa^2\}$,
+the shape of a confidence region of an estimate with covariance $Q$, the worst
+expected return is
+\[
+  \muv_0\T\w - \kappa\sqrt{\w\T Q\w}.
+\]
+Both are concave, so the robust problem is again convex: the uncertainty has
+become a penalty on the weights, larger for positions whose expected returns
+are less certain. Replacing an inner worst case by its closed form, the
+\emph{robust counterpart}, is the basic technique of robust optimisation.
+\end{idea}
+
+In moFinOpt the uncertainty set is passed as \code{uncertainty=} to the
+objectives and constraints that use expected returns.
+
+\example{ch09_robust}
+
+The ellipsoid describes the estimation error of means from five years of data,
+with $Q = \Sigma/5$. The robust portfolio holds \robRobHeld{} stocks instead of
+three, its largest position falls from \pct{\robNomLargest} to
+\pct{\robRobLargest}, its volatility from \pct{\robNomVol} to
+\pct{\robRobVol}, and its nominal expected return only from
+\pct{\robNomReturn} to \pct{\robRobReturn}. Robustness buys diversification
+for a small price in nominal return; the price is the insurance premium
+against an overestimated S6.
+
+The same idea applies to the other inputs. \code{risk.\allowbreak RobustFactorRiskModel}
+takes uncertain factor loadings and specific variances and measures the
+worst-case volatility; \code{objective.\allowbreak MinimizeRobustCVaR} evaluates CVaR under
+the worst distribution near the scenarios. Choosing the size of the set is the
+practitioner's judgement: \code{uncertainty.\allowbreak Ellipsoid.estimate} derives one
+from a return history and a confidence level.
+
+\section{Summary}
+
+\begin{itemize}
+  \item Expected returns are known only roughly; covariances much better. The
+    optimiser exploits estimation errors, so optimal portfolios are worse in
+    reality than on paper.
+  \item Shrinkage estimators (Ledoit--Wolf, James--Stein) trade a little bias
+    for much less noise.
+  \item Black--Litterman and entropy pooling combine a neutral prior with
+    explicit views.
+  \item Robust optimisation optimises the worst case over an uncertainty set;
+    for boxes and ellipsoids the worst case has a closed form, and the problem
+    stays convex.
+\end{itemize}

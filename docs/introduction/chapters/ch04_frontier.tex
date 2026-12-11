@@ -1,0 +1,180 @@
+\chapter{Trade-offs and the efficient frontier}\label{ch:frontier}
+
+An investor wants high return and low risk. These two goals conflict, and no
+single portfolio is best at both. This chapter is about optimising with
+several objectives at once, and about the one picture that summarises every
+sensible answer: the efficient frontier.
+
+\section{When there is more than one goal}
+
+Compare two portfolios $A$ and $B$. If $A$ has at least the expected return of
+$B$ and at most its risk, and is strictly better in one of the two, then $A$
+\emph{dominates} $B$: no investor who likes return and dislikes risk would
+prefer $B$. A portfolio that no feasible portfolio dominates is called
+\emph{efficient}, or \emph{Pareto optimal}, after the economist Vilfredo
+Pareto. The efficient portfolios, plotted by risk and return, form the
+\emph{efficient frontier}.
+
+Multi-objective problems do not have a single optimum; they have a frontier
+of optimal compromises, and the choice among them is the decision maker's.
+Optimisation can, however, find every point on the frontier, and there are two
+standard ways of turning the two goals into the single objective a solver
+needs.
+
+\begin{description}
+  \item[Weighting (scalarisation).] Combine the goals into one objective with
+    a weight: maximise $\muv\T\w - \frac{\gamma}{2}\w\T\Sigma\w$. Each
+    $\gamma > 0$ gives one efficient portfolio; small $\gamma$ favours return,
+    large $\gamma$ favours low risk.
+  \item[Constraining.] Optimise one goal and turn the other into a constraint:
+    maximise $\muv\T\w$ subject to $\sqrt{\w\T\Sigma\w} \le \sigma_{\max}$.
+    Each limit $\sigma_{\max}$ gives one efficient portfolio. (Equivalently,
+    minimise risk subject to $\muv\T\w \ge r_{\min}$.)
+\end{description}
+
+\begin{idea}{Weights and limits are two views of one frontier}
+In a convex problem the two methods trace the same frontier. The reason is
+duality, which we meet properly in Chapter~\ref{ch:solution}: the optimal
+solution of the constrained problem also solves the weighted problem for one
+particular weight, namely the \emph{price} of the risk limit at the optimum.
+A risk aversion is a price of risk, and a risk limit is a quantity of risk;
+specifying either one determines the other. In practice limits are easier to
+communicate (``volatility at most 12\,\%'') while weights are easier to
+optimise and combine with further penalties such as trading costs.
+\end{idea}
+
+\section{Tracing the frontier}
+
+To draw the frontier we solve the same problem for many values of $\gamma$.
+moFinOpt's \code{frontier} function does this efficiently: it builds the
+problem once, with $\gamma$ as a parameter, and re-solves it for each value,
+instead of building a new problem every time.
+
+\example{ch04_frontier}
+
+The forty risk aversions, spread between $0.5$ and $200$, produce the curve
+in Figure~\ref{fig:frontier}. At the risk-tolerant end ($\gamma=0.5$) the
+portfolio has a volatility of \pct{\frontierHighVol} and an expected return
+of \pct{\frontierHighRet}; at the risk-averse end it approaches the
+minimum-variance portfolio, with \pct{\frontierLowVol} and
+\pct{\frontierLowRet}. The second call traces points of the same frontier
+with volatility caps: at 25\,\% the best expected return is
+\pct{\capQuarterRet}, at 30\,\% it is \pct{\capThirtyRet}.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[x=46cm,y=17cm,>=stealth]
+    \draw[->] (0.19,0.04) -- (0.44,0.04) node[right] {volatility};
+    \draw[->] (0.19,0.04) -- (0.19,0.47) node[above] {expected return};
+    \foreach \x in {0.20,0.25,0.30,0.35,0.40} {
+      \draw (\x,0.04) -- (\x,0.034) node[below] {\small\pgfmathparse{100*\x}\pgfmathprintnumber[fixed,precision=0]{\pgfmathresult}\,\%};
+    }
+    \foreach \y in {0.1,0.2,0.3,0.4} {
+      \draw (0.19,\y) -- (0.187,\y) node[left] {\small\pgfmathparse{100*\y}\pgfmathprintnumber[fixed,precision=0]{\pgfmathresult}\,\%};
+    }
+    \draw[very thick, code] plot[smooth] file {figures/frontier.dat};
+    \foreach \v/\m/\n in {\dataVolOne/\dataMuOne/S1, \dataVolTwo/\dataMuTwo/S2,
+        \dataVolThree/\dataMuThree/S3, \dataVolFour/\dataMuFour/S4,
+        \dataVolFive/\dataMuFive/S5, \dataVolSix/\dataMuSix/S6,
+        \dataVolSeven/\dataMuSeven/S7, \dataVolEight/\dataMuEight/S8} {
+      \fill (\v/100,\m/100) circle (0.0012 and 0.0033);
+      \node[right, font=\scriptsize] at (\v/100,\m/100) {\n};
+    }
+    \fill[black!50] (\equalVol/100,\equalReturn/100) circle (0.0012 and 0.0033);
+    \node[below right, font=\scriptsize, black!60] at (\equalVol/100,\equalReturn/100) {equal weights};
+    \node[left, font=\scriptsize, code] at (\frontierLowVol/100,\frontierLowRet/100) {$\gamma=200$};
+    \node[below, font=\scriptsize, code] at (\frontierHighVol/100,\frontierHighRet/100) {$\gamma=0.5$};
+  \end{tikzpicture}
+  \caption{The efficient frontier of long-only, fully invested portfolios of
+    the eight stocks, with the stocks themselves and the equally weighted
+    portfolio.}
+  \label{fig:frontier}
+\end{figure}
+
+Several things are visible in the figure.
+\begin{itemize}
+  \item Every single stock lies below the frontier, most of them far below:
+    for each one there is a portfolio with the same risk and higher expected
+    return. The equally weighted portfolio is also inefficient.
+  \item The frontier is curved and \emph{concave}: each additional unit of
+    expected return costs more risk than the previous one. This is a general
+    consequence of convexity: the best return under a risk limit is a concave
+    function of the limit.
+  \item Extended to ever smaller risk aversions, the frontier ends in S5, the
+    stock with the highest expected return: without short selling or leverage
+    no portfolio can expect more than the best single asset.
+\end{itemize}
+
+\section{What the frontier portfolios hold}
+
+Figure~\ref{fig:frontierweights} shows the weights along the frontier. Read it
+from right to left. At the risky end the portfolio holds about
+\pct{\frontierHighSFive} in S5 and the rest in S6. As risk aversion grows,
+S6 takes over from S5, S7 joins, then S3, S2 and S8 for diversification, and
+finally S1 and S4, the stocks with the lowest expected returns, while S5, the
+most volatile one, drops out; along the way the portfolio holds up to
+\frontierMostHeld{} stocks. Weights
+enter and leave the portfolio at points where the no-short constraint of a
+stock switches between active and inactive; between such points the weights
+change linearly with the risk aversion's inverse.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[x=58cm,y=6cm,>=stealth]
+    \foreach \a/\c in {S1/blue!25, S2/blue!45, S3/blue!70, S4/orange!45,
+        S5/orange!80, S6/teal!35, S7/teal!60, S8/teal!85} {
+      \fill[\c, draw=white, line width=0.2pt] plot file {figures/weights_\a.dat} -- cycle;
+    }
+    \draw[->] (0.20,0) -- (0.385,0) node[right] {volatility};
+    \draw[->] (0.20,0) -- (0.20,1.08) node[above] {weight};
+    \foreach \x in {0.20,0.25,0.30,0.35} {
+      \draw (\x,0) -- (\x,-0.02) node[below] {\small\pgfmathparse{100*\x}\pgfmathprintnumber[fixed,precision=0]{\pgfmathresult}\,\%};
+    }
+    \foreach \y in {0,0.5,1} {
+      \draw (0.20,\y) -- (0.198,\y) node[left] {\small\pgfmathparse{100*\y}\pgfmathprintnumber[fixed,precision=0]{\pgfmathresult}\,\%};
+    }
+    \foreach \a/\c [count=\i] in {S1/blue!25, S2/blue!45, S3/blue!70, S4/orange!45,
+        S5/orange!80, S6/teal!35, S7/teal!60, S8/teal!85} {
+      \fill[\c] (0.39,{1.02-0.12*\i}) rectangle +(0.006,0.07);
+      \node[right, font=\scriptsize] at (0.396,{1.055-0.12*\i}) {\a};
+    }
+  \end{tikzpicture}
+  \caption{Weights of the frontier portfolios, stacked, against their
+    volatility. Blues: tech; oranges: energy; greens: health.}
+  \label{fig:frontierweights}
+\end{figure}
+
+The figure also shows the main weakness of mean-variance portfolios: away
+from the minimum-variance end they are concentrated, and their composition
+depends sensitively on the expected returns. If the estimate for S5 were a
+few points lower, the right half of the figure would look entirely
+different. Chapter~\ref{ch:estimation} returns to this.
+
+\section{Choosing a point}
+
+The frontier separates two questions that are often confused. Which
+portfolios are worth considering is a question of optimisation, and the
+answer is: only the efficient ones. Which efficient portfolio to hold is a
+question of preference, answered by a risk aversion, a risk budget, or a
+target return. Two further ideas help choose.
+\begin{itemize}
+  \item If the investor can also lend and borrow at a risk-free rate, the best
+    risky portfolio is the one with the highest Sharpe ratio, the tangency
+    portfolio of Chapter~\ref{ch:parity}; every investor then holds a mix of
+    it and cash.
+  \item Many investors think in terms of a risk budget, ``at most 12\,\%
+    volatility'', or a loss they could stomach. Those are constraints, and
+    \code{frontier(..., max\_volatilities=[...])} traces the frontier directly
+    in those terms.
+\end{itemize}
+
+\section{Summary}
+
+\begin{itemize}
+  \item With several goals there is no single optimum but a frontier of
+    efficient compromises; dominated portfolios should never be held.
+  \item A weighted objective and a constrained one trace the same frontier in
+    convex problems; the weight is the price of the constraint.
+  \item \code{frontier} re-solves one problem for many risk aversions or risk
+    limits, and returns one result per point.
+\end{itemize}

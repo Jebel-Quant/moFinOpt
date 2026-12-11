@@ -1,0 +1,102 @@
+\chapter{Planning over several periods}\label{ch:multiperiod}
+
+So far every decision was a single step: from the current holdings to a new
+portfolio. Real portfolios are rebalanced again and again, and a trade made
+today changes the starting point of every later decision. When trading is
+free this does not matter, since each period can be optimised on its own. When
+trading costs money and the forecasts change over time, it does.
+
+\section{The myopic trap}
+
+Suppose the forecast says that the expected returns will drift over the next
+six periods, so that today's favourites gradually become tomorrow's laggards.
+A \emph{myopic} investor optimises each period on its own: today it buys the
+current favourites, paying the costs, and over the following periods sells
+them again, paying again. An investor who sees the whole forecast would
+buy less of what it will soon sell, and start building the positions it will
+want later while trading is cheap.
+
+\section{One problem for all periods}
+
+Multi-period optimisation writes all periods into one problem. There is one
+set of weights per period, $\w_1,\dots,\w_T$, and the trades of period $t$
+are $\w_t - \w_{t-1}$, starting from the current holdings $\w_0$. The
+objective is the sum of the periods' objectives, each with its own forecast and
+its own trading costs:
+\[
+  \text{maximise}\ \ \sum_{t=1}^{T}\Bigl(\muv_t\T\w_t - \tfrac{\gamma}{2}\w_t\T\Sigma\w_t
+    - \text{cost}(\w_t - \w_{t-1})\Bigr),
+\]
+subject to each period's constraints. The problem is $T$ times larger than a
+single period, but it is still convex, and the solver handles it in one go.
+
+\begin{idea}{Plan, then act}
+The plan is optimal only for the forecast it was given, and the forecast will
+change. In practice one solves the multi-period problem, carries out only the
+first period's trades, and re-plans at the next period with new information.
+This is \emph{model predictive control}, the standard way to use multi-period
+optimisation; the later periods of the plan matter only because they shape
+the first decision. In moFinOpt, \code{plan.first} is that decision.
+\end{idea}
+
+\example{ch11_plan}
+
+\code{multiperiod.\allowbreak Period} bundles a risk model, an objective and constraints
+for one period, and \code{multiperiod.\allowbreak optimize} solves all of them together.
+The example compares the plan with the myopic sequence. Measured by the sum of
+the six periods' objectives, which is what the plan maximises, the plan scores
+\planValue{} against \greedyValue{} for the myopic investor. This must be so:
+the myopic sequence is one of the feasible plans, so the optimal plan can be
+no worse. It also trades less overall, a total turnover of
+\planTotalTurnover{} against \greedyTotalTurnover, and spreads its trades
+differently (Figure~\ref{fig:plan}): it trades less in the first period,
+\planFirstTurnover{} against \greedyFirstTurnover, because it knows that some
+of the positions the myopic investor buys now will have to be sold later.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[x=1.5cm,y=3.5cm,>=stealth]
+    \draw[->] (0.4,0) -- (6.8,0) node[right] {period};
+    \draw[->] (0.4,0) -- (0.4,1.2) node[above] {turnover};
+    \foreach \x in {1,...,6} { \node[below] at (\x,0) {\small\x}; }
+    \foreach \y in {0.5,1} { \draw (0.4,\y) -- (0.35,\y) node[left] {\small\y}; }
+    \begin{scope}[xshift=-0.17cm]
+      \draw[code, line width=7pt] plot[ycomb] file {figures/turnover_plan.dat};
+    \end{scope}
+    \begin{scope}[xshift=0.17cm]
+      \draw[black!35, line width=7pt] plot[ycomb] file {figures/turnover_myopic.dat};
+    \end{scope}
+    \fill[code] (5.3,1.12) rectangle +(0.2,0.05); \node[right, font=\small] at (5.5,1.145) {plan};
+    \fill[black!35] (5.3,1.0) rectangle +(0.2,0.05); \node[right, font=\small] at (5.5,1.025) {myopic};
+  \end{tikzpicture}
+  \caption{Turnover per period: the six-period plan against optimising one
+    period at a time.}
+  \label{fig:plan}
+\end{figure}
+
+\section{Ends and horizons}
+
+Two details shape a plan. The first is the end: without anything after the
+last period, the plan treats the final portfolio as if it would be held
+forever without cost. \code{multiperiod.\allowbreak optimize} accepts
+\code{terminal\_weights}, a portfolio the plan must end in, for example a
+benchmark the account will be handed back in. The second is the length of the
+horizon: a longer horizon lets the plan anticipate more, but forecasts become
+less reliable the further they look ahead, and the problem grows. A handful of
+periods, re-planned every period, is a common compromise.
+
+Each period can have its own risk model, objective and constraints, so the
+plan can include a known cash flow, a risk limit that tightens over time or a
+constraint that applies only at the end. One restriction applies: costs belong
+in the objectives, since \code{SelfFinancing} would make each period's budget
+depend on the previous period's trades in a way the plan does not model.
+
+\section{Summary}
+
+\begin{itemize}
+  \item With trading costs and changing forecasts, optimising one period at a
+    time is not optimal over several periods.
+  \item A multi-period plan is one convex problem with one set of weights per
+    period, linked by the trades between them.
+  \item Use the plan's first step, then re-plan: model predictive control.
+\end{itemize}

@@ -1,0 +1,300 @@
+\chapter{Optimisation in a nutshell}\label{ch:nutshell}
+
+This chapter introduces the vocabulary of optimisation on the smallest
+portfolio problem that is still interesting: two assets, one risk limit. Every
+concept here returns, at a larger scale, in the rest of the book.
+
+\section{Three ingredients}
+
+Every optimisation problem has the same three parts.
+\begin{description}
+  \item[Decision variables] are the numbers we are free to choose. In
+    portfolio problems they are the weights $\w$; later we will meet auxiliary
+    variables, such as the amount bought and sold of each asset, which the
+    library adds for us.
+  \item[An objective] is a single number computed from the decision variables
+    that we want to make as large (or as small) as possible: expected return,
+    variance, a combination of the two, a measure of tail loss.
+  \item[Constraints] are conditions the decision variables must satisfy: the
+    weights add up to one, no short positions, volatility at most 10\,\%.
+\end{description}
+A choice of the decision variables that satisfies every constraint is
+\emph{feasible}; the set of all feasible choices is the \emph{feasible set}. A
+feasible choice with the best objective value among all feasible choices is
+\emph{optimal}. The standard way to write a problem is
+\[
+  \begin{array}{ll}
+    \text{maximise}   & f(\w) \\
+    \text{subject to} & g_k(\w) \le b_k, \quad k = 1,\dots,m,
+  \end{array}
+\]
+with an objective $f$ and constraint functions $g_k$ with limits $b_k$. An
+equality $h(\w) = c$ is the pair of inequalities $h(\w) \le c$ and
+$-h(\w) \le -c$.
+
+Three things can go wrong. The constraints may contradict each other, so that
+no feasible choice exists: the problem is \emph{infeasible}. The objective may
+improve without limit along feasible choices, for instance expected return
+when short positions are unlimited: the problem is \emph{unbounded}. Or the
+best value may be approached but never reached, which cannot happen in the
+problems in this book, because their feasible sets are closed and bounded or
+their objectives penalise wandering off to infinity.
+
+\section{Two assets, drawn}
+
+An investor can hold bonds, expected to return 4\,\% a year with a volatility
+of 5\,\%, and stocks, expected to return 9\,\% with a volatility of 20\,\%. To
+keep the arithmetic simple the two are uncorrelated. The investor wants the
+highest expected return while keeping the volatility at or below 10\,\%, is
+fully invested and does not sell short. With $w_b$ and $w_s$ the weights of
+bonds and stocks the problem is
+\[
+  \begin{array}{ll}
+    \text{maximise}   & 0.04\,w_b + 0.09\,w_s \\
+    \text{subject to} & w_b + w_s = 1, \\
+                      & w_b \ge 0,\ w_s \ge 0, \\
+                      & \sqrt{(0.05\,w_b)^2 + (0.20\,w_s)^2} \le 0.10 .
+  \end{array}
+\]
+
+Figure~\ref{fig:plane} draws it. Each point of the plane is a pair
+$(w_b, w_s)$. The budget constraint allows only the diagonal line from $(1,0)$
+to $(0,1)$; the no-short constraints cut that line off at the axes; and the
+volatility limit allows only the inside of an ellipse, since
+$(0.05 w_b)^2 + (0.20 w_s)^2 \le 0.01$ is the same as
+$(w_b/2)^2 + (w_s/0.5)^2 \le 1$. The feasible set is what survives all three:
+the thick segment from the all-bond portfolio $(1, 0)$ up to the point where
+the line leaves the ellipse.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[x=6.5cm,y=6.5cm,>=stealth]
+    \begin{scope}
+      \clip (0,0) rectangle (1.15,1.15);
+      \fill[black!8] (0,0) ellipse [x radius=2, y radius=0.5];
+      \draw[black!40] (0,0) ellipse [x radius=2, y radius=0.5];
+      \foreach \c in {0.05, 0.075} {
+        \draw[dashed, black!45] (0, \c/0.09) -- (\c/0.04, 0);
+      }
+      \draw[dashed, code] (0, {\twoReturn/100/0.09}) -- ({\twoReturn/100/0.04}, 0);
+    \end{scope}
+    \draw[->] (0,0) -- (1.2,0) node[right] {$w_b$ (bonds)};
+    \draw[->] (0,0) -- (0,1.2) node[above] {$w_s$ (stocks)};
+    \foreach \t in {0.5, 1} {
+      \draw (\t,0) -- (\t,-0.015) node[below] {\small\t};
+      \draw (0,\t) -- (-0.015,\t) node[left] {\small\t};
+    }
+    \draw[black!50] (1,0) -- (0,1);
+    \draw[line width=2.5pt, code] (1,0) -- ({\twoBonds/100},{\twoStocks/100});
+    \fill[code] ({\twoBonds/100},{\twoStocks/100}) circle (0.012);
+    \node[code, above right, align=left, font=\small] at ({\twoBonds/100},{\twoStocks/100})
+      {optimum\\[-2pt] $(\twoBonds\,\%, \twoStocks\,\%)$};
+    \node[black!55, font=\small] at (0.25,0.2) {volatility $\le 10\,\%$};
+    \node[black!55, font=\small, align=center] at (0.95,0.95) {expected return\\[-2pt]increases $\nearrow$};
+  \end{tikzpicture}
+  \caption{The two-asset problem in the plane of weights. Grey: portfolios with
+    a volatility of at most 10\,\%. Grey line: fully invested portfolios. Thick
+    segment: the feasible set. Dashed: lines of equal expected return; the
+    blue one touches the feasible set at the optimum.}
+  \label{fig:plane}
+\end{figure}
+
+The dashed lines are \emph{contour lines} of the objective: along each, the
+expected return $0.04\,w_b + 0.09\,w_s$ is constant, and it increases towards
+the upper right. Solving the problem graphically means sliding a contour line
+up and to the right for as long as it still touches the feasible set. The last
+point it touches is the optimum: $\pct{\twoBonds}$ in bonds and
+$\pct{\twoStocks}$ in stocks, with an expected return of $\pct{\twoReturn}$.
+
+Notice where the optimum is: on the edge of the ellipse. At the optimum the
+volatility limit holds with equality; we say the constraint is \emph{active},
+or \emph{binding}. The no-short constraints, in contrast, are \emph{inactive}:
+the optimal weights are strictly positive, and removing those constraints
+would change nothing. This distinction is the seed of the most useful idea in
+this book. Only active constraints shape the answer, and each of them has a
+\emph{price}, the improvement in the objective we would get if it were relaxed
+a little. Chapter~\ref{ch:solution} shows how the solver reports these prices.
+
+\section{The same problem in risk and return}
+
+A second picture is the one investors usually draw. Every fully invested,
+long-only mix of the two assets has a volatility and an expected return; as
+the weight of bonds runs from $0$ to $1$ the pair traces the curve in
+Figure~\ref{fig:twocurve}. Moving from all stocks towards bonds first lowers
+the volatility \emph{and} only gradually lowers the return; the curve bends
+to the left because the two assets are uncorrelated, so mixing them cancels
+some risk. The left-most point is the \emph{minimum-variance} portfolio,
+about \pct{\twoMinVolBonds} bonds with a volatility of \pct{\twoMinVol}, lower
+than that of bonds alone. Below it the curve turns back: portfolios there
+have more risk \emph{and} less return than the minimum-variance portfolio, and
+no sensible investor would hold them. The upper branch is the efficient
+frontier of Chapter~\ref{ch:frontier} in miniature, and the optimum is where
+that branch crosses the 10\,\% line.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[x=55cm,y=110cm,>=stealth]
+    \draw[->] (0.03,0.035) -- (0.215,0.035) node[right] {volatility};
+    \draw[->] (0.03,0.035) -- (0.03,0.097) node[above] {expected return};
+    \foreach \x in {0.05,0.10,0.15,0.20} {
+      \draw (\x,0.035) -- (\x,0.0335) node[below] {\small\pgfmathparse{100*\x}\pgfmathprintnumber[fixed,precision=0]{\pgfmathresult}\,\%};
+    }
+    \foreach \y in {0.04,0.06,0.08} {
+      \draw (0.03,\y) -- (0.0285,\y) node[left] {\small\pgfmathparse{100*\y}\pgfmathprintnumber[fixed,precision=0]{\pgfmathresult}\,\%};
+    }
+    \fill[black!6] (0.03,0.035) rectangle (0.10,0.097);
+    \draw[dashed, black!50] (0.10,0.035) -- (0.10,0.097) node[above, font=\small] {risk limit};
+    \draw[thick, code] plot[smooth] file {figures/two_assets.dat};
+    \fill[code] ({\twoVol/100},{\twoReturn/100}) circle (0.0012 and 0.0006);
+    \node[code, right, font=\small] at ({\twoVol/100},{\twoReturn/100}) {optimum};
+    \fill[black] ({\twoMinVol/100},{0.04*\twoMinVolBonds/100 + 0.09*(1-\twoMinVolBonds/100)}) circle (0.0012 and 0.0006);
+    \node[right, font=\small] at ({\twoMinVol/100},{0.04*\twoMinVolBonds/100 + 0.09*(1-\twoMinVolBonds/100)}) {minimum variance};
+    \node[left, font=\small] at (0.2,0.09) {all stocks};
+    \node[below right, font=\small] at (0.05,0.04) {all bonds};
+  \end{tikzpicture}
+  \caption{Volatility and expected return of every fully invested, long-only
+    mix of bonds and stocks. Shaded: volatility at most 10\,\%.}
+  \label{fig:twocurve}
+\end{figure}
+
+\section{The same problem in moFinOpt}
+
+Here is the problem written for moFinOpt. You describe the three ingredients
+in financial terms: a \emph{risk model} that knows the covariance, an
+\emph{objective}, and a list of \emph{constraints}.
+
+\example{ch02_two_assets}
+
+The library turns this into the problem above, hands it to MOSEK, checks that
+the solver found a proven optimum, and returns the weights
+(\pct{\twoBonds} bonds, \pct{\twoStocks} stocks), the expected return
+(\pct{\twoReturn}) and the volatility, which is exactly at its limit of
+\pct{\twoVol}. Note that the risk limit, \code{model.\allowbreak max\_volatility(0.10)}, is
+created by the risk model itself: limits on risk belong to the model that
+measures the risk.
+
+\section{Convexity: why some problems are easy}
+
+The graphical method worked because the picture had a special shape. Two
+definitions capture it.
+
+A set is \emph{convex} if, with any two of its points, it contains the whole
+straight segment between them. The ellipse is convex; a line is convex; the
+intersection of convex sets is convex. A function $f$ is \emph{convex} if the
+segment between any two points of its graph lies on or above the graph,
+\[
+  f\bigl(\lambda \mathbf{x} + (1-\lambda)\mathbf{y}\bigr)
+  \le \lambda f(\mathbf{x}) + (1-\lambda) f(\mathbf{y})
+  \quad\text{for all } \lambda\in[0,1],
+\]
+and \emph{concave} if $-f$ is convex. A \emph{convex optimisation problem}
+minimises a convex function (or maximises a concave one) over a convex set,
+where the set is described by constraints $g_k(\w) \le b_k$ with convex $g_k$
+and equalities that are linear.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[x=1.5cm,y=1.5cm]
+    \begin{scope}
+      \draw[->] (-1.6,0) -- (1.7,0);
+      \draw[thick, code, domain=-1.4:1.4, samples=60] plot (\x, {0.9*\x*\x});
+      \draw[dashed] (-1.1,{0.9*1.21}) -- (0.9,{0.9*0.81});
+      \fill (-1.1,{0.9*1.21}) circle (1.5pt) (0.9,{0.9*0.81}) circle (1.5pt);
+      \fill[code] (0,0) circle (2pt);
+      \node[below, font=\small] at (0,-0.15) {the only minimum};
+      \node[font=\small] at (0,2.3) {convex};
+    \end{scope}
+    \begin{scope}[xshift=5.2cm,
+        declare function={g(\x) = 1.2*(\x*\x*\x*\x - 1.8*\x*\x) + 0.35*\x + 1.5;}]
+      \draw[->] (-1.6,0) -- (1.7,0);
+      \draw[thick, black!70, domain=-1.4:1.3, samples=80] plot (\x, {g(\x)});
+      \draw[dashed] (-0.987,{g(-0.987)}) -- (0.905,{g(0.905)});
+      \fill[code] (-0.987,{g(-0.987)}) circle (2pt);
+      \fill[black!60] (0.905,{g(0.905)}) circle (2pt);
+      \node[below, font=\small] at (-0.987,-0.15) {global minimum};
+      \node[below, font=\small, align=center] at (0.905,{g(0.905)-0.05}) {local\\[-2pt]minimum};
+      \node[font=\small] at (0,2.3) {not convex};
+    \end{scope}
+  \end{tikzpicture}
+  \caption{A convex function lies below each of its chords and has no minimum
+    but the global one. A function that is not convex can have chords below
+    its graph and minima that are only local.}
+  \label{fig:convex}
+\end{figure}
+
+\begin{idea}{Why convexity matters}
+In a convex problem every \emph{local} optimum, a feasible point that no
+nearby feasible point improves on, is a \emph{global} optimum. A solver
+therefore never has to search the whole feasible set: it can follow the
+improving direction from wherever it is, and when it can no longer improve, it
+is done. Even better, convex problems come with a matching \emph{dual}
+problem whose value bounds the best possible objective, so the solver can
+\emph{prove} that its answer is optimal by exhibiting a dual solution with the
+same value. Modern solvers handle convex problems with millions of variables,
+quickly and reliably. Problems that are not convex can have many local optima
+(Figure~\ref{fig:convex}), and finding the global one can take time that
+grows exponentially with the size of the problem.
+\end{idea}
+
+Most of what we need in portfolio optimisation is convex:
+\begin{itemize}
+  \item expected return $\muv\T\w$ and every other linear function, which is
+    both convex and concave;
+  \item linear constraints: budgets, position bounds, sector limits, limits on
+    exposure to a factor;
+  \item the variance $\w\T\Sigma\w$, because a covariance matrix is positive
+    semidefinite, and the volatility $\sqrt{\w\T\Sigma\w}$, which is a norm of
+    the weights;
+  \item absolute values and sums of them: turnover, gross leverage, trading
+    costs proportional to the amount traded;
+  \item tail measures such as the conditional value-at-risk of
+    Chapter~\ref{ch:measures}, and many more.
+\end{itemize}
+Some things that portfolio managers ask for are \emph{not} convex: a limit on
+the number of assets held, a minimum size for any position that is held,
+trading in whole lots, or the value-at-risk. A ratio such as the Sharpe ratio
+is not concave either. We will see that moFinOpt handles each of these, either
+by an exact reformulation into a convex problem (for the Sharpe ratio in
+Chapter~\ref{ch:parity}) or by an \emph{integer} model, whose cost we discuss
+in Chapter~\ref{ch:practice}.
+
+\section{How a solver finds the optimum}
+
+You never need to know how the solver works to use moFinOpt, but a rough idea
+helps when reading its output.
+
+MOSEK solves convex problems with an \emph{interior-point method}. Rather than
+walking along the boundary of the feasible set, as one does by hand, it
+replaces every inequality by a smooth barrier that grows to infinity at the
+boundary and solves a sequence of easier, smooth problems in which the barrier
+is gradually weakened. Their solutions trace a path through the inside of the
+feasible set that ends at the optimum. Each step is a Newton step, which
+needs the solution of one linear system; a few dozen steps usually suffice,
+almost independently of the size of the problem.
+
+At every step the method also improves a solution of the dual problem, whose
+value bounds the best achievable objective. The difference between the two
+values, the \emph{duality gap}, shrinks towards zero, and the method stops
+when it is smaller than a tolerance of about $10^{-8}$ in relative terms.
+That is why results are \emph{numerically} optimal: a weight the optimiser
+sets to zero may be reported as $2\cdot10^{-11}$, and a constraint at its limit
+may be exceeded by a similar amount. When the problem is infeasible, the
+method instead finds a \emph{certificate of infeasibility}: a weighted
+combination of the constraints that adds up to a contradiction such as
+$0 \ge 1$. Chapter~\ref{ch:solution} turns that certificate into a list of the
+rules that conflict.
+
+\section{Summary}
+
+\begin{itemize}
+  \item An optimisation problem has decision variables, an objective and
+    constraints. Feasible means all constraints hold; optimal means feasible and
+    best.
+  \item The optimum usually sits on the boundary of the feasible set, where some
+    constraints are active. Active constraints shape the answer; inactive ones
+    do not.
+  \item Convex problems are the tractable ones: any local optimum is global,
+    and the solver can prove optimality. Most portfolio models are convex.
+  \item In moFinOpt you state a risk model, an objective and a list of
+    constraints; the library builds and solves the problem and returns a result.
+\end{itemize}

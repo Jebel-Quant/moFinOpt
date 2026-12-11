@@ -1,0 +1,125 @@
+\chapter{First steps with moFinOpt}\label{ch:first}
+
+With the vocabulary in place we can solve a real problem: the mean-variance
+portfolio of Markowitz for the eight stocks of Section~\ref{sec:data}. This
+chapter also tours the parts of the library you will use in every program.
+
+\section{The shape of a moFinOpt program}
+
+A moFinOpt program imports four modules and one function:
+\begin{description}
+  \item[\code{risk}] holds risk models. A risk model knows how the assets move
+    together; the simplest, \code{risk.\allowbreak SampleCovariance}, is a covariance matrix
+    with asset labels. Risk models also measure the risk of a given portfolio
+    (\code{model.\allowbreak volatility(w)}) and create limits on it
+    (\code{model.\allowbreak max\_volatility(0.2)}).
+  \item[\code{objective}] holds objectives: \code{MaximizeReturn},
+    \code{MinimizeRisk}, \code{MeanVariance} and many more.
+  \item[\code{constraint}] holds rules such as \code{LongOnly},
+    \code{FullyInvested}, \code{PositionBounds} and \code{GroupLimits}.
+  \item[\code{estimate}] turns historical returns into risk models and
+    expected returns; it is the subject of Chapter~\ref{ch:estimation}.
+  \item[\code{optimize}] takes a risk model, an objective and a list of
+    constraints, and returns a \code{PortfolioResult}.
+\end{description}
+Objectives and constraints are written like function calls,
+\code{constraint.\allowbreak LongOnly()}, but they are small immutable objects that
+describe a rule; nothing is computed until \code{optimize} runs. They check
+their arguments immediately, so a negative risk aversion or a misspelt asset
+fails where you wrote it rather than deep inside the solver.
+
+Assets are identified by labels. Vectors that belong to assets, such as
+expected returns, bounds or current holdings, are given as dictionaries (or
+anything with \code{keys()}, such as a pandas Series) and matched to the risk
+model by label, or as plain arrays in the risk model's order. Results come
+back as plain dictionaries \code{\{label: value\}}.
+
+\section{The mean-variance portfolio}
+
+The mean-variance objective rewards expected return and penalises variance:
+\[
+  \text{maximise}\quad \muv\T\w - \frac{\gamma}{2}\,\w\T\Sigma\w .
+\]
+The \emph{risk aversion} $\gamma$ sets the exchange rate between the two: a
+portfolio with one unit more variance must earn $\gamma/2$ more expected return
+to be equally attractive. The objective is concave, since it is a linear term
+minus a convex one, so maximising it over the convex set of long-only, fully
+invested portfolios is a convex problem.
+
+\example{ch03_first_portfolio}
+
+With $\gamma = 4$ the optimal portfolio holds only \firstHeld{} of the eight
+stocks: \pct{\firstSSix} in S6, \pct{\firstSSeven} in S7 and \pct{\firstSFive}
+in S5. Its expected return is \pct{\firstReturn} at a volatility of
+\pct{\firstVol}. The other five weights are zero, up to the solver's tolerance.
+
+This concentrated answer is typical, and worth understanding. Look again at
+Table~\ref{tab:data}: S5, S6 and S7 have by far the highest expected returns.
+The objective trades return against risk, and at $\gamma=4$ the extra return
+of these three stocks outweighs the diversification the others would bring.
+The no-short constraint is \emph{active} for five stocks: the optimiser would
+like to hold \emph{negative} amounts of S1 or S4, whose expected returns are
+low, and is stopped at zero. Corner solutions like this one, where many
+inequality constraints are active, are the rule in optimisation, not the
+exception. We will see in Chapter~\ref{ch:solution} exactly how hard each of
+these constraints pushes.
+
+\section{Reading a result}
+
+\code{optimize} returns a \code{PortfolioResult}. Its most important fields
+are:
+\begin{center}
+  \begin{tabular}{ll}
+    \toprule
+    Field & Meaning \\
+    \midrule
+    \code{weights}           & \code{\{asset: weight\}}, in the risk model's order \\
+    \code{expected\_return}  & $\muv\T\w$, when the objective has expected returns \\
+    \code{volatility}        & $\sqrt{\w\T\Sigma\w}$ under the risk model \\
+    \code{net\_exposure}     & $\sum_i w_i$ \\
+    \code{gross\_leverage}   & $\sum_i |w_i|$ \\
+    \code{turnover}          & $\sum_i |w_i - w_i^0|$, against current holdings $\w^0$ \\
+    \code{status}            & \code{"optimal"}, or \code{"feasible"} if accepted early \\
+    \code{shadow\_prices}    & the price of each constraint (Chapter~\ref{ch:solution}) \\
+    \bottomrule
+  \end{tabular}
+\end{center}
+Other fields appear when they apply: the cash position and the trading costs
+(Chapter~\ref{ch:practice}), the factor exposures (Chapter~\ref{ch:factors}),
+the optimality gap of problems with integer decisions, and the Sharpe or
+diversification ratio for the objectives of Chapter~\ref{ch:parity}. If the solver cannot find an optimal
+portfolio, \code{optimize} raises an \code{OptimizationError} instead of
+returning something half-finished.
+
+\section{Minimum risk}
+
+The opposite extreme ignores expected returns altogether and asks for the
+least risky fully invested portfolio.
+
+\example{ch03_min_risk}
+
+The minimum-variance portfolio has a volatility of \pct{\minVol}, below that of
+every single stock and below the \pct{\equalVol} of the equally weighted
+portfolio. It holds \pct{\minVolSThree} in S3, the least volatile stock, and
+\pct{\minVolSFour} in S4, but \pct{\minVolSFive} in S5, the most volatile one.
+This portfolio needs only the covariance matrix, which can be estimated far
+more reliably than expected returns (Chapter~\ref{ch:estimation}); that is
+why minimum-variance and the other ``risk-based'' portfolios of
+Chapter~\ref{ch:parity} are popular in practice.
+
+The equally weighted portfolio expects \pct{\equalReturn}. Is the
+minimum-variance portfolio better? That depends on what the investor wants,
+and answering it requires looking at all the trade-offs at once, which is the
+subject of the next chapter.
+
+\section{Labels, arrays and the risk model}
+
+Two small points save time later. First, the same constraint and objective
+objects work with every risk model: \code{constraint.\allowbreak LongOnly()} does not care
+whether risk is measured by a covariance matrix, a factor model or a set of
+scenarios. You can therefore swap the risk model and keep the rest of the
+program. Second, limits on risk are methods of the risk model, as in
+\code{model.\allowbreak max\_volatility(0.10)}: the limit is tied to the model that
+measures the risk, and \code{optimize} refuses a limit created by a different
+model. This rules out a subtle mistake, limiting risk under one model while
+optimising under another.

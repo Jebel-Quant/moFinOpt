@@ -1,0 +1,110 @@
+\chapter{Investing against a benchmark}\label{ch:benchmark}
+
+Most professional portfolios are judged not by their return but by their
+return \emph{relative to a benchmark}, an index such as the S\&P\,500 or a
+policy mix of asset classes. The goal changes accordingly: beat the benchmark
+without straying too far from it. This last chapter shows that the tools of
+the previous chapters carry over almost unchanged.
+
+\section{Active weights and tracking error}
+
+With benchmark weights $\w_b$, the \emph{active weights} are $\w - \w_b$: what
+the portfolio holds more or less than the benchmark. The \emph{active return}
+is $\muv\T(\w - \w_b)$, and the risk of deviating from the benchmark is the
+\emph{tracking error}, the volatility of the active return:
+\[
+  \operatorname{TE}(\w) = \sqrt{(\w - \w_b)\T\Sigma(\w - \w_b)} .
+\]
+Everything about volatility applies to tracking error. It is convex. It can
+be limited with the risk model's method \code{max\_tracking\_error}, which takes
+the benchmark and the limit, or minimised with the objective
+\code{MinimizeActiveRisk}, which takes the benchmark. And with a factor model
+it splits into active factor exposures and active specific risk. The ratio of
+active return to tracking error is the \emph{information ratio}, the
+benchmark-relative counterpart of the Sharpe ratio.
+
+\section{An enhanced index}
+
+Here the benchmark is the equally weighted portfolio, with an expected return
+of \pct{\benchReturn}. The example maximises the expected return under three
+tracking-error budgets.
+
+\example{ch12_benchmark}
+
+\begin{table}[ht]
+  \centering
+  \begin{tabular}{lccc}
+    \toprule
+    Tracking error limit & 2\,\% & 5\,\% & 10\,\% \\
+    \midrule
+    Expected active return & \pct{\benchActiveTwo} & \pct{\benchActiveFive} & \pct{\benchActiveTen} \\
+    \bottomrule
+  \end{tabular}
+  \caption{The best expected active return for each tracking-error budget.}
+  \label{tab:bench}
+\end{table}
+
+Table~\ref{tab:bench} shows a nearly linear relationship: the expected active
+return grows almost in proportion to the tracking error, at an information
+ratio of about $1.2$. This is a property of the problem's geometry. Close to
+the benchmark, the no-short constraints are inactive, and the best active
+portfolio is a fixed direction scaled to the risk budget: twice the budget
+gives twice the active return. The relationship bends only once positions
+reach their bounds, when the benchmark's smaller holdings cannot be
+underweighted further.
+
+\section{Tracking a benchmark with scenarios}
+
+When the benchmark is not a portfolio of the same assets, for instance an
+index of thousands of stocks to be tracked with a few dozen, the covariance
+of the active return is not available directly. One then measures tracking
+error on returns instead: with a $T\times n$ matrix $R$ of historical or
+simulated asset returns and the benchmark's returns $\mathbf{r}_b$ in the same
+periods, the objective
+\[
+  \text{minimise}\ \ \lVert R\w - \mathbf{r}_b \rVert^2
+\]
+is a least-squares problem with portfolio constraints. The objective
+\code{MinimizeTrackingError}, which takes the scenarios and the benchmark's
+returns, solves it.
+Combined with \code{MaxPositions} from Chapter~\ref{ch:practice}, it builds a
+sparse tracking portfolio: the best $K$ stocks to replicate the index.
+Scenario models also offer linear versions of tracking error, based on the
+absolute or the downside deviations from the benchmark, for investors who
+mind underperformance more than outperformance.
+
+\section{Summary}
+
+\begin{itemize}
+  \item Benchmark-relative investing replaces weights by active weights,
+    return by active return and volatility by tracking error; the problems
+    stay convex.
+  \item Expected active return rises nearly linearly with the tracking-error
+    budget until bounds bind.
+  \item Without a common risk model, tracking error is measured on return
+    scenarios as a least-squares objective.
+\end{itemize}
+
+\chapter*{Where to go from here}
+\addcontentsline{toc}{chapter}{Where to go from here}
+
+You have now seen the main ideas of optimisation through the problems of
+portfolio construction: decision variables, objectives and constraints;
+feasibility and optimality; convexity and why it makes problems tractable;
+auxiliary variables that remove kinks; duality, shadow prices and
+certificates of infeasibility; trade-offs and frontiers; integer decisions and
+branch and bound; robust counterparts; and changes of variables. Each of these
+ideas is far more general than finance, and the same solver handles all of
+them.
+
+On the practical side, three habits will serve you well. Start simple, with
+a minimum-variance or risk-parity portfolio, and add constraints one at a time,
+checking the shadow prices to see what each costs. Treat expected returns with
+suspicion, and prefer shrinkage, views and robust formulations to raw
+estimates. And look at the result, not just the objective value: a portfolio
+that no person can explain is rarely one that a person will hold.
+
+The references in the bibliography lead further: Boyd and Vandenberghe for
+convex optimisation, the MOSEK Portfolio Optimization Cookbook for every
+model in this book and many more, and the original papers for the ideas we
+used.

@@ -24,13 +24,13 @@ import numpy as np
 
 from pymosek._bounds import check_non_negative
 from pymosek._problem import as_dict, check_labels, is_mapping, labels
+from pymosek.risk import GaussianMixture, ScenarioRiskModel
 from pymosek.uncertainty import _check_uncertainty, _repr, _worst_case_return
 
 if TYPE_CHECKING:
     from numpy.typing import ArrayLike, NDArray
 
     from pymosek._problem import Labels, Problem, Vector
-    from pymosek.risk import GaussianMixture, ScenarioRiskModel
     from pymosek.uncertainty import UncertaintySet
 
 
@@ -536,9 +536,6 @@ class MinimizeTrackingError(Objective):
 
 def _scenario_model(problem: Problem, who: str) -> ScenarioRiskModel:
     """``problem``'s risk model, which must be a ``risk.ScenarioRiskModel``."""
-    # Imported here: risk imports constraint, which imports this module.
-    from pymosek.risk import ScenarioRiskModel
-
     model = problem.risk_model
     if not isinstance(model, ScenarioRiskModel):
         msg = f"{who} needs a risk.ScenarioRiskModel, got {type(model).__name__}"
@@ -756,8 +753,6 @@ class MinimizeHuber(Objective):
 
 def _evar_bound(problem: Problem, confidence: float, who: str) -> mf.Expression:
     """The EVaR bound of ``problem``'s risk model (scenarios or a Gaussian mixture); refuse any other."""
-    from pymosek.risk import GaussianMixture, ScenarioRiskModel
-
     model = problem.risk_model
     if not isinstance(model, ScenarioRiskModel | GaussianMixture):
         msg = f"{who} needs a risk.ScenarioRiskModel or a risk.GaussianMixture, got {type(model).__name__}"
@@ -850,8 +845,6 @@ class MeanCVaR(Objective):
 
 def _scenario_semi_deviation(problem: Problem, target: float | None, who: str) -> mf.Expression:
     """The downside-deviation bound of ``problem``'s scenario risk model; refuse any other risk model."""
-    from pymosek.risk import ScenarioRiskModel
-
     model = problem.risk_model
     if not isinstance(model, ScenarioRiskModel):
         msg = f"{who} needs a risk.ScenarioRiskModel, got {type(model).__name__}"
@@ -921,8 +914,6 @@ class MeanSemiDeviation(Objective):
 
 def _gaussian_mixture(problem: Problem, who: str) -> GaussianMixture:
     """``problem``'s risk model if it is a ``risk.GaussianMixture``; refuse any other."""
-    from pymosek.risk import GaussianMixture
-
     model = problem.risk_model
     if not isinstance(model, GaussianMixture):
         msg = f"{who} needs a risk.GaussianMixture, got {type(model).__name__}"

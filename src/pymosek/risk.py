@@ -38,9 +38,9 @@ from pymosek._bounds import (
     check_factor_covariance,
     check_specific_variance,
 )
+from pymosek._constraint import Constraint
 from pymosek._linalg import psd_factor
 from pymosek._problem import Labels, Vector, align, labelled, labels
-from pymosek.constraint import Constraint
 
 if TYPE_CHECKING:
     from pymosek._problem import Problem

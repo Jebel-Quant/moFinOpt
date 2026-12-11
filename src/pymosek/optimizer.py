@@ -11,8 +11,9 @@ import mosek.fusion as mf
 import numpy as np
 from numpy.typing import NDArray
 
+from pymosek._constraint import Constraint, _homogeneous
 from pymosek._problem import Gradient, Limit, Problem, Vector, align, labelled
-from pymosek.constraint import Cash, Constraint, Custom, _homogeneous
+from pymosek.constraint import Cash, Custom
 from pymosek.errors import LicenseError, OptimizationError
 from pymosek.objective import MaximizeSharpe, MeanVariance, Objective, Penalized
 from pymosek.risk import FactorRiskModel, RiskModel, RobustFactorRiskModel

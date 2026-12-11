@@ -111,6 +111,17 @@ constraints, or a missing risk limit). A missing or expired MOSEK license raises
 `LicenseError`, a subclass of `OptimizationError`, which says where MOSEK looks for
 `mosek.lic`.
 
+#### What the constraints cost
+
+Every continuous result carries `shadow_prices`: for each limit, how much the
+optimal objective would gain per unit of relaxing it (raising an upper limit,
+lowering a lower one), keyed by the constraint's repr. A limit that does not bind
+costs nothing; `LongOnly`, `PositionBounds`, `GroupLimits` and `exposure_bounds`
+are priced per asset, group or factor. For a plain `MeanVariance` objective,
+`attribution` goes one step further (MOSEK Modeling Cookbook, section 8.5.2): it
+splits the optimal weights into the unconstrained optimum `Sigma^-1 mu / gamma`
+and one move per constraint. Both are `None` for problems with integer variables.
+
 #### Solver settings
 
 `optimize` and `frontier` take three keywords for hard mixed-integer problems

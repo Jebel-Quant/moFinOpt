@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import numbers
+from collections.abc import Hashable
 from typing import TYPE_CHECKING
 
 import mosek.fusion as mf
@@ -54,16 +55,29 @@ def check_non_negative(name: str, values: float | Vector | None, *, allow_scalar
         raise ValueError(msg)
 
 
-def bounded(problem: Problem, expr: mf.Expression, bound: Bound) -> None:
-    """Constrain a scalar expression to ``bound``."""
+def bounded(
+    problem: Problem,
+    expr: mf.Expression,
+    bound: Bound,
+    label: Hashable | None = None,
+    gradient: NDArray[np.float64] | None = None,
+) -> None:
+    """Constrain a scalar expression to ``bound``, as limits labelled ``label``.
+
+    ``gradient`` is the expression's (constant) gradient in the weights, when it is
+    linear in them.
+    """
+    labels = None if label is None else (label,)
+    rows = None if gradient is None else gradient[None, :]
+    slope = None if rows is None else (lambda _: rows)
     lower, upper = bound
     if lower is not None and upper is not None and lower == upper:
-        problem.constrain(expr, "==", float(lower))
+        problem.constrain(expr, "==", float(lower), labels=labels, gradient=slope)
         return
     if lower is not None:
-        problem.constrain(expr, ">=", float(lower))
+        problem.constrain(expr, ">=", float(lower), labels=labels, gradient=slope)
     if upper is not None:
-        problem.constrain(expr, "<=", float(upper))
+        problem.constrain(expr, "<=", float(upper), labels=labels, gradient=slope)
 
 
 def check_exposures(b: NDArray[np.float64], n_assets: int | None = None) -> None:

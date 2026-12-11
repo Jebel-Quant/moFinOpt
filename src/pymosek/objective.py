@@ -399,6 +399,77 @@ class MeanCVaR(Objective):
         return mf.Expr.sub(problem.expected_return(mu), mf.Expr.mul(float(self.risk_aversion), cvar))
 
 
+def _scenario_semi_deviation(problem: Problem, target: float | None, who: str) -> mf.Expression:
+    """The downside-deviation bound of ``problem``'s scenario risk model; refuse any other risk model."""
+    from pymosek.risk import ScenarioRiskModel
+
+    model = problem.risk_model
+    if not isinstance(model, ScenarioRiskModel):
+        msg = f"{who} needs a risk.ScenarioRiskModel, got {type(model).__name__}"
+        raise TypeError(msg)
+    return model._semi_deviation(problem, target)
+
+
+def _check_target(who: str, target: float | None) -> None:
+    """Require a finite target return, or ``None`` for the portfolio's mean."""
+    if target is not None and not math.isfinite(target):
+        msg = f"{who}: target must be a finite return or None (the portfolio mean), got {target!r}"
+        raise ValueError(msg)
+
+
+@dataclass(frozen=True)
+class MinimizeSemiDeviation(Objective):
+    """Minimise the downside deviation below ``target`` (MOSEK Portfolio Cookbook, section 8.1.2).
+
+    Only scenario returns below ``target`` count, or below the portfolio's mean return
+    when ``target`` is ``None``. Needs a ``risk.ScenarioRiskModel``; its
+    ``semi_deviation(w, target)`` evaluates the result. A quadratic cone over the
+    scenario shortfalls. Penalties added with ``+`` are in units of return.
+    """
+
+    target: float | None = None
+
+    def __post_init__(self) -> None:
+        """Require a finite target or ``None``."""
+        _check_target("MinimizeSemiDeviation", self.target)
+
+    def _maximizes(self) -> bool:
+        """The downside deviation is minimised."""
+        return False
+
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return the bound on the downside deviation, which the minimisation makes exact."""
+        return _scenario_semi_deviation(problem, self.target, "MinimizeSemiDeviation")
+
+
+@dataclass(frozen=True, eq=False)
+class MeanSemiDeviation(Objective):
+    """Maximise ``mu' w - risk_aversion * downside deviation`` (MOSEK Portfolio Cookbook, section 8.1.2).
+
+    The downside analogue of :class:`MeanVolatility`, with the same caveat: both terms
+    scale linearly with the weights, so pair it with a budget or leverage limit.
+    Needs a ``risk.ScenarioRiskModel``; ``target=None`` measures the shortfall below
+    the portfolio's mean return.
+    """
+
+    expected_returns: Vector
+    risk_aversion: float = 1.0
+    target: float | None = None
+
+    def __post_init__(self) -> None:
+        """Require a finite, non-negative risk aversion and a finite target or ``None``."""
+        if not (self.risk_aversion >= 0 and math.isfinite(self.risk_aversion)):
+            msg = "MeanSemiDeviation: risk_aversion must be finite and non-negative"
+            raise ValueError(msg)
+        _check_target("MeanSemiDeviation", self.target)
+
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return ``mu' w - delta * s``; maximising makes the bound ``s`` exact."""
+        mu = problem.align(self.expected_returns, "expected_returns")
+        bound = _scenario_semi_deviation(problem, self.target, "MeanSemiDeviation")
+        return mf.Expr.sub(problem.expected_return(mu), mf.Expr.mul(float(self.risk_aversion), bound))
+
+
 @dataclass(frozen=True, eq=False)
 class MeanVariance(Objective):
     """Maximise ``mu' w - (risk_aversion / 2) * variance``."""

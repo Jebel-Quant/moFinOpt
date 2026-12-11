@@ -408,3 +408,32 @@ class Problem:
             return mf.Expr.add(t, tail)
 
         return self.cached(f"cvar:{confidence!r}", build)
+
+    def semi_deviation(
+        self, returns: NDArray[np.float64], probabilities: NDArray[np.float64], target: float | None
+    ) -> mf.Variable:
+        """Variable ``s`` with ``s >= sqrt(sum_k p_k max(tau - r_k' w, 0)^2)``: the downside deviation.
+
+        ``tau`` is ``target``, or the portfolio's mean ``p' R w`` when ``target`` is
+        ``None`` (MOSEK Portfolio Cookbook, section 8.1.2, lower partial moment of order
+        two). The shortfalls ``u >= tau - R w``, ``u >= 0`` enter a quadratic cone
+        ``(s, diag(sqrt(p)) u) in Q``. One set of variables per target, shared by
+        objectives and limits.
+        """
+
+        def build() -> mf.Variable:
+            """Create the shortfalls ``u``, the bound ``s`` and their constraints."""
+            t = returns.shape[0]
+            outcomes = self.scenario_returns(returns)
+            if target is None:
+                reference = mf.Expr.repeat(mf.Expr.dot(probabilities, outcomes), t, 0)
+            else:
+                reference = mf.Expr.constTerm(t, target)
+            u = self.model.variable(t, mf.Domain.greaterThan(0.0))
+            self.model.constraint(mf.Expr.sub(u, mf.Expr.sub(reference, outcomes)), mf.Domain.greaterThan(0.0))
+            s = self.model.variable(1, mf.Domain.greaterThan(0.0))
+            weighted = mf.Expr.mulElm(np.sqrt(probabilities), u)
+            self.model.constraint(mf.Expr.vstack(s, weighted), mf.Domain.inQCone())
+            return s
+
+        return self.cached(f"semi_deviation:{target!r}", build)

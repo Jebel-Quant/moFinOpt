@@ -346,6 +346,16 @@ class _ExposureBounds(Constraint):
             bounded(problem, y.index(self.model.factors.index(factor)), bound)
 
 
+def _target(name: str, target: float | None) -> float | None:
+    """Require a finite target return, or ``None`` for the portfolio's mean."""
+    if target is None:
+        return None
+    if not np.isfinite(target):
+        msg = f"{name}: target must be a finite return or None (the portfolio mean), got {target!r}"
+        raise ValueError(msg)
+    return float(target)
+
+
 def _confidence(name: str, confidence: float) -> float:
     """Require a confidence level strictly between 0 and 1."""
     if not 0 < confidence < 1:
@@ -364,7 +374,9 @@ class ScenarioRiskModel(RiskModel):
     :meth:`max_volatility` work as usual. It also knows the conditional value at risk
     (MOSEK Portfolio Cookbook, section 8.2.2): :meth:`cvar` evaluates it,
     :meth:`max_cvar` limits it, and ``objective.MinimizeCVaR`` and
-    ``objective.MeanCVaR`` optimise it.
+    ``objective.MeanCVaR`` optimise it. Likewise the downside (semi-)deviation below a
+    target return (section 8.1.2): :meth:`semi_deviation`, :meth:`max_semi_deviation`,
+    ``objective.MinimizeSemiDeviation`` and ``objective.MeanSemiDeviation``.
 
     Args:
         scenarios: The ``T x n`` scenario returns, one row per scenario and one column
@@ -448,6 +460,28 @@ class ScenarioRiskModel(RiskModel):
         """Constraint: the portfolio's CVaR (see :meth:`cvar`) is at most ``limit`` (Cookbook, eq. 8.15)."""
         return _MaxCVaR(self, limit, confidence)
 
+    def semi_deviation(self, weights: Vector, target: float | None = None) -> float:
+        """Downside deviation ``sqrt(sum_k p_k max(tau - r_k' w, 0)^2)`` (Cookbook, section 8.1.2).
+
+        Only returns below ``tau`` count: ``tau`` is ``target``, or the portfolio's mean
+        return when ``target`` is ``None``. It is in units of return, like the
+        volatility, and for scenarios symmetric about the mean it is the volatility
+        divided by ``sqrt(2)``.
+        """
+        tau = _target("semi_deviation", target)
+        returns = self._scenarios @ self._weights(weights)
+        reference = self._probabilities @ returns if tau is None else tau
+        shortfall = np.maximum(reference - returns, 0.0)
+        return float(np.sqrt(self._probabilities @ shortfall**2))
+
+    def max_semi_deviation(self, limit: float, target: float | None = None) -> Constraint:
+        """Constraint: the portfolio's downside deviation (see :meth:`semi_deviation`) is at most ``limit``."""
+        return _MaxSemiDeviation(self, limit, target)
+
+    def _semi_deviation(self, problem: Problem, target: float | None) -> mf.Variable:
+        """Upper bound on the downside deviation below ``target``, built once per target."""
+        return problem.semi_deviation(self._scenarios, self._probabilities, target)
+
     def _cvar(self, problem: Problem, confidence: float) -> mf.Expression:
         """Upper bound on the CVaR at ``confidence`` (Rockafellar-Uryasev), built once per level."""
         return problem.cvar(self._scenarios, self._probabilities, confidence)
@@ -484,3 +518,28 @@ class _MaxCVaR(_MaxVolatility):
         self._check_model(problem)
         cvar = cast("ScenarioRiskModel", self.model)._cvar(problem, self.confidence)
         problem.model.constraint(cvar, mf.Domain.lessThan(self.limit))
+
+
+class _MaxSemiDeviation(_MaxVolatility):
+    """``downside deviation <= limit`` below a target, bound to the scenario model that created it."""
+
+    _name = "max_semi_deviation"
+
+    def __init__(self, model: ScenarioRiskModel, limit: float, target: float | None) -> None:
+        """Require a positive, finite limit and a finite target (or ``None``)."""
+        if not (limit > 0 and np.isfinite(limit)):
+            msg = "max_semi_deviation: limit must be positive and finite"
+            raise ValueError(msg)
+        self.model = model
+        self.limit = float(limit)
+        self.target = _target("max_semi_deviation", target)
+
+    def __repr__(self) -> str:
+        """Read like the call that made it."""
+        return f"ScenarioRiskModel.max_semi_deviation({self.limit!r}, target={self.target!r})"
+
+    def _apply(self, problem: Problem) -> None:
+        """Cap the downside deviation; refuse a limit made by a different model."""
+        self._check_model(problem)
+        bound = cast("ScenarioRiskModel", self.model)._semi_deviation(problem, self.target)
+        problem.model.constraint(bound, mf.Domain.lessThan(self.limit))

@@ -1,0 +1,22 @@
+"""Chapter 7 with pyMosek: maximise alpha with a 5% limit on the ex-ante tracking error."""
+
+# start
+import numpy as np
+from pymosek import constraint, objective, optimize, risk
+
+from cookbook_data import EQUAL, MU, SIGMA
+
+model = risk.SampleCovariance(SIGMA)
+result = optimize(
+    model,
+    objective.MaximizeReturn(MU),
+    [
+        constraint.FullyInvested(),
+        constraint.LongOnly(),
+        model.max_tracking_error(EQUAL, 0.05),
+    ],
+)
+print(model.tracking_error(result.weights, EQUAL))  # 0.05: the limit binds
+# end
+weights = np.array(list(result.weights.values()))
+value = result.expected_return

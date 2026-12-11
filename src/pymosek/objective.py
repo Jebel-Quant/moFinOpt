@@ -568,6 +568,25 @@ class MeanMAD(Objective):
 
 
 @dataclass(frozen=True)
+class MinimizeMaxDrawdown(Objective):
+    """Minimise the maximum drawdown of the cumulative return path (MOSEK Modeling Cookbook, 2.2.7).
+
+    The scenarios of a ``risk.ScenarioRiskModel`` are read as consecutive periods (see
+    its ``drawdown``). The problem is linear. Pair it with a budget, as with
+    ``MinimizeRisk``, and usually with ``constraint.MinReturn``: holding nothing has no
+    drawdown.
+    """
+
+    def _maximizes(self) -> bool:
+        """The drawdown is minimised."""
+        return False
+
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return the drawdown bound, which the minimisation makes exact."""
+        return _scenario_model(problem, "MinimizeMaxDrawdown")._drawdown(problem)
+
+
+@dataclass(frozen=True)
 class MinimizeAlphaShortfall(Objective):
     """Minimise the alpha-shortfall of the portfolio return (MOSEK Portfolio Cookbook, eq. 8.4).
 

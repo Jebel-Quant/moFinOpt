@@ -36,6 +36,11 @@ page.
 
 The chapters most useful alongside pyMosek:
 
+- [2 Linear optimization](https://docs.mosek.com/modeling-cookbook/linear.html):
+  the [drawdown](https://docs.mosek.com/modeling-cookbook/linear.html#drawdown) model
+  of section 2.2.7 (eq. 2.13) is `ScenarioRiskModel.max_drawdown(limit)` and
+  `objective.MinimizeMaxDrawdown()`, on the scenarios read as a time-ordered path of
+  summed returns; `model.drawdown(w)` evaluates it.
 - [3 Conic quadratic optimization](https://docs.mosek.com/modeling-cookbook/cqo.html):
   the quadratic and rotated quadratic cones behind every risk constraint and the
   variance term.

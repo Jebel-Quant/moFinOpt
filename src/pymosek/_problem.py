@@ -745,6 +745,37 @@ class Problem:
 
         return self.cached(f"downside_tracking_error:{benchmark.tobytes().hex()}", build)
 
+    def drawdown(self, returns: NDArray[np.float64]) -> mf.Variable:
+        """Variable ``d`` bounding the maximum drawdown of the cumulative return path from above.
+
+        The rows of ``returns`` are periods in time order. The path is
+        ``x_k = sum_{s <= k} r_s' w`` (summed, not compounded), starting from
+        ``x_0 = 0``, and a cash position earns ``rate * cash`` each period. MOSEK
+        Modeling Cookbook, section 2.2.7, eq. 2.13: running maxima ``u`` with
+        ``u_1 >= 0``, ``u_k >= u_{k-1}``, ``u_k >= x_k`` and ``u_k - x_k <= d``. Any
+        feasible ``u`` lies above the true running maximum, so ``d`` is at least the
+        drawdown, and equal to it once minimised or capped. Linear; built once.
+        """
+
+        def build() -> mf.Variable:
+            """Create the running maxima ``u``, the bound ``d`` and their linear constraints."""
+            t = returns.shape[0]
+            path = mf.Expr.mul(mf.Matrix.dense(np.cumsum(returns, axis=0)), self.weights)
+            if self.cash is not None:
+                periods = self.cash_rate * np.arange(1.0, t + 1.0)
+                path = mf.Expr.add(path, mf.Expr.mulElm(periods, mf.Expr.repeat(self.cash, t, 0)))
+            u = self.model.variable(t, mf.Domain.unbounded())
+            d = self.model.variable(1, mf.Domain.greaterThan(0.0))
+            self.model.constraint(u.index(0), mf.Domain.greaterThan(0.0))
+            if t > 1:
+                self.model.constraint(mf.Expr.sub(u.slice(1, t), u.slice(0, t - 1)), mf.Domain.greaterThan(0.0))
+            self.model.constraint(mf.Expr.sub(u, path), mf.Domain.greaterThan(0.0))
+            gap = mf.Expr.sub(mf.Expr.sub(u, path), mf.Expr.repeat(d, t, 0))
+            self.model.constraint(gap, mf.Domain.lessThan(0.0))
+            return d
+
+        return self.cached("drawdown", build)
+
     def alpha_shortfall(
         self, returns: NDArray[np.float64], probabilities: NDArray[np.float64], alpha: float
     ) -> mf.Expression:

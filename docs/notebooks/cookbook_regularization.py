@@ -42,6 +42,11 @@ with app.setup:
     )
     X0 = dict.fromkeys(ASSETS, 1 / len(ASSETS))  # section 12.3 starts from equal weights
     DELTA = 2.0
+    # Cookbook, section 5.5.1: the single-factor (SPY) decomposition G = [beta * s_M, sqrt(theta)].
+    MARKET_LOADING = np.array([0.174, 0.189, 0.171, 0.180, 0.274, 0.225, 0.221, 0.191])
+    SPECIFIC_VOL = np.array([0.253, 0.205, 0.181, 0.190, 0.314, 0.201, 0.218, 0.213])
+    # Section 12.3 prints only the optimal weights of its example.
+    COOKBOOK_12_3 = dict(zip(ASSETS, [0.0900, 0.1667, 0.1681, 0.1712, 0.0481, 0.1014, 0.1173, 0.1373], strict=True))
 
 
 @app.cell
@@ -68,11 +73,11 @@ def intro():
         subtracted from a maximised objective, e.g.
         `objective.MeanVariance(mu, delta) - objective.L1Penalty(lam, target=x0)`.
 
-        **Not covered yet:** the objective of the cookbook's example (12.3), which
-        minimises the tracking error $\lVert R^\top x - r_{bm}\rVert_2^2$ to SPY over return
-        scenarios. pyMosek has no scenario-based tracking objective. So this notebook
-        attaches the same penalties, with the same starting point $x_0 = \mathbf{1}/N$,
-        to the long-only mean-variance problem of chapter 2 with $\delta = 2$.
+        The first part attaches these penalties, with the cookbook's starting point
+        $x_0 = \mathbf{1}/N$, to the long-only mean-variance problem of chapter 2 with
+        $\delta = 2$. The second part is the cookbook's own example (12.3): index
+        tracking as least squares over return scenarios,
+        `objective.MinimizeTrackingError`.
         """
     )
 
@@ -135,6 +140,114 @@ def trades(runs, strengths):
             ),
         ]
     )
+    return
+
+
+@app.cell
+def tracking_intro():
+    """Introduce the section 12.3 example."""
+    mo.md(
+        r"""
+        ## Section 12.3: index tracking with trading costs
+
+        Section 12.1.3 writes index tracking as constrained least squares: with return
+        scenarios $R$ (one column per scenario) and the benchmark's returns $r_{bm}$,
+        minimise $\lVert R^\top x - r_{bm}\rVert_2^2$ over long-only, fully invested $x$
+        (eq. 12.9). Section 12.3 adds the LASSO and 3/2 penalties on the trade from
+        $x_0 = \mathbf 1/N$, with $\lambda_1 = \lambda_2 = 10^{-4}$ (eq. 12.18):
+
+        ```python
+        goal = (
+            objective.MinimizeTrackingError(scenarios, benchmark, assets=ASSETS)
+            + objective.L1Penalty(1e-4, target=x0)
+            + objective.MarketImpact(1e-4)
+        )
+        optimize(model, goal, long_only, initial_weights=x0)
+        ```
+
+        `scenarios` has one row per scenario and one column per asset, the layout of a
+        returns table. The risk model only names the assets and reports the
+        volatility; the scenarios alone decide the portfolio.
+
+        **The cookbook's numbers can't be reproduced exactly.** It samples its
+        scenarios from the section 3.4 log-return model of the eight stocks and SPY,
+        with no random seed, and doesn't print SPY's parameters. So this example draws
+        seeded one-year scenarios from the cookbook's single-factor SPY model of
+        section 5.5.1: stock $i$ returns $\mu_i + g_i z + \sigma_i \varepsilon_i$ and SPY
+        returns $\mu_M + s_M z$, with the stocks' $\mu$ from section 2.4 and the loadings
+        $g_i$ and specific volatilities $\sigma_i$ from section 5.5.1. SPY's
+        $\mu_M = 15\%$ and $s_M = 18\%$ are assumptions of this notebook. As in the
+        cookbook, scenarios and benchmark are scaled by $1/\sqrt{T-1}$.
+        """
+    )
+
+
+@app.cell
+def scenarios():
+    """Seeded one-year return scenarios for the eight stocks and SPY."""
+    _rng = np.random.default_rng(12)
+    _t = 2000
+    _z = _rng.standard_normal(_t)
+    _stocks = np.array(list(MU.values())) + np.outer(_z, MARKET_LOADING)
+    _stocks = _stocks + _rng.standard_normal((_t, len(ASSETS))) * SPECIFIC_VOL
+    _spy = 0.15 + 0.18 * _z
+    _scale = np.sqrt(_t - 1)
+    tracking_returns, tracking_benchmark = _stocks / _scale, _spy / _scale
+    return tracking_benchmark, tracking_returns
+
+
+@app.cell
+def tracking(model, tracking_benchmark, tracking_returns):
+    """Minimum tracking error, without and with the section 12.3 penalties."""
+    _long_only = [constraint.FullyInvested(), constraint.LongOnly()]
+    _track = objective.MinimizeTrackingError(tracking_returns, tracking_benchmark, assets=ASSETS)
+    _goals = {
+        "tracking error only": _track,
+        "with penalties (12.18)": _track + objective.L1Penalty(1e-4, target=X0) + objective.MarketImpact(1e-4),
+    }
+    tracked = {_name: optimize(model, _goal, _long_only, initial_weights=X0) for _name, _goal in _goals.items()}
+
+    def _tracking_error(weights):
+        """Tracking error ``||R w - r_bm||``: with the 1/sqrt(T-1) scaling, the root-mean-square one-year gap."""
+        _w = np.array([weights[_a] for _a in ASSETS])
+        return float(np.linalg.norm(tracking_returns @ _w - tracking_benchmark))
+
+    _table = pd.DataFrame({_name: _r.weights for _name, _r in tracked.items()})
+    _table["cookbook 12.3"] = COOKBOOK_12_3
+    _summary = pd.DataFrame(
+        {
+            _name: {"tracking error": _tracking_error(_r.weights), "turnover from 1/N": _r.turnover}
+            for _name, _r in tracked.items()
+        }
+    )
+    mo.vstack(
+        [
+            mo.md("### Weights"),
+            _table.round(4) + 0.0,
+            _summary.round(4),
+            mo.md(
+                r"""
+                At $\lambda_1 = \lambda_2 = 10^{-4}$ the penalties are small next to the
+                tracking error: they pull the portfolio only slightly towards
+                $x_0 = \mathbf 1/N$, and turnover drops a little. The weights differ from
+                the cookbook's last column, because the scenarios do. Like the cookbook's,
+                they give the least weight to stock 5, which has the highest specific
+                risk.
+                """
+            ),
+        ]
+    )
+    return (tracked,)
+
+
+@app.cell
+def tracking_checks(tracked):
+    """The tracking portfolios are long-only, fully invested, and the penalties cut turnover."""
+    for _result in tracked.values():
+        assert abs(sum(_result.weights.values()) - 1.0) < 1e-6
+        assert min(_result.weights.values()) > -1e-6
+    _plain, _penalised = tracked["tracking error only"], tracked["with penalties (12.18)"]
+    assert _penalised.turnover <= _plain.turnover + 1e-6
     return
 
 

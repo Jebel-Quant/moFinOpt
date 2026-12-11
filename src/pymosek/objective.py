@@ -14,18 +14,20 @@ from __future__ import annotations
 
 import math
 from abc import ABC, abstractmethod
+from collections.abc import Hashable, Iterable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import mosek.fusion as mf
 import numpy as np
 
 from pymosek._bounds import check_non_negative
+from pymosek._problem import check_labels, labels
 
 if TYPE_CHECKING:
-    from numpy.typing import NDArray
+    from numpy.typing import ArrayLike, NDArray
 
-    from pymosek._problem import Problem, Vector
+    from pymosek._problem import Labels, Problem, Vector
 
 
 class Penalty(ABC):
@@ -251,6 +253,78 @@ class MinimizeRisk(Objective):
     def _expression(self, problem: Problem) -> mf.Expression:
         """Return the volatility bound ``t``."""
         return problem.volatility()
+
+
+@dataclass(frozen=True, eq=False)
+class MinimizeTrackingError(Objective):
+    """Track a benchmark over return scenarios: minimise ``||R w - r_bm||^2``.
+
+    Index tracking as constrained least squares (MOSEK Portfolio Cookbook, section
+    12.1.3, eq. 12.9). ``scenarios`` is a ``T x n`` array of asset returns, one row
+    per scenario (a date, say) and one column per asset; ``benchmark`` holds the
+    benchmark's return in each of the ``T`` scenarios. ``assets`` labels the columns
+    and is matched against the risk model's assets (every asset required); without
+    it the columns are taken in the risk model's order. A cash position earns its
+    rate in every scenario.
+
+    The objective is the plain sum of squares, as in the cookbook. Divide both
+    ``scenarios`` and ``benchmark`` by ``sqrt(T - 1)`` to make it a sample tracking
+    variance, which keeps penalty strengths comparable across sample sizes. Add
+    penalties with ``+``: ``MinimizeTrackingError(R, r) + L1Penalty(lam, target=x0) +
+    MarketImpact(lam)`` is the cookbook's eq. 12.18 (with ``initial_weights=x0``).
+
+    The risk model only defines the assets and reports the volatility: the scenarios
+    alone decide the portfolio.
+    """
+
+    scenarios: ArrayLike
+    benchmark: ArrayLike
+    assets: Iterable[Hashable] | None = None
+
+    def __post_init__(self) -> None:
+        """Require a finite ``T x n`` scenario matrix, a matching benchmark and unique labels."""
+        scenarios = np.asarray(self.scenarios, dtype=np.float64)
+        if scenarios.ndim != 2 or 0 in scenarios.shape:
+            msg = f"MinimizeTrackingError: scenarios must be a non-empty T x n matrix, got shape {scenarios.shape}"
+            raise ValueError(msg)
+        benchmark = np.asarray(self.benchmark, dtype=np.float64)
+        if benchmark.shape != (scenarios.shape[0],):
+            msg = (
+                f"MinimizeTrackingError: benchmark must have one return per scenario ({scenarios.shape[0]}), "
+                f"got shape {benchmark.shape}"
+            )
+            raise ValueError(msg)
+        if not (np.isfinite(scenarios).all() and np.isfinite(benchmark).all()):
+            msg = "MinimizeTrackingError: scenarios and benchmark must be finite"
+            raise ValueError(msg)
+        object.__setattr__(self, "scenarios", scenarios)
+        object.__setattr__(self, "benchmark", benchmark)
+        if self.assets is not None:
+            object.__setattr__(self, "assets", labels(self.assets, scenarios.shape[1], "MinimizeTrackingError: asset"))
+
+    def _maximizes(self) -> bool:
+        """Tracking error is minimised."""
+        return False
+
+    def _columns(self, problem: Problem) -> NDArray[np.float64]:
+        """The scenario matrix with its columns in the risk model's asset order."""
+        scenarios = cast("NDArray[np.float64]", self.scenarios)
+        n = len(problem.assets)
+        if self.assets is None:
+            if scenarios.shape[1] != n:
+                msg = f"MinimizeTrackingError: scenarios must have one column per asset ({n}), got {scenarios.shape[1]}"
+                raise ValueError(msg)
+            return scenarios
+        given = cast("Labels", self.assets)
+        check_labels(given, problem.assets, "MinimizeTrackingError.assets")
+        column = {label: index for index, label in enumerate(given)}
+        return scenarios[:, [column[asset] for asset in problem.assets]]
+
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return ``s`` with ``s >= ||R w - r_bm||^2`` (a rotated quadratic cone)."""
+        benchmark = cast("NDArray[np.float64]", self.benchmark)
+        residual = mf.Expr.sub(problem.scenario_returns(self._columns(problem)), benchmark)
+        return problem.squared_norm(residual)
 
 
 @dataclass(frozen=True, eq=False)

@@ -332,6 +332,36 @@ class MinReturn(Constraint):
         problem.model.constraint(problem.expected_return(mu), mf.Domain.greaterThan(float(self.target)))
 
 
+@dataclass(frozen=True, eq=False)
+class BetaBounds(Constraint):
+    """Bounds on the portfolio beta ``beta' w``, either side ``None`` for open.
+
+    ``beta`` holds each asset's beta to the benchmark: a mapping from asset to beta
+    (every asset required) or an array in asset order. The cookbook's active beta
+    bounds ``l <= beta' w - 1 <= u`` (section 7.3, eq. 7.7) are
+    ``BetaBounds(beta, lower=1 + l, upper=1 + u)``. With a cash position the cash has
+    beta zero.
+    """
+
+    beta: Vector
+    lower: float | None = None
+    upper: float | None = None
+
+    def __post_init__(self) -> None:
+        """Require finite betas and a valid ``(lower, upper)`` pair."""
+        check_bound("BetaBounds", (self.lower, self.upper))
+        raw = list(as_dict(self.beta).values()) if is_mapping(self.beta) else self.beta
+        array = np.asarray(raw, dtype=np.float64)
+        if array.ndim != 1 or array.size == 0 or not np.isfinite(array).all():
+            msg = "BetaBounds: beta must be a non-empty, finite vector"
+            raise ValueError(msg)
+
+    def _apply(self, problem: Problem) -> None:
+        """Add ``lower <= beta' w <= upper``."""
+        beta = problem.align(self.beta, "BetaBounds.beta")
+        bounded(problem, mf.Expr.dot(beta, problem.weights), (self.lower, self.upper))
+
+
 @dataclass(frozen=True)
 class MaxTurnover(Constraint):
     """Turnover ``sum(|w - initial_weights|)`` is at most ``limit``.

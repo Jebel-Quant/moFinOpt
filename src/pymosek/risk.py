@@ -4,6 +4,7 @@ A risk model knows how risky a portfolio is. It also owns the risk-related limit
 which it hands out as constraints for :func:`pymosek.optimize`:
 
 - ``model.max_volatility(0.10)``: expected standard deviation at most 10%;
+- ``model.max_tracking_error(benchmark, 0.02)``: volatility of ``w - benchmark`` at most 2%;
 - ``factor_model.exposure_bounds({"market": (0, 0)})``: factor exposure limits;
 - ``scenario_model.max_cvar(0.05)``: conditional value at risk at most 5%;
 - ``mixture_model.max_evar(0.08)``: entropic value at risk at most 8%.
@@ -106,9 +107,45 @@ class RiskModel(ABC):
         """Constraint: the portfolio's volatility under this model is at most ``limit``."""
         return _MaxVolatility(self, limit)
 
+    def _benchmark(self, benchmark_weights: Vector) -> NDArray[np.float64]:
+        """Align benchmark weights onto the model's assets; they must be finite."""
+        benchmark = align(benchmark_weights, self._assets, "benchmark_weights")
+        if not np.all(np.isfinite(benchmark)):
+            msg = "benchmark_weights must be finite"
+            raise ValueError(msg)
+        return benchmark
+
+    def tracking_error(self, weights: Vector, benchmark_weights: Vector) -> float:
+        """Ex-ante tracking error ``sqrt((w - w_bm)' Sigma (w - w_bm))`` (Cookbook, section 7.2).
+
+        The volatility of the active weights ``w - w_bm``: how far the portfolio's
+        return is expected to stray from the benchmark's.
+
+        >>> import numpy as np
+        >>> from pymosek import risk
+        >>> model = risk.SampleCovariance(np.diag([0.04, 0.09]))
+        >>> round(model.tracking_error([0.6, 0.4], [0.5, 0.5]), 4)
+        0.0361
+        """
+        return self.volatility(self._weights(weights) - self._benchmark(benchmark_weights))
+
+    def max_tracking_error(self, benchmark_weights: Vector, limit: float) -> Constraint:
+        """Constraint: the tracking error (see :meth:`tracking_error`) is at most ``limit`` (Cookbook, eq. 7.5)."""
+        return _MaxTrackingError(self, benchmark_weights, limit)
+
     @abstractmethod
     def _risk_vector(self, problem: Problem) -> mf.Expression:
         """Affine expression in ``problem.weights`` whose norm is the volatility."""
+
+    def _active_risk_vector(self, problem: Problem, benchmark: NDArray[np.float64]) -> mf.Expression:
+        """Affine expression whose norm is the volatility of ``w - benchmark``.
+
+        This default factors :meth:`covariance` (a dense ``n x n`` factor), so a new
+        risk model needs nothing more than ``covariance`` and ``_risk_vector``; the
+        built-in models override it to reuse their own structure.
+        """
+        g = psd_factor(self.covariance())
+        return mf.Expr.mul(mf.Matrix.dense(g.T), mf.Expr.sub(problem.weights, benchmark))
 
 
 class _MaxVolatility(Constraint):
@@ -141,6 +178,26 @@ class _MaxVolatility(Constraint):
         problem.cap_volatility(self.limit)
 
 
+class _MaxTrackingError(_MaxVolatility):
+    """``tracking error <= limit``, bound to the risk model that created it."""
+
+    _name = "max_tracking_error"
+
+    def __init__(self, model: RiskModel, benchmark_weights: Vector, limit: float) -> None:
+        """Require a positive limit and benchmark weights that match the model's assets."""
+        super().__init__(model, limit)
+        self.benchmark = model._benchmark(benchmark_weights)
+
+    def __repr__(self) -> str:
+        """Read like the call that made it, the benchmark shortened to ``...``."""
+        return f"{type(self.model).__name__}.{self._name}(..., {self.limit!r})"
+
+    def _apply(self, problem: Problem) -> None:
+        """Cap the tracking error; refuse a limit made by a different model."""
+        self._check_model(problem)
+        problem.cap_tracking_error(self.benchmark, self.limit)
+
+
 class SampleCovariance(RiskModel):
     """Risk from a full covariance matrix.
 
@@ -167,6 +224,10 @@ class SampleCovariance(RiskModel):
     def _risk_vector(self, problem: Problem) -> mf.Expression:
         """``G' w`` with ``Sigma = G G'``."""
         return mf.Expr.mul(mf.Matrix.dense(self._g.T), problem.weights)
+
+    def _active_risk_vector(self, problem: Problem, benchmark: NDArray[np.float64]) -> mf.Expression:
+        """``G' (w - w_bm)``."""
+        return mf.Expr.mul(mf.Matrix.dense(self._g.T), mf.Expr.sub(problem.weights, benchmark))
 
 
 class FactorRiskModel(RiskModel):
@@ -290,6 +351,14 @@ class FactorRiskModel(RiskModel):
     def _risk_vector(self, problem: Problem) -> mf.Expression:
         """``(L' y, sqrt(d) * w)``: the factor and specific parts stacked."""
         return mf.Expr.vstack(self._factor_risk_vector(problem), self._specific_risk_vector(problem))
+
+    def _active_risk_vector(self, problem: Problem, benchmark: NDArray[np.float64]) -> mf.Expression:
+        """``(L' (y - B' w_bm), sqrt(d) * (w - w_bm))``: the active factor and specific parts (Cookbook, eq. 7.6)."""
+        active_exposure = mf.Expr.sub(self._factor_exposure(problem), self._b.T @ benchmark)
+        return mf.Expr.vstack(
+            mf.Expr.mul(mf.Matrix.dense(self._chol_t), active_exposure),
+            mf.Expr.mulElm(np.sqrt(self._d), mf.Expr.sub(problem.weights, benchmark)),
+        )
 
 
 class _MaxFactorVolatility(_MaxVolatility):
@@ -614,6 +683,10 @@ class ScenarioRiskModel(RiskModel):
     def _risk_vector(self, problem: Problem) -> mf.Expression:
         """``diag(sqrt(p)) (R - m) w``, whose norm is the scenario volatility."""
         return mf.Expr.mul(mf.Matrix.dense(self._centred), problem.weights)
+
+    def _active_risk_vector(self, problem: Problem, benchmark: NDArray[np.float64]) -> mf.Expression:
+        """``diag(sqrt(p)) (R - m) (w - w_bm)``."""
+        return mf.Expr.mul(mf.Matrix.dense(self._centred), mf.Expr.sub(problem.weights, benchmark))
 
 
 class _MaxMAD(_MaxVolatility):
@@ -941,6 +1014,10 @@ class GaussianMixture(RiskModel):
     def _risk_vector(self, problem: Problem) -> mf.Expression:
         """``G' w`` with ``G G'`` the mixture covariance."""
         return mf.Expr.mul(mf.Matrix.dense(self._g.T), problem.weights)
+
+    def _active_risk_vector(self, problem: Problem, benchmark: NDArray[np.float64]) -> mf.Expression:
+        """``G' (w - w_bm)``."""
+        return mf.Expr.mul(mf.Matrix.dense(self._g.T), mf.Expr.sub(problem.weights, benchmark))
 
 
 def _risk_aversion(name: str, risk_aversion: float) -> float:

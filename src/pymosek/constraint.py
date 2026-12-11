@@ -309,7 +309,7 @@ class MaxTopHoldings(Constraint):
         x = problem.gross() if self.absolute else problem.weights
         t = problem.model.variable(1, mf.Domain.unbounded())
         u = problem.model.variable(n, mf.Domain.greaterThan(0.0))
-        problem.model.constraint(mf.Expr.sub(mf.Expr.add(u, mf.Var.repeat(t, n)), x), mf.Domain.greaterThan(0.0))
+        problem.model.constraint(mf.Expr.sub(mf.Expr.add(u, mf.Expr.repeat(t, n, 0)), x), mf.Domain.greaterThan(0.0))
         problem.constrain(mf.Expr.add(mf.Expr.mul(float(self.count), t), mf.Expr.sum(u)), "<=", float(self.limit))
 
 

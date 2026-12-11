@@ -282,7 +282,7 @@ class Problem:
         if self.scale is None:
             self.limit(expr, domain(bounds[rows]), side, labels=labels, gradient=gradient)
             return
-        scaled = mf.Expr.mulElm(bounds[rows], mf.Var.repeat(self.scale, int(rows.size)))
+        scaled = mf.Expr.mulElm(bounds[rows], mf.Expr.repeat(self.scale, int(rows.size), 0))
         self.limit(mf.Expr.sub(expr, scaled), domain(0.0), side, labels=labels, gradient=gradient)
 
     def declare_bounds(self, lower: NDArray[np.float64], upper: NDArray[np.float64]) -> None:
@@ -720,7 +720,7 @@ class Problem:
         )
         self.model.constraint(mf.Expr.vstack([mf.Expr.mul(0.5, sigma), tau, radius]), mf.Domain.inRotatedQCone())
         slack = mf.Expr.mul(
-            0.5, mf.Expr.sub(mf.Var.repeat(phi, k), mf.Expr.mulElm(eigenvalues, mf.Var.repeat(sigma, k)))
+            0.5, mf.Expr.sub(mf.Expr.repeat(phi, k, 0), mf.Expr.mulElm(eigenvalues, mf.Expr.repeat(sigma, k, 0)))
         )
         self.model.constraint(mf.Expr.hstack([slack, u, w]), mf.Domain.inRotatedQCone())
         return phi

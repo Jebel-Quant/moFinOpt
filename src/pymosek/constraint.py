@@ -7,6 +7,9 @@ limit fails where it is written, not at solve time.
 Risk limits are not here: they belong to the risk model
 (``model.max_volatility(0.10)``, ``factor_model.exposure_bounds({...})``).
 
+For a constraint pyMosek does not offer, :class:`Custom` hands you the MOSEK Fusion
+model and the weights variable while the problem is built.
+
 >>> from pymosek import constraint
 >>> constraint.MaxTurnover(0.2)
 MaxTurnover(limit=0.2)
@@ -17,7 +20,7 @@ from __future__ import annotations
 import math
 import numbers
 from abc import ABC, abstractmethod
-from collections.abc import Hashable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, TypeGuard, cast
 
@@ -29,6 +32,8 @@ from pymosek._problem import as_dict, is_mapping
 from pymosek.objective import MarketImpact, TradingCost
 
 if TYPE_CHECKING:
+    from numpy.typing import NDArray
+
     from pymosek._problem import Problem, Vector
 
 
@@ -481,3 +486,85 @@ class GroupLimits(Constraint):
         for group, bound in self.bounds.items():
             members = [i for i, member in enumerate(membership) if not _is_missing(member) and member == group]
             bounded(problem, mf.Expr.sum(problem.weights.pick(members)), bound)
+
+
+class FusionContext:
+    """The MOSEK Fusion model being built, as handed to a :class:`Custom` function.
+
+    It is only valid during that call: the model is disposed once it is solved.
+    """
+
+    def __init__(self, problem: Problem) -> None:
+        """Wrap the internal problem; only the members below are public."""
+        self._problem = problem
+
+    @property
+    def model(self) -> mf.Model:
+        """The ``mosek.fusion.Model``; add constraints and variables to it."""
+        return self._problem.model
+
+    @property
+    def weights(self) -> mf.Variable:
+        """The weights variable: one entry per asset, in :attr:`assets` order."""
+        return self._problem.weights
+
+    @property
+    def assets(self) -> tuple[Hashable, ...]:
+        """The asset labels, in the order of :attr:`weights`."""
+        return self._problem.assets
+
+    @property
+    def cash(self) -> mf.Variable | None:
+        """The cash position (a one-entry variable) if :class:`Cash` is in the list, else ``None``."""
+        return self._problem.cash
+
+    @property
+    def initial_weights(self) -> NDArray[np.float64] | None:
+        """The current holdings passed as ``initial_weights=``, in :attr:`assets` order; else ``None``."""
+        return None if self._problem.initial is None else self._problem.initial.copy()
+
+    def align(self, values: Vector, name: str = "values") -> NDArray[np.float64]:
+        """Per-asset ``values`` (a mapping by label, every asset required, or an array) in :attr:`assets` order."""
+        return self._problem.align(values, name)
+
+
+@dataclass(frozen=True)
+class Custom(Constraint):
+    """Add your own MOSEK Fusion constraints: ``function(context)`` runs once while the model is built.
+
+    ``context`` is a :class:`FusionContext` with the Fusion ``model``, the ``weights``
+    variable, the ``assets``, the ``cash`` position and the ``initial_weights`` (when
+    given), and ``align`` to put a per-asset mapping into asset order. For example, a
+    floor on the portfolio's average ESG score::
+
+        import mosek.fusion as mf
+
+        def esg_floor(context):
+            scores = context.align(esg_scores, "esg_scores")
+            context.model.constraint(mf.Expr.dot(scores, context.weights), mf.Domain.greaterThan(0.6))
+
+        optimize(risk_model, objective.MeanVariance(mu), [*long_only, constraint.Custom(esg_floor)])
+
+    With :func:`pymosek.frontier` the function runs once and every point satisfies it.
+    Add constraints (and any variables they need) only: don't solve the model or set its
+    objective. ``PortfolioResult`` reports the usual statistics, not your own variables.
+    Exceptions raised by ``function`` propagate unchanged.
+
+    >>> from pymosek import constraint
+    >>> def nothing(context):
+    ...     pass
+    >>> constraint.Custom(nothing).function.__name__
+    'nothing'
+    """
+
+    function: Callable[[FusionContext], object]
+
+    def __post_init__(self) -> None:
+        """Require a callable."""
+        if not callable(self.function):
+            msg = f"Custom: function must be callable, got {type(self.function).__name__}"
+            raise TypeError(msg)
+
+    def _apply(self, problem: Problem) -> None:
+        """Call ``function`` with a public view of ``problem``."""
+        self.function(FusionContext(problem))

@@ -40,6 +40,8 @@ src/pymosek/      # the package (src layout)
                   #   first: budgets count it via Problem.total_weight, objectives earn it via Problem.expected_return)
                   #   SelfFinancing (weights + cash + costs = total; needs Cash; result charges the exact cost and
                   #   returns any solver overpayment to cash)
+                  #   Custom(function): the public Fusion escape hatch; function(FusionContext) runs once per
+                  #   build with model, weights, assets, cash, initial_weights and align
   optimizer.py    # optimize(risk_model, objective, constraints, *, initial_weights=None) -> PortfolioResult;
                   #   OptimizationError on failure. frontier(..., risk_aversions= | max_volatilities=) builds once
                   #   and re-solves with the value as a Fusion parameter (Problem.parameters)
@@ -67,7 +69,7 @@ examples/         # compare_factor_formulations.py: size + timing of both factor
 ## High-level API rules
 
 - Users write `risk.X(...)`, `objective.X(...)` and `constraint.X(...)`. Only the modules are exported from `pymosek`, not their individual names.
-- Cones live **only** in `_problem.py` and in each `RiskModel._risk_vector`. A new risk model implements `covariance()` and `_risk_vector(problem)` and nothing else.
+- Cones live **only** in `_problem.py` and in each `RiskModel._risk_vector`. That's for the library's own code: users write Fusion only through `constraint.Custom`, whose `FusionContext` is the one public view of the model being built. A new risk model implements `covariance()` and `_risk_vector(problem)` and nothing else.
 - Constraint and objective names are CapWords but are called like functions. They're frozen dataclasses because the template's ruff enables N802. Validate arguments in `__post_init__`, so mistakes fail at the call site.
 - Risk-related limits are methods on the risk model, bound to it; `optimize` refuses a limit made by a different model.
 - No pandas in `src/`: it isn't a runtime dependency (it's in the `dev` group for the notebooks). Matrices are arrays, labelled by `assets=`/`factors=` (default `0..n-1`, stored as tuples). Per-asset vectors are a `Mapping` (anything with `keys()`, so a `pd.Series` works too), aligned by label with an exact asset match required, or a positional array. Use `_problem.align`. Results (`weights`, `factor_exposures`) are plain `{label: float}` dicts in model order.

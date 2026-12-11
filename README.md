@@ -95,7 +95,7 @@ from stock-specific bets within a 10% volatility limit:
 |---|---|
 | `risk` | `SampleCovariance(cov, assets=...)`, `FactorRiskModel(B, F, d, assets=..., factors=...)`. Their limits are `model.max_volatility(limit)` and, for factor models, `model.exposure_bounds({factor: (lo, hi)})`, `model.max_factor_volatility(limit)` and `model.max_specific_volatility(limit)`; `model.factor_volatility(w)` and `model.specific_volatility(w)` split a portfolio's risk. |
 | `objective` | `MaximizeReturn(mu)`, `MinimizeRisk()`, `MeanVariance(mu, risk_aversion)` (variance penalty), `MeanVolatility(mu, risk_aversion)` (volatility penalty), `MinimizeTrackingError(scenarios, benchmark, assets=None)` (least-squares index tracking over `T x n` return scenarios). Penalties `L1Penalty(strength, target=None)` and `L2Penalty(strength, target=None)`, and the transaction costs `TradingCost(buy, sell=None)` and `MarketImpact(coefficient, exponent=1.5)`, are subtracted from a maximised objective (`MeanVariance(mu, 2) - TradingCost(0.001)`) or added to a minimised one (`MinimizeRisk() + L2Penalty(0.1)`). |
-| `constraint` | `LongOnly()`, `FullyInvested()`, `Budget(total)`, `CashNeutral()`, `MaxLeverage(limit, margins=None)`, `PositionBounds(lower, upper)`, `GroupLimits(groups, bounds)`, `MaxTopHoldings(count, limit)`, `MaxConcentration(limit)`, `MaxTurnover(limit)`, `MinReturn(mu, target)`, `MaxShort(limit)` (total short), `Collateral(ratio)` (shorts at most `ratio` times longs, `0 <= ratio <= 1`), `Cash(rate, lower=0, upper=None)` for a risk-free position that budget constraints count and return objectives earn interest on, and `SelfFinancing(costs, total=1)`, which replaces `FullyInvested` to pay `TradingCost`/`MarketImpact` out of the portfolio (needs `Cash`) |
+| `constraint` | `LongOnly()`, `FullyInvested()`, `Budget(total)`, `CashNeutral()`, `MaxLeverage(limit, margins=None)`, `PositionBounds(lower, upper)`, `GroupLimits(groups, bounds)`, `MaxTopHoldings(count, limit)`, `MaxConcentration(limit)`, `MaxTurnover(limit)`, `MinReturn(mu, target)`, `MaxShort(limit)` (total short), `Collateral(ratio)` (shorts at most `ratio` times longs, `0 <= ratio <= 1`), `Cash(rate, lower=0, upper=None)` for a risk-free position that budget constraints count and return objectives earn interest on, `SelfFinancing(costs, total=1)`, which replaces `FullyInvested` to pay `TradingCost`/`MarketImpact` out of the portfolio (needs `Cash`), and `Custom(function)` to add your own MOSEK Fusion constraints |
 
 `optimize` returns a `PortfolioResult` with `weights` (a `{asset: weight}` dict),
 `expected_return`, `volatility`, `gross_leverage`, `net_exposure` and, for factor
@@ -149,6 +149,31 @@ re-solves it for each value, instead of rebuilding it each time:
 ```
 
 `examples/frontier_timing.py` compares it with calling `optimize` once per point.
+
+#### Custom constraints (MOSEK Fusion)
+
+For a constraint pyMosek doesn't offer, `constraint.Custom(function)` hands you the
+MOSEK Fusion model while it is built. `function` gets a context with the Fusion
+`model`, the `weights` variable, the `assets`, the `cash` position and the
+`initial_weights` (when given), and `align` to put a `{ticker: value}` dict into asset
+order. Here a floor on the average ESG score raises it from 0.54 to 0.65:
+
+```pycon
+>>> import mosek.fusion as mf
+>>> esg = {"AAA": 0.3, "BBB": 0.9, "CCC": 0.6, "DDD": 0.8}
+>>> def esg_floor(context):
+...     scores = context.align(esg, "esg")
+...     context.model.constraint(mf.Expr.dot(scores, context.weights), mf.Domain.greaterThan(0.65))
+>>> goal = objective.MeanVariance(expected_returns, risk_aversion=4.0)
+>>> unconstrained = optimize(risk_model, goal, long_only)
+>>> floored = optimize(risk_model, goal, [*long_only, constraint.Custom(esg_floor)])
+>>> [round(sum(esg[a] * w for a, w in p.weights.items()), 2) for p in (unconstrained, floored)]
+[0.54, 0.65]
+
+```
+
+The function runs once per model, so with `frontier` every point satisfies it. Add
+constraints and variables only; don't solve the model or set its objective.
 
 `examples/long_only_markowitz.py` and `examples/cash_neutral_factor.py` rebuild the
 two cone-level functions below with this API. The tests check that they give the

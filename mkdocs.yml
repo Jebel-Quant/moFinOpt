@@ -12,6 +12,7 @@ nav:
   - MOSEK guide: guide.md
   - Comparison: comparison.md
   - API reference: api.md
+  - Logging: logging.md
   - Using MOSEK with an LLM: llm.md
   - Development:
       - Rhiza: development/rhiza.md

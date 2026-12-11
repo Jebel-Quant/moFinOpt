@@ -15,11 +15,16 @@ The cone-level examples ``long_only_markowitz`` and ``cash_neutral_factor_portfo
 remain available.
 """
 
+import logging
+
 from mofinopt import constraint, estimate, multiperiod, objective, risk, uncertainty
 from mofinopt.errors import LicenseError, OptimizationError
 from mofinopt.factor import cash_neutral_factor_portfolio
 from mofinopt.optimizer import PortfolioResult, frontier, optimize, risk_budgeting
 from mofinopt.portfolio import long_only_markowitz
+
+# A library never configures logging; the application adds handlers (see docs/logging.md).
+logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
     "LicenseError",

@@ -138,6 +138,17 @@ says how far from proven it is. For problems with integer variables the result
 always carries `mip_gap`; for continuous problems it is `None` and `status` is
 `"optimal"`, so the defaults change nothing there.
 
+#### Logging
+
+moFinOpt logs through the standard `logging` module under the `mofinopt` logger and
+configures nothing itself. At `INFO` it writes one record per solve (status, solver
+time, model size), at `WARNING` the recoverable surprises (a re-solve without
+presolve, an accepted unproven integer solution), and at `DEBUG` what each
+constraint added; `mofinopt.solver` at `DEBUG` carries MOSEK's own log. Results are
+never logged. Every record has a `run_id`, also on `PortfolioResult.run_id`, and an
+`event` for structured handlers; see [docs/logging.md](docs/logging.md) for the
+fields and recipes.
+
 #### Rebalancing
 
 Pass the current holdings as `initial_weights=`. With `risk_model` and `long_only`

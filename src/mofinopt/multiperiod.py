@@ -33,6 +33,7 @@ it does not move into positions that are expensive to leave.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
@@ -40,6 +41,7 @@ import mosek.fusion as mf
 import numpy as np
 from numpy.typing import NDArray
 
+from mofinopt._logging import fields, run
 from mofinopt._problem import Problem, Vector, align
 from mofinopt.constraint import Constraint, SelfFinancing
 from mofinopt.objective import Objective, _Ratio
@@ -55,6 +57,8 @@ from mofinopt.optimizer import (
     _solved_weights,
 )
 from mofinopt.risk import RiskModel
+
+_log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, eq=False)
@@ -146,7 +150,7 @@ def optimize(
     assets = periods[0].risk_model.assets
     terminal = None if terminal_weights is None else align(terminal_weights, assets, "terminal_weights")
 
-    with mf.Model("mofinopt-multiperiod") as model:
+    with run(), mf.Model("mofinopt-multiperiod") as model:
         lists = [list(period.constraints) for period in periods]
         problems = _build_plan(model, periods, lists, initial_weights, terminal)
 
@@ -155,6 +159,11 @@ def optimize(
             # Unlike optimize, no subset fails to build here: SelfFinancing (whose Cash can't
             # be dropped) is refused in plans, and integer problems are not diagnosed.
             kept = [[problems[t].applied[i] for u, i in keys if u == t] for t in range(len(periods))]
+            _log.debug(
+                "diagnosis: solving the plan with %d of the constraints",
+                len(keys),
+                extra=fields("diagnosis_solve", constraints=len(keys)),
+            )
             with mf.Model("mofinopt-multiperiod-diagnosis") as trial:
                 _build_plan(trial, periods, kept, initial_weights, terminal)
                 _solve(trial)

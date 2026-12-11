@@ -7,6 +7,7 @@ expressed in portfolio terms.
 
 from __future__ import annotations
 
+import logging
 import math
 import numbers
 from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping
@@ -18,6 +19,8 @@ import mosek.fusion as mf
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from mofinopt._logging import fields, model_size
+
 if TYPE_CHECKING:
     from mofinopt.risk import RiskModel
 
@@ -26,6 +29,8 @@ Labels = tuple[Hashable, ...]
 
 #: A per-asset vector: a mapping from asset label to value, or an array in asset order.
 Vector = Mapping[Hashable, float] | ArrayLike
+
+_log = logging.getLogger(__name__)
 
 
 def is_mapping(values: object) -> bool:
@@ -310,8 +315,17 @@ class Problem:
         """
         for item in sorted(constraints, key=lambda item: item._stage):
             self.applied.append(item)
+            before = model_size(self.model) if _log.isEnabledFor(logging.DEBUG) else None
             with self.owned_by(item):
                 item._apply(self)
+            if before is not None:
+                added = {key: value - before[key] for key, value in model_size(self.model).items()}
+                _log.debug(
+                    "applied %r: +%d variables, +%d rows, +%d cones, +%d integer variables",
+                    item,
+                    *added.values(),
+                    extra=fields("apply", constraint=type(item).__name__, **added),
+                )
 
     def limit(
         self,

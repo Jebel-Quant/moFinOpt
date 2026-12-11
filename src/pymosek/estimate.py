@@ -20,7 +20,9 @@ MOSEK Portfolio Cookbook, sections 4.2.1 (covariance shrinkage) and 5.2.2 (impli
 factor models).
 
 ``ewma(returns, halflife)`` and ``iewma(returns, volatility_halflife, correlation_halflife)``
-weight recent periods more, so the estimate follows changing volatility.
+weight recent periods more, so the estimate follows changing volatility;
+``cm_iewma(returns, halflife_pairs)`` mixes several IEWMAs with weights fitted by
+maximum likelihood.
 
 ``nearest_psd(matrix)`` repairs a covariance or correlation matrix that is not positive
 semi-definite, for example one assembled from pairwise estimates.
@@ -387,13 +389,25 @@ def iewma(
     x, names = _returns(returns, assets)
     beta_vol = _decay(volatility_halflife, "iewma", "volatility_halflife")
     beta_cor = _decay(correlation_halflife, "iewma", "correlation_halflife")
+    _check_clip(clip, "iewma")
+    return SampleCovariance(_iewma(x, beta_vol, beta_cor, clip, "iewma"), assets=names)
+
+
+def _check_clip(clip: float | None, who: str) -> None:
+    """Raise ``ValueError`` unless ``clip`` is ``None`` or positive and finite."""
     if clip is not None and not (0 < clip < np.inf):
-        msg = f"iewma: clip must be positive and finite, or None, got {clip!r}"
+        msg = f"{who}: clip must be positive and finite, or None, got {clip!r}"
         raise ValueError(msg)
+
+
+def _iewma(
+    x: NDArray[np.float64], beta_vol: float, beta_cor: float, clip: float | None, who: str
+) -> NDArray[np.float64]:
+    """The iterated EWMA covariance after the last row of ``x`` (see :func:`iewma`)."""
     variances = _ewma_variance_path(x, beta_vol)
     predicted = variances[:-1]
     if np.any(predicted <= 0.0):
-        msg = "iewma: an asset has zero EWMA volatility before some period; it cannot be standardised"
+        msg = f"{who}: an asset has zero EWMA volatility before some period; it cannot be standardised"
         raise ValueError(msg)
     standardised = x[1:] / np.sqrt(predicted)
     if clip is not None:
@@ -401,11 +415,198 @@ def iewma(
     second = _ewma_second_moment(standardised, beta_cor)
     scale = np.sqrt(np.diag(second))
     if np.any(scale == 0.0):
-        msg = "iewma: an asset's standardised returns are all zero, so its correlations are undefined"
+        msg = f"{who}: an asset's standardised returns are all zero, so its correlations are undefined"
         raise ValueError(msg)
     correlation = second / np.outer(scale, scale)
     volatility = np.sqrt(variances[-1])
-    return SampleCovariance(correlation * np.outer(volatility, volatility), assets=names)
+    return correlation * np.outer(volatility, volatility)
+
+
+class CombinedCovariance(SampleCovariance):
+    """A combination of iterated EWMA covariances, made by :func:`cm_iewma`.
+
+    It is a :class:`~pymosek.risk.SampleCovariance` with the fitted mixture weights and
+    the half-life pairs they belong to attached, so it works wherever a risk model does.
+    """
+
+    def __init__(
+        self,
+        covariance: ArrayLike,
+        weights: Iterable[float],
+        halflife_pairs: Iterable[tuple[float, float]],
+        assets: Iterable[Hashable] | None = None,
+    ) -> None:
+        """Store the combined covariance and the weights of its candidates."""
+        super().__init__(covariance, assets)
+        self._mixture_weights = tuple(float(w) for w in weights)
+        self._halflife_pairs = tuple((float(v), float(c)) for v, c in halflife_pairs)
+
+    @property
+    def weights(self) -> tuple[float, ...]:
+        """The mixture weight of each candidate, in ``halflife_pairs`` order: non-negative, adding up to one."""
+        return self._mixture_weights
+
+    @property
+    def halflife_pairs(self) -> tuple[tuple[float, float], ...]:
+        """The ``(volatility_halflife, correlation_halflife)`` pair of each candidate IEWMA."""
+        return self._halflife_pairs
+
+
+def _halflife_betas(halflife_pairs: Iterable[tuple[float, float]]) -> list[tuple[float, float]]:
+    """Check the candidates of :func:`cm_iewma` and return their ``(beta_vol, beta_cor)`` decays.
+
+    Raises:
+        ValueError: If there is no pair, an entry is not a pair, or a half-life is not positive.
+
+    """
+    pairs = list(halflife_pairs)
+    if not pairs or any(np.ndim(pair) != 1 or len(pair) != 2 for pair in pairs):
+        msg = (
+            "cm_iewma: halflife_pairs must be a non-empty sequence of "
+            f"(volatility_halflife, correlation_halflife) pairs, got {halflife_pairs!r}"
+        )
+        raise ValueError(msg)
+    return [
+        (_decay(vol, "cm_iewma", "volatility_halflife"), _decay(cor, "cm_iewma", "correlation_halflife"))
+        for vol, cor in pairs
+    ]
+
+
+def _precision_factor(covariance: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Lower-triangular ``L`` with ``L L' = inverse(covariance)``.
+
+    Raises:
+        ValueError: If ``covariance`` is not positive definite.
+
+    """
+    try:
+        np.linalg.cholesky(covariance)
+        return np.asarray(np.linalg.cholesky(np.linalg.inv(covariance)), dtype=np.float64)
+    except np.linalg.LinAlgError:
+        msg = (
+            "cm_iewma: a candidate IEWMA covariance is singular (fewer effective periods than assets); "
+            "use more periods or longer correlation half-lives"
+        )
+        raise ValueError(msg) from None
+
+
+#: Newton steps per barrier level in :func:`_fit_weights`.
+_NEWTON_STEPS = 100
+#: Newton decrement below which a barrier level counts as solved.
+_NEWTON_DECREMENT = 1e-12
+#: Duality gap (``K * mu``) at which the barrier method stops.
+_BARRIER_GAP = 1e-10
+
+
+def _fit_weights(diagonals: NDArray[np.float64], gram: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Maximise ``sum_m log(a_m' p) - p' G p / 2`` over the simplex ``p >= 0, sum(p) = 1``.
+
+    ``diagonals`` has one row ``a_m`` per (period, asset): the candidates' precision-factor
+    diagonals. ``gram`` is ``G``. The objective is concave, so a log-barrier method with
+    equality-constrained Newton steps finds the maximiser; it stops when the duality gap
+    ``K * mu`` is below :data:`_BARRIER_GAP`, an absolute error in the log-likelihood.
+    """
+    k = diagonals.shape[1]
+    p = np.full(k, 1.0 / k)
+    kkt = np.zeros((k + 1, k + 1))
+    kkt[:k, k] = kkt[k, :k] = 1.0
+
+    def value(q: NDArray[np.float64], mu: float) -> float:
+        """The barrier objective at ``q``."""
+        return float(np.sum(np.log(diagonals @ q)) - 0.5 * q @ gram @ q + mu * np.sum(np.log(q)))
+
+    mu = 1.0
+    while True:
+        for _ in range(_NEWTON_STEPS):
+            scaled = diagonals / (diagonals @ p)[:, None]
+            gradient = scaled.sum(axis=0) - gram @ p + mu / p
+            kkt[:k, :k] = -(scaled.T @ scaled) - gram - np.diag(mu / p**2)
+            step = np.linalg.solve(kkt, np.concatenate([-gradient, [0.0]]))[:k]
+            if -step @ kkt[:k, :k] @ step < _NEWTON_DECREMENT:
+                break
+            t = 1.0
+            while np.any(p + t * step <= 0.0):
+                t *= 0.5
+            start = value(p, mu)
+            while value(p + t * step, mu) < start + 0.25 * t * (gradient @ step) and t > 1e-16:
+                t *= 0.5
+            p = p + t * step
+        if k * mu < _BARRIER_GAP:
+            break
+        mu *= 0.1
+    p = np.clip(p, 0.0, None)
+    return p / p.sum()
+
+
+def cm_iewma(
+    returns: ArrayLike,
+    halflife_pairs: Iterable[tuple[float, float]],
+    window: int = 10,
+    assets: Iterable[Hashable] | None = None,
+    *,
+    clip: float | None = 4.2,
+) -> CombinedCovariance:
+    """Combined iterated EWMA (CM-IEWMA): a fitted mix of several IEWMAs (Johansson et al. 2023).
+
+    Section 3.2 of K. Johansson, M. G. Ogut, M. Pelger, T. Schmelzer, S. Boyd, *A simple
+    method for predicting covariance matrices of financial returns* (2023). No single
+    pair of half-lives suits every market regime, so CM-IEWMA runs one :func:`iewma`
+    per ``(volatility_halflife, correlation_halflife)`` pair and mixes them:
+
+    1. Each candidate ``k`` gives a covariance ``Sigma_k`` and the lower-triangular
+       Cholesky factor ``L_k`` of its inverse, ``L_k L_k' = Sigma_k^-1``.
+    2. The combination mixes these factors, ``L = sum_k p_k L_k``, and predicts
+       ``Sigma = (L L')^-1``.
+    3. The weights ``p`` (non-negative, adding up to one) maximise the Gaussian
+       log-likelihood of the last ``window`` returns, each under the candidates'
+       prediction from the periods before it:
+       ``sum_j [ sum_i log (L_j)_ii - || L_j' r_j ||^2 / 2 ]``. That is concave in ``p``,
+       and it is solved here by a log-barrier Newton method (numpy only) to an absolute
+       error below ``1e-10`` in the log-likelihood.
+
+    The returns are not demeaned (see :func:`ewma`). With a single pair the result is
+    that pair's :func:`iewma`.
+
+    Args:
+        returns: ``T x n`` returns, oldest first.
+        halflife_pairs: The candidates, as ``(volatility_halflife, correlation_halflife)``
+            pairs in periods, for example ``[(21, 63), (63, 125), (125, 250)]``.
+        window: How many of the latest returns the weights are fitted on, between 1 and
+            ``T - 2`` (each needs a prediction from at least two earlier periods).
+        assets: Labels for the columns; see the module docstring.
+        clip: Winsorisation of the standardised returns, as in :func:`iewma`.
+
+    Returns:
+        The estimate as a :class:`CombinedCovariance`, whose ``weights`` are the fitted
+        mixture weights.
+
+    Raises:
+        ValueError: If the returns, pairs, ``window`` or ``clip`` are invalid, or a
+            candidate covariance is singular (it must be inverted).
+
+    """
+    x, names = _returns(returns, assets)
+    pairs = list(halflife_pairs)
+    betas = _halflife_betas(pairs)
+    _check_clip(clip, "cm_iewma")
+    periods = x.shape[0]
+    if isinstance(window, bool) or not isinstance(window, int | np.integer) or not (1 <= window <= periods - 2):
+        msg = f"cm_iewma: window must be an integer from 1 to T - 2 = {periods - 2}, got {window!r}"
+        raise ValueError(msg)
+    final = [_precision_factor(_iewma(x, vol, cor, clip, "cm_iewma")) for vol, cor in betas]
+    if len(final) == 1:
+        weights = np.ones(1)
+    else:
+        diagonals, gram = [], np.zeros((len(final), len(final)))
+        for j in range(periods - window, periods):
+            factors = [_precision_factor(_iewma(x[:j], vol, cor, clip, "cm_iewma")) for vol, cor in betas]
+            diagonals.append(np.column_stack([np.diag(f) for f in factors]))
+            projected = np.column_stack([f.T @ x[j] for f in factors])
+            gram += projected.T @ projected
+        weights = _fit_weights(np.vstack(diagonals), gram)
+    inverse = np.linalg.inv(sum(w * f for w, f in zip(weights, final, strict=True)))
+    sigma = inverse.T @ inverse
+    return CombinedCovariance((sigma + sigma.T) / 2, weights, pairs, assets=names)
 
 
 #: Iteration cap of the alternating projections in :func:`nearest_psd` (correlation mode).

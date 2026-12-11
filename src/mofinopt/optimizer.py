@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Hashable, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Literal, cast
@@ -12,6 +13,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from mofinopt._constraint import Constraint, _homogeneous
+from mofinopt._logging import attach_solver_log, current_run_id, fields, model_size, run
 from mofinopt._problem import Gradient, Limit, Problem, Vector, align, labelled
 from mofinopt.constraint import Cash, Custom
 from mofinopt.errors import LicenseError, OptimizationError
@@ -57,6 +59,8 @@ _Key = tuple[int, int]
 #: Called once a continuous solve proved infeasibility: the reason and the conflicting constraints.
 _Diagnose = Callable[[], tuple[str, tuple[Constraint, ...]]]
 
+_log = logging.getLogger(__name__)
+
 _LICENSE_HELP = "point MOSEKLM_LICENSE_FILE at your mosek.lic, or place the file at ~/mosek/mosek.lic"
 
 
@@ -68,6 +72,7 @@ def _license_failure(error: mf.OptimizeError) -> bool:
 
 def _run(model: mf.Model) -> None:
     """Run the solver on ``model``, turning a license failure into :class:`LicenseError`."""
+    attach_solver_log(model)
     try:
         model.solve()
     except mf.OptimizeError as error:
@@ -88,8 +93,14 @@ def _solve(model: mf.Model) -> None:
     then raises :class:`OptimizationError` rather than being returned.
     """
     _run(model)
-    if _primal_violation(model) <= _VIOLATION_TOLERANCE:
+    reported = _primal_violation(model)
+    if reported <= _VIOLATION_TOLERANCE:
         return
+    _log.warning(
+        "the solver's solution violates the constraints by %.3g; solving again without presolve (#129)",
+        reported,
+        extra=fields("resolve_without_presolve", violation=reported),
+    )
     model.setSolverParam("presolveUse", "off")
     _run(model)
     violation = _primal_violation(model)
@@ -185,6 +196,9 @@ class PortfolioResult:
         attribution: For a plain ``MeanVariance`` objective, how each constraint moved
             the portfolio away from the unconstrained optimum; see :class:`Attribution`.
             ``None`` otherwise.
+        run_id: The id of the call that produced this result, as on its log records
+            (see ``docs/logging.md``); shared by every result of one ``frontier`` call
+            or plan.
 
     """
 
@@ -203,6 +217,7 @@ class PortfolioResult:
     diversification_ratio: float | None = None
     shadow_prices: dict[str, float | dict[Hashable, float]] | None = None
     attribution: Attribution | None = None
+    run_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -321,7 +336,7 @@ def optimize(
     """
     constraints = _check_arguments(risk_model, objective, constraints)
     options = _SolverOptions(time_limit, mip_gap, accept_feasible)
-    with mf.Model("mofinopt") as model:
+    with run(), mf.Model("mofinopt") as model:
         problem = _build(model, risk_model, objective, constraints, initial_weights)
         options.apply(model)
         check = _rebuilt(risk_model, objective, initial_weights, options)
@@ -390,7 +405,7 @@ def frontier(
             msg = f"risk_aversions needs an objective.MeanVariance objective, got {type(inner).__name__}"
             raise TypeError(msg)
 
-    with mf.Model("mofinopt") as model:
+    with run(), mf.Model("mofinopt") as model:
         parameter = model.parameter(name)
         parameter.setValue(values[0])
         problem = _build(model, risk_model, objective, constraints, initial_weights, {name: parameter})
@@ -488,7 +503,7 @@ def risk_budgeting(
     n = risk_model.n_assets
     trace = float(np.trace(covariance))
     scale = n * n / trace if trace > 0 else 1.0
-    with mf.Model("mofinopt-risk-budgeting") as model:
+    with run(), mf.Model("mofinopt-risk-budgeting") as model:
         problem = Problem(model, risk_model)
         if orientation is None:
             logs = problem.log_weights()
@@ -504,13 +519,13 @@ def risk_budgeting(
         objective = mf.Expr.sub(mf.Expr.mul(0.5 * scale, problem.variance()), mf.Expr.dot(b, logs))
         model.objective("risk_budgeting", mf.ObjectiveSense.Minimize, objective)
         solution = _solved_weights(model, problem)
-    w = solution.weights
-    if orientation is None:
-        w = _polish(scale * covariance, b, w)
-        return _result(risk_model, None, _Solution(w / w.sum()), problem)
-    s = orientation if isinstance(orientation, np.ndarray) else np.where(w < 0, -1.0, 1.0)
-    w = s * _polish(scale * (s[:, None] * covariance * s[None, :]), b, s * w)
-    return _result(risk_model, None, _Solution(w / np.sum(np.abs(w)), solution.status, solution.mip_gap), problem)
+        w = solution.weights
+        if orientation is None:
+            w = _polish(scale * covariance, b, w)
+            return _result(risk_model, None, _Solution(w / w.sum()), problem)
+        s = orientation if isinstance(orientation, np.ndarray) else np.where(w < 0, -1.0, 1.0)
+        w = s * _polish(scale * (s[:, None] * covariance * s[None, :]), b, s * w)
+        return _result(risk_model, None, _Solution(w / np.sum(np.abs(w)), solution.status, solution.mip_gap), problem)
 
 
 def _orientation(risk_model: RiskModel, signs: Vector | str | None) -> NDArray[np.float64] | float | None:
@@ -607,6 +622,16 @@ def _build(
             problem.cap_volatility(problem.parameters["max_volatility"])
     problem.apply(constraints)
     objective._apply(problem)
+    if _log.isEnabledFor(logging.DEBUG):
+        size = model_size(model)
+        _log.debug(
+            "built %s for %d assets with %d constraints: %d variables, %d rows, %d cones, %d integer variables",
+            type(objective).__name__,
+            risk_model.n_assets,
+            len(constraints),
+            *size.values(),
+            extra=fields("build", objective=type(objective).__name__, assets=risk_model.n_assets, **size),
+        )
     return problem
 
 
@@ -676,6 +701,11 @@ def _rebuilt(
 
     def infeasible(constraints: list[Constraint]) -> bool:
         """Solve with only ``constraints``; True if MOSEK proves them infeasible."""
+        _log.debug(
+            "diagnosis: solving with %d of the constraints",
+            len(constraints),
+            extra=fields("diagnosis_solve", constraints=len(constraints)),
+        )
         with mf.Model("mofinopt-diagnosis") as model:
             parameters = {}
             if sweep is not None:
@@ -744,6 +774,7 @@ def _diagnosis(model: mf.Model, problems: Sequence[Problem], infeasible: Callabl
 
     def diagnose() -> tuple[str, tuple[Constraint, ...]]:
         """Name the conflicting constraints, from the certificate and re-solves without each."""
+        _log.info("infeasible: looking for the conflicting constraints", extra=fields("diagnosis"))
         owners = _certificate_owners(model, problems)
         keys = [(t, i) for t, problem in enumerate(problems) for i in range(len(problem.applied))]
         candidates = [(t, i) for t, owner in owners for i, item in enumerate(problems[t].applied) if item is owner]
@@ -783,6 +814,7 @@ def _solved_weights(
     integer = model.getTask().getnumintvar() > 0
     gap = float(model.getSolverDoubleInfo("mioObjRelGap")) if integer else None
     solution_status = model.getPrimalSolutionStatus()
+    _log_solve(model, where, solution_status, gap)
     if solution_status == mf.SolutionStatus.Optimal:
         return _Solution(_weight_levels(problem, where), "optimal", gap)
     if integer and solution_status == mf.SolutionStatus.Feasible:
@@ -792,9 +824,41 @@ def _solved_weights(
     raise OptimizationError(msg, conflicting)
 
 
+def _status_name(model: mf.Model, solution_status: mf.SolutionStatus) -> str:
+    """``"optimal"`` or ``"feasible"`` for a solution, else MOSEK's problem status (``"PrimalInfeasible"``, ...)."""
+    if solution_status == mf.SolutionStatus.Optimal:
+        return "optimal"
+    if solution_status == mf.SolutionStatus.Feasible:
+        return "feasible"
+    return str(model.getProblemStatus()).removeprefix("ProblemStatus.")
+
+
+def _log_solve(model: mf.Model, where: str, solution_status: mf.SolutionStatus, gap: float | None) -> None:
+    """Log one ``INFO`` record per solve: its status, time and size (no results)."""
+    if not _log.isEnabledFor(logging.INFO):
+        return
+    status = _status_name(model, solution_status)
+    seconds = float(model.getSolverDoubleInfo("optimizerTime"))
+    size = model_size(model)
+    _log.info(
+        "solve%s: %s in %.3fs (%d variables, %d rows, %d cones, %d integer variables)",
+        where,
+        status,
+        seconds,
+        *size.values(),
+        extra=fields("solve", status=status, solve_seconds=seconds, mip_gap=gap, **size),
+    )
+
+
 def _feasible_solution(model: mf.Model, problem: Problem, where: str, options: _SolverOptions, gap: float) -> _Solution:
     """Accept an integer solution not proven optimal, if ``options.accept_feasible`` allows it."""
     if options.accept_feasible:
+        _log.warning(
+            "accepting an integer solution%s not proven optimal (relative gap %.3g)",
+            where,
+            gap,
+            extra=fields("accept_feasible", mip_gap=gap),
+        )
         model.acceptedSolutionStatus(mf.AccSolutionStatus.Feasible)
         return _Solution(np.asarray(problem.weights.level(), dtype=np.float64), "feasible", gap)
     msg = (
@@ -863,6 +927,13 @@ def _cash_and_costs(problem: Problem, w: NDArray[np.float64]) -> tuple[float | N
     trading_cost = sum(cost._actual(problem, w) for cost in problem.financing_costs)
     cash = problem.financing_total - float(w.sum()) - trading_cost
     _check_overpayment(problem, cash, trading_cost)
+    overpaid = cash - (problem.cash_level() or 0.0)
+    if overpaid > _OVERPAYMENT_TOLERANCE:
+        _log.warning(
+            "the solver overpaid trading costs by %.3g; returned to cash",
+            overpaid,
+            extra=fields("overpayment_returned", overpaid=overpaid),
+        )
     return cash, trading_cost
 
 
@@ -909,6 +980,7 @@ def _result(
         diversification_ratio=diversification_ratio,
         shadow_prices=_shadow_prices(problem, solution) if objective is not None and problem.scale is None else None,
         attribution=_attribution(risk_model, objective, solution, problem),
+        run_id=current_run_id(),
     )
 
 

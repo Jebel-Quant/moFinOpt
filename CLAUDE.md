@@ -179,6 +179,12 @@ src/mofinopt/      # the package (src layout)
                   #   side, labels=, gradient=), never model.constraint, so results can price it and _diagnosis can
                   #   name it (definitional rows like z >= |w| stay unrecorded)
   errors.py       # OptimizationError; LicenseError (subclass) when MOSEK can't check out a license
+  _logging.py     # logging helpers: run() gives each public call a run_id (contextvar; PortfolioResult.run_id),
+                  #   fields(event, ...) builds the structured extra, model_size, and the MOSEK log stream for
+                  #   logger mofinopt.solver (attached only when it is enabled for DEBUG). __init__ adds a NullHandler
+                  #   and nothing else. Levels: DEBUG build/apply/diagnosis re-solves, INFO one record per solve,
+                  #   WARNING presolve re-solve (#129), accept_feasible, overpayment returned; never log results
+                  #   (weights); errors are raised, not logged. docs/logging.md documents fields and recipes
   portfolio.py    # long-only Markowitz (risk-aversion objective)
   factor.py       # cash-neutral, vol-capped (<=10%), leverage-capped (<=5) portfolio under a factor model;
                   #   formulation="exposure" (y = B'w, default) | "direct" (L'B'w in the cone); build_model() needs no license

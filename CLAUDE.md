@@ -49,6 +49,8 @@ src/pymosek/      # the package (src layout)
                   #   ewma(returns, halflife) and iewma(returns, vol_hl, cor_hl, clip=4.2) -> SampleCovariance:
                   #   weights beta^(T-1-t) normalised to sum 1, not demeaned (RiskMetrics; Johansson et al. 2023);
                   #   iewma standardises by the previous period's EWMA vols. CM-IEWMA not implemented
+                  #   nonlinear_shrinkage (analytical Ledoit-Wolf 2020, transcribed from the authors' Matlab; T >= 13)
+                  #   and denoise (Marchenko-Pastur clipping of correlation eigenvalues, sample variances kept)
   objective.py    # MaximizeReturn, MinimizeRisk, MeanVariance, MeanVolatility (mu'w - delta * vol),
                   #   MinimizeTrackingError (||R w - r_bm||^2 over T x n scenarios, rotated cone; ch. 12);
                   #   MinimizeCVaR, MeanCVaR (mu'w - delta * CVaR), MinimizeSemiDeviation, MeanSemiDeviation,

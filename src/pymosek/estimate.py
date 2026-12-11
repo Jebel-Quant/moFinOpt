@@ -24,6 +24,8 @@ weight recent periods more, so the estimate follows changing volatility.
 
 ``nearest_psd(matrix)`` repairs a covariance or correlation matrix that is not positive
 semi-definite, for example one assembled from pairwise estimates.
+``nonlinear_shrinkage`` and ``denoise`` clean each eigenvalue rather than shrinking towards
+one target (section 4.2.2).
 """
 
 from __future__ import annotations
@@ -484,3 +486,117 @@ def nearest_psd(matrix: ArrayLike, *, correlation: bool = False) -> NDArray[np.f
             return x / np.outer(scale, scale)
     msg = f"nearest_psd: the alternating projections did not converge in {_MAX_ITERATIONS} iterations"
     raise ValueError(msg)
+
+
+#: The fewest degrees of freedom ``T - 1`` that :func:`nonlinear_shrinkage` accepts: its
+#: kernel bandwidth ``h = (T - 1)^(-1/3)`` must stay below ``1 / sqrt(5)``.
+_MIN_DEGREES_OF_FREEDOM = 12
+
+
+def _analytical_shrinkage(eigenvalues: NDArray[np.float64], n: int, t: int) -> NDArray[np.float64]:
+    """Shrunk eigenvalues by the analytical formula of Ledoit and Wolf (2020), eqs. 4.3-4.9 and C.4-C.8.
+
+    ``eigenvalues`` are the ``n`` sample eigenvalues in ascending order, from ``t``
+    degrees of freedom. Where ``n > t`` the ``n - t`` smallest are zero; they all get
+    the same shrunk value (eq. C.5).
+    """
+    m = min(n, t)
+    lam = eigenvalues[n - m :]
+    h = t ** (-1.0 / 3.0)
+    # x[i, j] = (lam_i - lam_j) / (h lam_j): the kernel argument of eqs. 4.7 and 4.8.
+    width = h * lam[None, :]
+    x = (lam[:, None] - lam[None, :]) / width
+    density = (3.0 / 4.0 / np.sqrt(5.0)) * np.mean(np.maximum(1.0 - x**2 / 5.0, 0.0) / width, axis=1)
+    with np.errstate(divide="ignore"):
+        log_term = np.log(np.abs((np.sqrt(5.0) - x) / (np.sqrt(5.0) + x)))
+    hilbert = (-3.0 / 10.0 / np.pi) * x + (3.0 / 4.0 / np.sqrt(5.0) / np.pi) * (1.0 - x**2 / 5.0) * log_term
+    edge = np.abs(x) == np.sqrt(5.0)
+    hilbert[edge] = (-3.0 / 10.0 / np.pi) * x[edge]
+    hilbert_density = np.mean(hilbert / width, axis=1)
+    ratio = n / t
+    if n <= t:
+        return lam / ((np.pi * ratio * lam * density) ** 2 + (1.0 - ratio - np.pi * ratio * lam * hilbert_density) ** 2)
+    # Eq. C.8: the Hilbert transform of the kernel density at zero, for the null space.
+    log_ratio = np.log((1.0 + np.sqrt(5.0) * h) / (1.0 - np.sqrt(5.0) * h))
+    kernel_zero = 3.0 / 10.0 / h**2 + 3.0 / 4.0 / np.sqrt(5.0) / h * (1.0 - 1.0 / 5.0 / h**2) * log_ratio
+    hilbert_zero = kernel_zero / np.pi * np.mean(1.0 / lam)
+    null = 1.0 / (np.pi * (n - t) / t * hilbert_zero)
+    rest = lam / (np.pi**2 * lam**2 * (density**2 + hilbert_density**2))
+    return np.concatenate([np.full(n - t, null), rest])
+
+
+def nonlinear_shrinkage(returns: ArrayLike, assets: Iterable[Hashable] | None = None) -> SampleCovariance:
+    """Analytical nonlinear shrinkage of the covariance (Ledoit and Wolf, 2020).
+
+    Linear shrinkage (:func:`ledoit_wolf`) pulls every eigenvalue towards one target.
+    This keeps the sample eigenvectors and replaces each eigenvalue by its own
+    asymptotically optimal value, computed from a kernel estimate of the spectral
+    density and its Hilbert transform: O. Ledoit, M. Wolf, *Analytical nonlinear
+    shrinkage of large-dimensional covariance matrices*, Annals of Statistics 48(5),
+    2020. It follows the authors' reference code: the returns are demeaned, which
+    costs one degree of freedom, and with more assets than degrees of freedom the
+    null space gets a single positive eigenvalue, so the estimate is positive definite.
+
+    Raises:
+        ValueError: As :func:`sample`, or if there are fewer than 13 periods (the
+            kernel needs ``T - 1 >= 12``).
+
+    """
+    x, names = _returns(returns, assets)
+    t = x.shape[0] - 1
+    if t < _MIN_DEGREES_OF_FREEDOM:
+        msg = f"nonlinear_shrinkage: needs at least {_MIN_DEGREES_OF_FREEDOM + 1} periods, got {x.shape[0]}"
+        raise ValueError(msg)
+    s = _sample(x, ddof=1)
+    eigenvalues, eigenvectors = np.linalg.eigh(s)  # ascending
+    shrunk = _analytical_shrinkage(eigenvalues, x.shape[1], t)
+    estimate = (eigenvectors * shrunk) @ eigenvectors.T
+    return SampleCovariance((estimate + estimate.T) / 2, assets=names)
+
+
+def _clip_eigenvalues(correlation: NDArray[np.float64], edge: float) -> NDArray[np.float64]:
+    """Replace the eigenvalues of ``correlation`` below ``edge`` by their average.
+
+    The eigenvectors and the trace stay as they are; the replaced eigenvalues rise to
+    their mean. Returns ``correlation`` itself when fewer than two eigenvalues are below
+    the edge, since replacing one value by its own average changes nothing.
+    """
+    eigenvalues, eigenvectors = np.linalg.eigh(correlation)
+    noise = eigenvalues < edge
+    if noise.sum() < 2:
+        return correlation
+    cleaned = eigenvalues.copy()
+    cleaned[noise] = eigenvalues[noise].mean()
+    return (eigenvectors * cleaned) @ eigenvectors.T
+
+
+def denoise(returns: ArrayLike, assets: Iterable[Hashable] | None = None) -> SampleCovariance:
+    """Random-matrix de-noising: clip the correlation eigenvalues the noise can explain.
+
+    For ``T`` independent observations of ``n`` uncorrelated assets, the eigenvalues of
+    the sample correlation matrix spread up to the Marchenko-Pastur edge
+    ``(1 + sqrt(n / T))^2``. Eigenvalues below it are indistinguishable from noise, so
+    they are replaced by their average, which keeps the trace (Laloux, Cizeau,
+    Bouchaud and Potters, 1999; MOSEK Portfolio Cookbook, section 4.2.2). The cleaned
+    matrix is rescaled to a unit diagonal and turned back into a covariance with the
+    sample volatilities, so every asset keeps its sample variance. When at most one
+    eigenvalue is below the edge, the result is the sample covariance.
+
+    Raises:
+        ValueError: As :func:`sample`, or if an asset has zero sample variance.
+
+    """
+    x, names = _returns(returns, assets)
+    s = _sample(x, ddof=1)
+    volatility = np.sqrt(np.diag(s))
+    if np.any(volatility == 0.0):
+        msg = "denoise: every asset needs a positive sample variance"
+        raise ValueError(msg)
+    correlation = s / np.outer(volatility, volatility)
+    t, n = x.shape
+    cleaned = _clip_eigenvalues(correlation, (1.0 + np.sqrt(n / t)) ** 2)
+    if cleaned is correlation:
+        return SampleCovariance(s, assets=names)
+    scale = np.sqrt(np.diag(cleaned))
+    cleaned = cleaned / np.outer(scale, scale)
+    return SampleCovariance(cleaned * np.outer(volatility, volatility), assets=names)

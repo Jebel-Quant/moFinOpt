@@ -54,6 +54,8 @@ def intro():
         | `estimate.pca_factor_model(R, k)` | `FactorRiskModel` on the $k$ leading principal components (5.2.2) |
         | `estimate.ewma(R, halflife)` | exponentially weighted, recent periods count more (RiskMetrics) |
         | `estimate.iewma(R, vol_hl, cor_hl)` | iterated EWMA: separate half-lives for volatilities and correlations |
+        | `estimate.nonlinear_shrinkage(R)` | each eigenvalue shrunk on its own (Ledoit & Wolf, 2020) |
+        | `estimate.denoise(R)` | correlation eigenvalues below the Marchenko-Pastur edge clipped (4.2.2) |
 
         The test below is the one of Jagannathan & Ma (2003) and DeMiguel, Garlappi &
         Uppal (2009). Estimate on a rolling window, hold the minimum-variance
@@ -91,6 +93,8 @@ def backtest(returns, true_covariance):
         "PCA, 3 factors": lambda r: estimate.pca_factor_model(r, 3, assets=ASSETS),
         "EWMA (half-life 60)": lambda r: estimate.ewma(r, 60, assets=ASSETS),
         "IEWMA (half-lives 20, 60)": lambda r: estimate.iewma(r, 20, 60, assets=ASSETS),
+        "nonlinear shrinkage": lambda r: estimate.nonlinear_shrinkage(r, assets=ASSETS),
+        "de-noised": lambda r: estimate.denoise(r, assets=ASSETS),
     }
     books = {
         "fully invested": [constraint.FullyInvested()],
@@ -160,7 +164,12 @@ def show(results):
                 identity (Ledoit-Wolf, OAS) cuts that risk by about an eighth. The
                 single-factor target and the three-factor PCA model cut it by more than
                 a quarter, and they come out almost level, because both match the
-                factor structure of the data. Long-only, the estimators land within a
+                factor structure of the data. Nonlinear shrinkage, which moves each
+                eigenvalue on its own, does a little better than shrinking them all
+                towards the identity. De-noising does better still: the Marchenko-Pastur
+                edge keeps the three factor eigenvalues and flattens the rest, which is
+                close to what a factor model assumes, but without fixing the number of
+                factors in advance. Long-only, the estimators land within a
                 few percent of each other. As Jagannathan & Ma show, a no-short
                 constraint works like shrinking the covariance, so the estimator
                 matters less.
@@ -180,10 +189,19 @@ def show(results):
 
 @app.cell
 def checks(results):
-    """Shrinkage and factors beat the sample; the EWMAs, with nothing to adapt to, are level with it."""
+    """Shrinkage and factors beat the sample, nonlinear beats linear shrinkage; the EWMAs are level with it."""
     _invested = results[results["book"] == "fully invested"].set_index("estimator")["true volatility"]
-    for _name in ["Ledoit-Wolf (identity)", "Ledoit-Wolf (single factor)", "OAS", "PCA, 3 factors"]:
+    for _name in [
+        "Ledoit-Wolf (identity)",
+        "Ledoit-Wolf (single factor)",
+        "OAS",
+        "PCA, 3 factors",
+        "nonlinear shrinkage",
+        "de-noised",
+    ]:
         assert _invested[_name] < _invested["sample"], _name
+    # Shrinking each eigenvalue on its own beats pulling them all towards one target.
+    assert _invested["nonlinear shrinkage"] < min(_invested["Ledoit-Wolf (identity)"], _invested["OAS"])
     for _factor in ["Ledoit-Wolf (single factor)", "PCA, 3 factors"]:
         assert _invested[_factor] < min(_invested["Ledoit-Wolf (identity)"], _invested["OAS"]), _factor
     for _adaptive in ["EWMA (half-life 60)", "IEWMA (half-lives 20, 60)"]:

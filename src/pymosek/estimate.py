@@ -19,6 +19,9 @@ True
 MOSEK Portfolio Cookbook, sections 4.2.1 (covariance shrinkage) and 5.2.2 (implicit
 factor models).
 
+``ewma(returns, halflife)`` and ``iewma(returns, volatility_halflife, correlation_halflife)``
+weight recent periods more, so the estimate follows changing volatility.
+
 ``nearest_psd(matrix)`` repairs a covariance or correlation matrix that is not positive
 semi-definite, for example one assembled from pairwise estimates.
 """
@@ -258,6 +261,149 @@ def pca_factor_model(returns: ArrayLike, factors: int, assets: Iterable[Hashable
         assets=names,
         factors=[f"PC{i + 1}" for i in range(k)],
     )
+
+
+def _decay(halflife: float, who: str, name: str = "halflife") -> float:
+    """The per-period decay ``beta = 2^(-1/halflife)``; an infinite half-life gives ``beta = 1``.
+
+    Raises:
+        ValueError: If the half-life is not positive (it may be infinite).
+
+    """
+    if isinstance(halflife, bool) or not (halflife > 0):
+        msg = f"{who}: {name} must be positive (or infinite for equal weights), got {halflife!r}"
+        raise ValueError(msg)
+    return float(0.5 ** (1.0 / halflife))
+
+
+def _ewma_weights(periods: int, beta: float) -> NDArray[np.float64]:
+    """Weights ``beta^(T-1-t)`` for ``t = 0 .. T-1``, scaled to add up to one."""
+    weights = beta ** np.arange(periods - 1, -1, -1, dtype=np.float64)
+    return weights / weights.sum()
+
+
+def _ewma_second_moment(x: NDArray[np.float64], beta: float) -> NDArray[np.float64]:
+    """``sum_t w_t x_t x_t'`` with the normalised exponential weights of :func:`_ewma_weights`."""
+    weights = _ewma_weights(x.shape[0], beta)
+    return (x * weights[:, None]).T @ x
+
+
+def _ewma_variance_path(x: NDArray[np.float64], beta: float) -> NDArray[np.float64]:
+    """Row ``t``: the EWMA of ``x_0^2 .. x_t^2``, per column, with normalised weights.
+
+    The recursion ``a_t = beta a_(t-1) + 1``, ``v_t = (beta a_(t-1) v_(t-1) + x_t^2) / a_t``
+    keeps the weights adding up to one at every ``t`` (Johansson et al. 2023, eq. 2.1).
+    """
+    path = np.empty_like(x)
+    total, value = 0.0, np.zeros(x.shape[1])
+    for t, row in enumerate(x):
+        previous = beta * total
+        total = previous + 1.0
+        value = (previous * value + row**2) / total
+        path[t] = value
+    return path
+
+
+def ewma(returns: ArrayLike, halflife: float, assets: Iterable[Hashable] | None = None) -> SampleCovariance:
+    """Exponentially weighted covariance at the last period (RiskMetrics 1996).
+
+    ``Sigma = sum_t w_t r_t r_t'`` with ``w_t`` proportional to ``beta^(T-1-t)`` and
+    ``beta = 2^(-1/halflife)``: an observation ``halflife`` periods old counts half as
+    much as the latest. The weights are scaled to add up to one over the ``T`` periods
+    given, so a short history is not biased towards zero.
+
+    The returns are **not** demeaned, as in RiskMetrics and in Johansson et al. (2023):
+    over the short horizons these estimators target, the mean is small next to the
+    volatility and estimating it adds noise. Demean the returns first if you want a
+    covariance in the strict sense. With ``halflife=math.inf`` every period counts the
+    same and the result is the second-moment matrix ``R'R / T``.
+
+    Args:
+        returns: ``T x n`` returns, oldest first.
+        halflife: The half-life in periods, positive (``math.inf`` for equal weights).
+        assets: Labels for the columns; see the module docstring.
+
+    Returns:
+        The estimate as a ``risk.SampleCovariance``.
+
+    Raises:
+        ValueError: If the returns or the half-life are invalid.
+
+    """
+    x, names = _returns(returns, assets)
+    beta = _decay(halflife, "ewma")
+    return SampleCovariance(_ewma_second_moment(x, beta), assets=names)
+
+
+def iewma(
+    returns: ArrayLike,
+    volatility_halflife: float,
+    correlation_halflife: float,
+    assets: Iterable[Hashable] | None = None,
+    *,
+    clip: float | None = 4.2,
+) -> SampleCovariance:
+    """Iterated EWMA: volatilities and correlations with separate half-lives (Johansson et al. 2023).
+
+    K. Johansson, M. G. Ogut, M. Pelger, T. Schmelzer, S. Boyd, *A simple method for
+    predicting covariance matrices of financial returns*, Foundations and Trends in
+    Econometrics 12(4), 2023, section 2.5, after Engle (2002). Volatilities move faster
+    than correlations, so they usually get the shorter half-life:
+
+    1. Each asset's variance is an EWMA of its squared returns
+       (``volatility_halflife``), as in :func:`ewma`.
+    2. Each return ``r_t`` is divided by the volatilities predicted from the periods
+       before it (eq. 2.2). The first period has no prediction and only feeds the
+       volatilities. The standardised returns are winsorised at ``+-clip``, by
+       default 4.2, the paper's rule of thumb. That matters on short histories: the
+       earliest volatilities rest on a few periods and can be tiny, and one huge
+       standardised return would then dominate the correlations.
+    3. An EWMA of ``r~_t r~_t'`` (``correlation_halflife``), scaled to a unit
+       diagonal, is the correlation matrix ``C``.
+    4. The estimate is ``D C D``, with ``D`` the volatilities after the last period.
+
+    The returns are not demeaned (see :func:`ewma`). An infinite half-life weights
+    every period the same.
+
+    Args:
+        returns: ``T x n`` returns, oldest first, ``T >= 2``.
+        volatility_halflife: Half-life of the volatility EWMA, in periods.
+        correlation_halflife: Half-life of the correlation EWMA, in periods.
+        assets: Labels for the columns; see the module docstring.
+        clip: Winsorise the standardised returns at ``+-clip`` (positive, default
+            4.2); ``None`` leaves them as they are.
+
+    Returns:
+        The estimate as a ``risk.SampleCovariance``.
+
+    Raises:
+        ValueError: If the returns, half-lives or ``clip`` are invalid, or an asset has no
+            variance to standardise by (its returns are zero up to some period) or
+            no standardised returns to correlate (they are all zero).
+
+    """
+    x, names = _returns(returns, assets)
+    beta_vol = _decay(volatility_halflife, "iewma", "volatility_halflife")
+    beta_cor = _decay(correlation_halflife, "iewma", "correlation_halflife")
+    if clip is not None and not (0 < clip < np.inf):
+        msg = f"iewma: clip must be positive and finite, or None, got {clip!r}"
+        raise ValueError(msg)
+    variances = _ewma_variance_path(x, beta_vol)
+    predicted = variances[:-1]
+    if np.any(predicted <= 0.0):
+        msg = "iewma: an asset has zero EWMA volatility before some period; it cannot be standardised"
+        raise ValueError(msg)
+    standardised = x[1:] / np.sqrt(predicted)
+    if clip is not None:
+        standardised = np.clip(standardised, -clip, clip)
+    second = _ewma_second_moment(standardised, beta_cor)
+    scale = np.sqrt(np.diag(second))
+    if np.any(scale == 0.0):
+        msg = "iewma: an asset's standardised returns are all zero, so its correlations are undefined"
+        raise ValueError(msg)
+    correlation = second / np.outer(scale, scale)
+    volatility = np.sqrt(variances[-1])
+    return SampleCovariance(correlation * np.outer(volatility, volatility), assets=names)
 
 
 #: Iteration cap of the alternating projections in :func:`nearest_psd` (correlation mode).

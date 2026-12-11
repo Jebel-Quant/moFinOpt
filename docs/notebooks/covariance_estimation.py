@@ -52,6 +52,8 @@ def intro():
         | `estimate.ledoit_wolf(R, target=...)` | shrunk to the identity, constant correlation or one factor (4.2.1) |
         | `estimate.oas(R)` | oracle approximating shrinkage towards the identity |
         | `estimate.pca_factor_model(R, k)` | `FactorRiskModel` on the $k$ leading principal components (5.2.2) |
+        | `estimate.ewma(R, halflife)` | exponentially weighted, recent periods count more (RiskMetrics) |
+        | `estimate.iewma(R, vol_hl, cor_hl)` | iterated EWMA: separate half-lives for volatilities and correlations |
 
         The test below is the one of Jagannathan & Ma (2003) and DeMiguel, Garlappi &
         Uppal (2009). Estimate on a rolling window, hold the minimum-variance
@@ -87,6 +89,8 @@ def backtest(returns, true_covariance):
         "Ledoit-Wolf (single factor)": lambda r: estimate.ledoit_wolf(r, target="single_factor", assets=ASSETS),
         "OAS": lambda r: estimate.oas(r, assets=ASSETS),
         "PCA, 3 factors": lambda r: estimate.pca_factor_model(r, 3, assets=ASSETS),
+        "EWMA (half-life 60)": lambda r: estimate.ewma(r, 60, assets=ASSETS),
+        "IEWMA (half-lives 20, 60)": lambda r: estimate.iewma(r, 20, 60, assets=ASSETS),
     }
     books = {
         "fully invested": [constraint.FullyInvested()],
@@ -160,6 +164,13 @@ def show(results):
                 few percent of each other. As Jagannathan & Ma show, a no-short
                 constraint works like shrinking the covariance, so the estimator
                 matters less.
+
+                EWMA and the iterated EWMA come out level with the sample covariance,
+                within a few percent, and behind every shrinkage and factor estimator.
+                That is what this test should show: the simulated market never
+                changes, so down-weighting old periods only shrinks the effective
+                sample, and there is no change for them to adapt to. Their use is a
+                market whose volatility moves, where an equal-weight window reacts late.
                 """
             ),
         ]
@@ -169,12 +180,15 @@ def show(results):
 
 @app.cell
 def checks(results):
-    """Shrinkage and the factor model beat the sample covariance; the factor-structured ones beat the identity ones."""
+    """Shrinkage and factors beat the sample; the EWMAs, with nothing to adapt to, are level with it."""
     _invested = results[results["book"] == "fully invested"].set_index("estimator")["true volatility"]
     for _name in ["Ledoit-Wolf (identity)", "Ledoit-Wolf (single factor)", "OAS", "PCA, 3 factors"]:
         assert _invested[_name] < _invested["sample"], _name
     for _factor in ["Ledoit-Wolf (single factor)", "PCA, 3 factors"]:
         assert _invested[_factor] < min(_invested["Ledoit-Wolf (identity)"], _invested["OAS"]), _factor
+    for _adaptive in ["EWMA (half-life 60)", "IEWMA (half-lives 20, 60)"]:
+        assert abs(_invested[_adaptive] / _invested["sample"] - 1) < 0.05, _adaptive
+        assert _invested[_adaptive] > max(_invested["Ledoit-Wolf (identity)"], _invested["OAS"]), _adaptive
     _long_only = results[results["book"] == "long-only"]["true volatility"]
     assert _long_only.max() / _long_only.min() < 1.05
     return

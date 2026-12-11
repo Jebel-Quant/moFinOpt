@@ -2,9 +2,8 @@
 
 # start
 import numpy as np
-from mosek.fusion import Domain, Expr, Model, ObjectiveSense
-
 from cookbook_data import G_MARKET, G_SPECIFIC, MU, N
+from mosek.fusion import Domain, Expr, Model, ObjectiveSense
 
 with Model("factor caps") as M:
     x = M.variable("x", N, Domain.greaterThan(0.0))

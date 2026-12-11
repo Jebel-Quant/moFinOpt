@@ -2,9 +2,8 @@
 
 # start
 import numpy as np
-from mosek.fusion import Domain, Expr, Model, ObjectiveSense
-
 from cookbook_data import SIGMA, N
+from mosek.fusion import Domain, Expr, Model, ObjectiveSense
 
 G = np.linalg.cholesky(SIGMA)
 b = np.full(N, 1.0 / N)  # equal risk budgets

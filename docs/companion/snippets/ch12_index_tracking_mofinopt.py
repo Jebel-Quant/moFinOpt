@@ -2,9 +2,9 @@
 
 # start
 import numpy as np
-from mofinopt import constraint, objective, optimize, risk
-
 from cookbook_data import EQUAL, SIGMA, benchmark_returns, scenarios
+
+from mofinopt import constraint, objective, optimize, risk
 
 R = scenarios(count=200)
 r = benchmark_returns(R)

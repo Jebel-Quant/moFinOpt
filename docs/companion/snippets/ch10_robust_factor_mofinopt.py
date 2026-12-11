@@ -2,9 +2,9 @@
 
 # start
 import numpy as np
-from mofinopt import constraint, objective, optimize, risk
-
 from cookbook_data import G_MARKET, G_SPECIFIC
+
+from mofinopt import constraint, objective, optimize, risk
 
 model = risk.RobustFactorRiskModel(
     G_MARKET[:, None],  # nominal loadings B0

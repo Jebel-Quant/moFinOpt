@@ -2,9 +2,9 @@
 
 # start
 import numpy as np
-from mofinopt import constraint, estimate, objective, optimize
-
 from cookbook_data import scenarios
+
+from mofinopt import constraint, estimate, objective, optimize
 
 returns = scenarios(count=60)  # T x n: few periods for eight assets
 model = estimate.ledoit_wolf(returns, target="constant_correlation")

@@ -2,9 +2,8 @@
 
 # start
 import numpy as np
-from mosek.fusion import Domain, Expr, Model, ObjectiveSense
-
 from cookbook_data import G_MARKET, G_SPECIFIC, N
+from mosek.fusion import Domain, Expr, Model, ObjectiveSense
 
 rho = 0.05
 worst_loading = G_MARKET + rho  # max of b'x over |b_i - b0_i| <= rho, for x >= 0

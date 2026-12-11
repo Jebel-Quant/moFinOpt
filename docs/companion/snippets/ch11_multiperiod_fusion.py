@@ -2,9 +2,8 @@
 
 # start
 import numpy as np
-from mosek.fusion import Domain, Expr, Model, ObjectiveSense
-
 from cookbook_data import EQUAL, MU, SIGMA, N
+from mosek.fusion import Domain, Expr, Model, ObjectiveSense
 
 G = np.linalg.cholesky(SIGMA)
 forecasts = [MU, 0.8 * MU, 0.6 * MU]  # the alpha decays over the horizon

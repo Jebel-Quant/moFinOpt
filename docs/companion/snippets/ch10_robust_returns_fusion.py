@@ -2,9 +2,8 @@
 
 # start
 import numpy as np
-from mosek.fusion import Domain, Expr, Model, ObjectiveSense
-
 from cookbook_data import MU, SIGMA, N
+from mosek.fusion import Domain, Expr, Model, ObjectiveSense
 
 G = np.linalg.cholesky(SIGMA)
 GQ = np.linalg.cholesky(SIGMA / 60)  # Q: covariance of a mean over 60 periods

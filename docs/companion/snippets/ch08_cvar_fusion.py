@@ -2,9 +2,8 @@
 
 # start
 import numpy as np
-from mosek.fusion import Domain, Expr, Model, ObjectiveSense, Var
-
 from cookbook_data import N, scenarios
+from mosek.fusion import Domain, Expr, Model, ObjectiveSense, Var
 
 R = scenarios()  # T x n returns, equally likely
 T, alpha = len(R), 0.95

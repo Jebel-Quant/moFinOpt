@@ -2,9 +2,9 @@
 
 # start
 import numpy as np
-from mofinopt import constraint, multiperiod, objective, risk
-
 from cookbook_data import EQUAL, MU, SIGMA
+
+from mofinopt import constraint, multiperiod, objective, risk
 
 model = risk.SampleCovariance(SIGMA)
 budget = [constraint.FullyInvested(), constraint.LongOnly()]

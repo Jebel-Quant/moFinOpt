@@ -2,9 +2,9 @@
 
 # start
 import numpy as np
-from mofinopt import constraint, objective, optimize, risk
-
 from cookbook_data import ASSETS, MU, SIGMA
+
+from mofinopt import constraint, objective, optimize, risk
 
 model = risk.SampleCovariance(SIGMA, assets=ASSETS)
 result = optimize(

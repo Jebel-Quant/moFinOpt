@@ -2,9 +2,9 @@
 
 # start
 import numpy as np
-from mofinopt import risk, risk_budgeting
-
 from cookbook_data import SIGMA
+
+from mofinopt import risk, risk_budgeting
 
 model = risk.SampleCovariance(SIGMA)
 result = risk_budgeting(model)  # no budgets: every asset contributes equally

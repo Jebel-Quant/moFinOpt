@@ -533,6 +533,9 @@ class RobustFactorRiskModel(RiskModel):
         missing = radius**2 - float(v @ v)
         if missing > 0:  # the hard case: the rest of the radius along the top eigenvector
             v[int(np.argmax(self._lambda))] += np.sqrt(missing)
+        # The maximiser lies on the sphere ||v|| = radius; the bisection's ``scale`` only gets it there
+        # to its own accuracy (and can overshoot it), so put it there exactly.
+        v *= radius / float(np.linalg.norm(v))
         return value, self._unrotate @ v
 
     def variance(self, weights: Vector) -> float:

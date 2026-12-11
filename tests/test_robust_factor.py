@@ -130,6 +130,16 @@ class TestWorstCase:
         specific = float(values(d["specific_variance"]) @ w**2)
         assert model.variance(w) == pytest.approx(factor + specific, rel=1e-8)
 
+    @pytest.mark.parametrize("seed", range(8))
+    def test_worst_case_loadings_lie_on_the_boundary(self, seed: int) -> None:
+        """The worst-case loadings sit exactly on each asset's ellipsoid, not just to the bisection's accuracy."""
+        d = data()
+        g = np.array([[1.5, -0.2], [-0.2, 0.8]])
+        rho = np.linspace(0.1, 0.4, N)
+        model = robust(d, rho, exposure_shape=g)
+        moves = model.worst_case_exposures(np.random.default_rng(seed).normal(size=N)) - d["exposures"]
+        assert np.sqrt(np.einsum("ik,kl,il->i", moves, g, moves)) == pytest.approx(rho, rel=1e-12)
+
     def test_worst_case_loadings_attain_it(self) -> None:
         """The reported worst-case loadings lie in the uncertainty set and attain the worst case."""
         d = data()

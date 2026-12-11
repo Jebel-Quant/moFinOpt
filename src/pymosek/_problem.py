@@ -437,3 +437,71 @@ class Problem:
             return s
 
         return self.cached(f"semi_deviation:{target!r}", build)
+
+    def _scenario_absolute(self, expr: mf.Expression, size: int) -> mf.Variable:
+        """New variable ``a`` with ``a >= |expr|`` elementwise, for a per-scenario ``expr``."""
+        a = self.model.variable(size, mf.Domain.greaterThan(0.0))
+        self.model.constraint(mf.Expr.sub(a, expr), mf.Domain.greaterThan(0.0))
+        self.model.constraint(mf.Expr.add(a, expr), mf.Domain.greaterThan(0.0))
+        return a
+
+    def mad(self, centred: NDArray[np.float64], probabilities: NDArray[np.float64]) -> mf.Expression:
+        """Scalar expression bounding the mean absolute deviation ``sum_s p_s |(r_s - m)' w|`` from above.
+
+        ``centred`` is the scenario matrix minus its probability-weighted mean ``m``, so
+        a cash position, the same in every scenario, cancels. Linear: ``p' a`` with
+        ``a >= |(R - m) w|`` (MOSEK Portfolio Cookbook, section 8.1.1.3, with ``q`` the mean).
+        """
+
+        def build() -> mf.Expression:
+            """Create the absolute deviations and their two linear constraints."""
+            deviation = mf.Expr.mul(mf.Matrix.dense(centred), self.weights)
+            return mf.Expr.dot(probabilities, self._scenario_absolute(deviation, centred.shape[0]))
+
+        return self.cached("mad", build)
+
+    def alpha_shortfall(
+        self, returns: NDArray[np.float64], probabilities: NDArray[np.float64], alpha: float
+    ) -> mf.Expression:
+        """Scalar expression bounding the alpha-shortfall of the return ``R w`` from above.
+
+        ``min_q alpha (p' R w - q) + p' max(q - R w, 0)`` (MOSEK Portfolio Cookbook,
+        eq. 8.4): linear, with ``q`` free and ``s >= q - R w``, ``s >= 0``. Minimised over
+        ``q`` and ``s`` it equals the alpha-shortfall; one set of variables per ``alpha``.
+        """
+
+        def build() -> mf.Expression:
+            """Create ``q``, the shortfalls ``s`` and their linear constraints."""
+            t = returns.shape[0]
+            q = self.model.variable(1)
+            s = self.model.variable(t, mf.Domain.greaterThan(0.0))
+            portfolio = self.scenario_returns(returns)
+            below = mf.Expr.sub(mf.Expr.repeat(q, t, 0), portfolio)
+            self.model.constraint(mf.Expr.sub(s, below), mf.Domain.greaterThan(0.0))
+            mean_excess = mf.Expr.sub(mf.Expr.dot(probabilities, portfolio), q)
+            return mf.Expr.add(mf.Expr.mul(alpha, mean_excess), mf.Expr.dot(probabilities, s))
+
+        return self.cached(f"alpha_shortfall:{alpha!r}", build)
+
+    def huber(
+        self, returns: NDArray[np.float64], probabilities: NDArray[np.float64], threshold: float
+    ) -> mf.Expression:
+        """Scalar expression bounding the Huber risk of the return ``R w`` from above.
+
+        ``min_q sum_s p_s h(r_s' w - q)`` with ``h(y) = min_u u^2 + 2 c |y - u|`` (MOSEK
+        Portfolio Cookbook, eq. 8.8): ``||diag(sqrt(p)) u||^2`` through a rotated
+        quadratic cone plus ``2 c p' a`` with ``a >= |R w - q - u|``. One set of
+        variables per threshold ``c``.
+        """
+
+        def build() -> mf.Expression:
+            """Create ``q``, the quadratic parts ``u``, the linear parts ``a`` and the cone."""
+            t = returns.shape[0]
+            q = self.model.variable(1)
+            u = self.model.variable(t)
+            residual = mf.Expr.sub(mf.Expr.sub(self.scenario_returns(returns), mf.Expr.repeat(q, t, 0)), u)
+            a = self._scenario_absolute(residual, t)
+            quadratic = self.squared_norm(mf.Expr.mulElm(np.sqrt(probabilities), u))
+            return mf.Expr.add(quadratic, mf.Expr.mul(2.0 * threshold, mf.Expr.dot(probabilities, a)))
+
+        return self.cached(f"huber:{threshold!r}", build)

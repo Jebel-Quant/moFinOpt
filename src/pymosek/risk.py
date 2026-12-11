@@ -364,6 +364,22 @@ def _confidence(name: str, confidence: float) -> float:
     return float(confidence)
 
 
+def _alpha(name: str, alpha: float) -> float:
+    """Require an alpha-shortfall level strictly between 0 and 1."""
+    if not 0 < alpha < 1:
+        msg = f"{name}: alpha must be between 0 and 1, got {alpha!r}"
+        raise ValueError(msg)
+    return float(alpha)
+
+
+def _threshold(name: str, threshold: float) -> float:
+    """Require a positive, finite Huber threshold."""
+    if not 0 < threshold < float("inf"):
+        msg = f"{name}: threshold must be positive and finite, got {threshold!r}"
+        raise ValueError(msg)
+    return float(threshold)
+
+
 class ScenarioRiskModel(RiskModel):
     """Risk from return scenarios: ``T`` joint outcomes of the ``n`` asset returns.
 
@@ -376,7 +392,10 @@ class ScenarioRiskModel(RiskModel):
     :meth:`max_cvar` limits it, and ``objective.MinimizeCVaR`` and
     ``objective.MeanCVaR`` optimise it. Likewise the downside (semi-)deviation below a
     target return (section 8.1.2): :meth:`semi_deviation`, :meth:`max_semi_deviation`,
-    ``objective.MinimizeSemiDeviation`` and ``objective.MeanSemiDeviation``.
+    ``objective.MinimizeSemiDeviation`` and ``objective.MeanSemiDeviation``. The deviation
+    measures of section 8.1.1 work the same way: :meth:`mad` (mean absolute deviation),
+    :meth:`alpha_shortfall` and :meth:`huber`, each with a ``max_*`` limit and
+    ``objective.Minimize*`` objectives.
 
     Args:
         scenarios: The ``T x n`` scenario returns, one row per scenario and one column
@@ -486,9 +505,144 @@ class ScenarioRiskModel(RiskModel):
         """Upper bound on the CVaR at ``confidence`` (Rockafellar-Uryasev), built once per level."""
         return problem.cvar(self._scenarios, self._probabilities, confidence)
 
+    def _portfolio_returns(self, weights: Vector) -> NDArray[np.float64]:
+        """The portfolio return ``r_s' w`` in every scenario."""
+        return self._scenarios @ self._weights(weights)
+
+    def mad(self, weights: Vector) -> float:
+        """Mean absolute deviation ``sum_s p_s |y_s - p' y|`` of the portfolio return ``y = R w``.
+
+        The deviation is from the mean (Konno and Yamazaki's L1 risk; MOSEK Portfolio
+        Cookbook, section 8.1.1.3). For normal returns it is ``sqrt(2 / pi)`` times the
+        volatility. The median-based variant is ``alpha_shortfall(w, alpha=0.5)``.
+        """
+        y = self._portfolio_returns(weights)
+        p = self._probabilities
+        return float(p @ np.abs(y - p @ y))
+
+    def max_mad(self, limit: float) -> Constraint:
+        """Constraint: the portfolio's mean absolute deviation (see :meth:`mad`) is at most ``limit``."""
+        return _MaxMAD(self, limit)
+
+    def _mad(self, problem: Problem) -> mf.Expression:
+        """Upper bound on the mean absolute deviation, built once."""
+        return problem.mad(self._scenarios - self._probabilities @ self._scenarios, self._probabilities)
+
+    def alpha_shortfall(self, weights: Vector, alpha: float = 0.05) -> float:
+        """The alpha-shortfall ``min_q E[alpha (y - q)^+ + (1 - alpha) (q - y)^+]`` of ``y = R w``.
+
+        An asymmetric deviation (MOSEK Portfolio Cookbook, section 8.1.1.2): returns
+        below the alpha-quantile ``q`` weigh ``(1 - alpha) / alpha`` times more than
+        those above it. It equals ``alpha * (mean + CVaR at confidence 1 - alpha)``,
+        the mean's distance from the worst ``alpha`` of outcomes; ``alpha = 0.5`` gives
+        half the mean absolute deviation from the median.
+        """
+        level = _alpha("alpha_shortfall", alpha)
+        y = self._portfolio_returns(weights)
+        order = np.argsort(y, kind="stable")
+        y, p = y[order], self._probabilities[order]
+        # The objective is convex and piecewise linear in q with kinks at the y_s, so
+        # its minimum is at one of them: f(y_k) = alpha (E y - y_k) + sum_{s <= k} p_s (y_k - y_s).
+        below = np.cumsum(p) * y - np.cumsum(p * y)
+        return float(np.min(level * (p @ y - y) + below))
+
+    def max_alpha_shortfall(self, limit: float, alpha: float = 0.05) -> Constraint:
+        """Constraint: the portfolio's alpha-shortfall (see :meth:`alpha_shortfall`) is at most ``limit``."""
+        return _MaxAlphaShortfall(self, limit, alpha)
+
+    def _alpha_shortfall(self, problem: Problem, alpha: float) -> mf.Expression:
+        """Upper bound on the alpha-shortfall at ``alpha`` (cookbook eq. 8.4), built once per level."""
+        return problem.alpha_shortfall(self._scenarios, self._probabilities, alpha)
+
+    def huber(self, weights: Vector, threshold: float) -> float:
+        """Huber risk ``min_q sum_s p_s h(y_s - q)`` of ``y = R w``.
+
+        ``h(z) = z^2`` for ``|z| <= threshold`` and ``2 threshold |z| - threshold^2``
+        beyond (MOSEK Portfolio Cookbook, section 8.1.1.4): the variance for small
+        deviations, linear in the tails, so outlying scenarios weigh less. It is in
+        units of squared return: when no scenario deviates from the mean by more than
+        the threshold, it equals the variance.
+        """
+        c = _threshold("huber", threshold)
+        y = self._portfolio_returns(weights)
+        p = self._probabilities
+        # The objective is convex and differentiable in q; its derivative,
+        # -2 sum_s p_s clip(y_s - q, -c, c), increases in q. Bisect for its zero.
+        low, high = float(np.min(y)), float(np.max(y))
+        for _ in range(200):
+            q = 0.5 * (low + high)
+            if p @ np.clip(y - q, -c, c) > 0:
+                low = q
+            else:
+                high = q
+        z = np.abs(y - 0.5 * (low + high))
+        return float(p @ np.where(z <= c, z**2, 2 * c * z - c**2))
+
+    def max_huber(self, limit: float, threshold: float) -> Constraint:
+        """Constraint: the portfolio's Huber risk (see :meth:`huber`) is at most ``limit``."""
+        return _MaxHuber(self, limit, threshold)
+
+    def _huber(self, problem: Problem, threshold: float) -> mf.Expression:
+        """Upper bound on the Huber risk at ``threshold`` (cookbook eq. 8.8), built once per threshold."""
+        return problem.huber(self._scenarios, self._probabilities, threshold)
+
     def _risk_vector(self, problem: Problem) -> mf.Expression:
         """``diag(sqrt(p)) (R - m) w``, whose norm is the scenario volatility."""
         return mf.Expr.mul(mf.Matrix.dense(self._centred), problem.weights)
+
+
+class _MaxMAD(_MaxVolatility):
+    """``MAD <= limit``, bound to the scenario model that created it."""
+
+    _name = "max_mad"
+
+    def _apply(self, problem: Problem) -> None:
+        """Cap the MAD bound; refuse a limit made by a different model."""
+        self._check_model(problem)
+        mad = cast("ScenarioRiskModel", self.model)._mad(problem)
+        problem.model.constraint(mad, mf.Domain.lessThan(float(self.limit)))
+
+
+class _MaxAlphaShortfall(_MaxVolatility):
+    """``alpha-shortfall <= limit`` at a level ``alpha``, bound to the scenario model that created it."""
+
+    _name = "max_alpha_shortfall"
+
+    def __init__(self, model: ScenarioRiskModel, limit: float, alpha: float) -> None:
+        """Require a positive limit and ``alpha`` in (0, 1)."""
+        super().__init__(model, limit)
+        self.alpha = _alpha("max_alpha_shortfall", alpha)
+
+    def __repr__(self) -> str:
+        """Read like the call that made it."""
+        return f"ScenarioRiskModel.max_alpha_shortfall({self.limit!r}, alpha={self.alpha!r})"
+
+    def _apply(self, problem: Problem) -> None:
+        """Cap the alpha-shortfall bound; refuse a limit made by a different model."""
+        self._check_model(problem)
+        bound = cast("ScenarioRiskModel", self.model)._alpha_shortfall(problem, self.alpha)
+        problem.model.constraint(bound, mf.Domain.lessThan(float(self.limit)))
+
+
+class _MaxHuber(_MaxVolatility):
+    """``Huber risk <= limit`` at a threshold, bound to the scenario model that created it."""
+
+    _name = "max_huber"
+
+    def __init__(self, model: ScenarioRiskModel, limit: float, threshold: float) -> None:
+        """Require a positive limit and a positive, finite threshold."""
+        super().__init__(model, limit)
+        self.threshold = _threshold("max_huber", threshold)
+
+    def __repr__(self) -> str:
+        """Read like the call that made it."""
+        return f"ScenarioRiskModel.max_huber({self.limit!r}, threshold={self.threshold!r})"
+
+    def _apply(self, problem: Problem) -> None:
+        """Cap the Huber bound; refuse a limit made by a different model."""
+        self._check_model(problem)
+        bound = cast("ScenarioRiskModel", self.model)._huber(problem, self.threshold)
+        problem.model.constraint(bound, mf.Domain.lessThan(float(self.limit)))
 
 
 class _MaxCVaR(_MaxVolatility):

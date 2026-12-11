@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from numpy.typing import ArrayLike, NDArray
 
     from pymosek._problem import Labels, Problem, Vector
+    from pymosek.risk import ScenarioRiskModel
 
 
 class Penalty(ABC):
@@ -327,8 +328,8 @@ class MinimizeTrackingError(Objective):
         return problem.squared_norm(residual)
 
 
-def _scenario_cvar(problem: Problem, confidence: float, who: str) -> mf.Expression:
-    """The CVaR bound of ``problem``'s scenario risk model; refuse any other risk model."""
+def _scenario_model(problem: Problem, who: str) -> ScenarioRiskModel:
+    """``problem``'s risk model, which must be a ``risk.ScenarioRiskModel``."""
     # Imported here: risk imports constraint, which imports this module.
     from pymosek.risk import ScenarioRiskModel
 
@@ -336,7 +337,139 @@ def _scenario_cvar(problem: Problem, confidence: float, who: str) -> mf.Expressi
     if not isinstance(model, ScenarioRiskModel):
         msg = f"{who} needs a risk.ScenarioRiskModel, got {type(model).__name__}"
         raise TypeError(msg)
-    return model._cvar(problem, confidence)
+    return model
+
+
+def _scenario_cvar(problem: Problem, confidence: float, who: str) -> mf.Expression:
+    """The CVaR bound of ``problem``'s scenario risk model; refuse any other risk model."""
+    return _scenario_model(problem, who)._cvar(problem, confidence)
+
+
+def _check_alpha(who: str, alpha: float) -> None:
+    """Require an alpha-shortfall level strictly between 0 and 1."""
+    if not 0 < alpha < 1:
+        msg = f"{who}: alpha must be between 0 and 1, got {alpha!r}"
+        raise ValueError(msg)
+
+
+def _check_risk_aversion(who: str, risk_aversion: float) -> None:
+    """Require a finite, non-negative risk aversion."""
+    if not (risk_aversion >= 0 and math.isfinite(risk_aversion)):
+        msg = f"{who}: risk_aversion must be finite and non-negative"
+        raise ValueError(msg)
+
+
+@dataclass(frozen=True)
+class MinimizeMAD(Objective):
+    """Minimise the mean absolute deviation of the portfolio return (MOSEK Portfolio Cookbook, 8.1.1.3).
+
+    The deviation is from the mean, over the scenarios of a ``risk.ScenarioRiskModel``
+    (see its ``mad``). The problem is linear. Pair it with a budget, as with
+    ``MinimizeRisk``.
+    """
+
+    def _maximizes(self) -> bool:
+        """MAD is minimised."""
+        return False
+
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return the MAD bound, which the minimisation makes exact."""
+        return _scenario_model(problem, "MinimizeMAD")._mad(problem)
+
+
+@dataclass(frozen=True, eq=False)
+class MeanMAD(Objective):
+    """Maximise ``mu' w - risk_aversion * MAD`` on a ``risk.ScenarioRiskModel``.
+
+    Konno and Yamazaki's mean-absolute-deviation model. Both terms scale linearly
+    with the weights, so pair it with a budget or leverage limit.
+    """
+
+    expected_returns: Vector
+    risk_aversion: float = 1.0
+
+    def __post_init__(self) -> None:
+        """Require a finite, non-negative risk aversion."""
+        _check_risk_aversion("MeanMAD", self.risk_aversion)
+
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return ``mu' w - delta * mad_bound``; maximising makes the bound exact."""
+        mu = problem.align(self.expected_returns, "expected_returns")
+        mad = _scenario_model(problem, "MeanMAD")._mad(problem)
+        return mf.Expr.sub(problem.expected_return(mu), mf.Expr.mul(float(self.risk_aversion), mad))
+
+
+@dataclass(frozen=True)
+class MinimizeAlphaShortfall(Objective):
+    """Minimise the alpha-shortfall of the portfolio return (MOSEK Portfolio Cookbook, eq. 8.4).
+
+    Needs a ``risk.ScenarioRiskModel`` (see its ``alpha_shortfall``). The problem is
+    linear. ``alpha = 0.5`` minimises the mean absolute deviation from the median.
+    """
+
+    alpha: float = 0.05
+
+    def __post_init__(self) -> None:
+        """Require ``alpha`` in (0, 1)."""
+        _check_alpha("MinimizeAlphaShortfall", self.alpha)
+
+    def _maximizes(self) -> bool:
+        """The shortfall is minimised."""
+        return False
+
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return the alpha-shortfall bound, which the minimisation makes exact."""
+        return _scenario_model(problem, "MinimizeAlphaShortfall")._alpha_shortfall(problem, self.alpha)
+
+
+@dataclass(frozen=True, eq=False)
+class MeanAlphaShortfall(Objective):
+    """Maximise ``mu' w - risk_aversion * alpha-shortfall`` on a ``risk.ScenarioRiskModel``.
+
+    Both terms scale linearly with the weights, so pair it with a budget or leverage
+    limit.
+    """
+
+    expected_returns: Vector
+    risk_aversion: float = 1.0
+    alpha: float = 0.05
+
+    def __post_init__(self) -> None:
+        """Require a finite, non-negative risk aversion and ``alpha`` in (0, 1)."""
+        _check_risk_aversion("MeanAlphaShortfall", self.risk_aversion)
+        _check_alpha("MeanAlphaShortfall", self.alpha)
+
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return ``mu' w - delta * shortfall_bound``; maximising makes the bound exact."""
+        mu = problem.align(self.expected_returns, "expected_returns")
+        shortfall = _scenario_model(problem, "MeanAlphaShortfall")._alpha_shortfall(problem, self.alpha)
+        return mf.Expr.sub(problem.expected_return(mu), mf.Expr.mul(float(self.risk_aversion), shortfall))
+
+
+@dataclass(frozen=True)
+class MinimizeHuber(Objective):
+    """Minimise the Huber risk of the portfolio return (MOSEK Portfolio Cookbook, eq. 8.8).
+
+    Needs a ``risk.ScenarioRiskModel`` (see its ``huber``): squared deviations up to
+    ``threshold``, linear beyond, so outlying scenarios weigh less than in the
+    variance. A rotated quadratic cone plus linear constraints.
+    """
+
+    threshold: float
+
+    def __post_init__(self) -> None:
+        """Require a positive, finite threshold."""
+        if not 0 < self.threshold < float("inf"):
+            msg = f"MinimizeHuber: threshold must be positive and finite, got {self.threshold!r}"
+            raise ValueError(msg)
+
+    def _maximizes(self) -> bool:
+        """Huber risk is minimised."""
+        return False
+
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return the Huber bound, which the minimisation makes exact."""
+        return _scenario_model(problem, "MinimizeHuber")._huber(problem, float(self.threshold))
 
 
 def _check_confidence(who: str, confidence: float) -> None:
@@ -387,9 +520,7 @@ class MeanCVaR(Objective):
 
     def __post_init__(self) -> None:
         """Require a finite, non-negative risk aversion and a confidence level in (0, 1)."""
-        if not (self.risk_aversion >= 0 and math.isfinite(self.risk_aversion)):
-            msg = "MeanCVaR: risk_aversion must be finite and non-negative"
-            raise ValueError(msg)
+        _check_risk_aversion("MeanCVaR", self.risk_aversion)
         _check_confidence("MeanCVaR", self.confidence)
 
     def _expression(self, problem: Problem) -> mf.Expression:

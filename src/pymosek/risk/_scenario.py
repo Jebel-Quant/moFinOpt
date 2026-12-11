@@ -38,6 +38,36 @@ def _confidence(name: str, confidence: float) -> float:
     return float(confidence)
 
 
+#: The norms a Wasserstein ball around the scenarios can be measured in, and their duals on the weights.
+WASSERSTEIN_NORMS = {"l1": "max", "linf": "sum", "l2": "l2"}
+
+
+def _radius(name: str, radius: float) -> float:
+    """Require a finite, non-negative Wasserstein radius."""
+    if not 0 <= radius < float("inf"):
+        msg = f"{name}: radius must be finite and non-negative, got {radius!r}"
+        raise ValueError(msg)
+    return float(radius)
+
+
+def _norm(name: str, norm: str) -> str:
+    """Require one of the norms in :data:`WASSERSTEIN_NORMS`."""
+    if norm not in WASSERSTEIN_NORMS:
+        msg = f"{name}: norm must be one of {', '.join(map(repr, WASSERSTEIN_NORMS))}, got {norm!r}"
+        raise ValueError(msg)
+    return norm
+
+
+def _dual_norm(weights: NDArray[np.float64], norm: str) -> float:
+    """The dual of ``norm`` applied to ``weights``: ``l1 -> max |w|``, ``linf -> sum |w|``, ``l2 -> ||w||``."""
+    dual = WASSERSTEIN_NORMS[norm]
+    if dual == "max":
+        return float(np.max(np.abs(weights)))
+    if dual == "sum":
+        return float(np.sum(np.abs(weights)))
+    return float(np.linalg.norm(weights))
+
+
 def _alpha(name: str, alpha: float) -> float:
     """Require an alpha-shortfall level strictly between 0 and 1."""
     if not 0 < alpha < 1:
@@ -70,6 +100,9 @@ class ScenarioRiskModel(RiskModel):
     measures of section 8.1.1 work the same way: :meth:`mad` (mean absolute deviation),
     :meth:`alpha_shortfall` and :meth:`huber`, each with a ``max_*`` limit and
     ``objective.Minimize*`` objectives.
+    Against a Wasserstein ball of distributions around the scenarios (Mohajerin Esfahani
+    and Kuhn 2018), the worst-case CVaR is :meth:`robust_cvar`, with
+    :meth:`max_robust_cvar` and ``objective.MinimizeRobustCVaR``.
     The entropic value at risk (section 8.2.3), an upper bound on the CVaR, works the same
     way: :meth:`evar`, :meth:`max_evar` and ``objective.MinimizeEVaR``.
     Against a benchmark, the linear tracking-error measures of section 7.4.3 are
@@ -293,6 +326,32 @@ class ScenarioRiskModel(RiskModel):
     def _evar(self, problem: Problem, confidence: float) -> mf.Expression:
         """Upper bound on the EVaR at ``confidence`` (exponential cones), built once per level."""
         return problem.evar(self._scenarios, self._probabilities, confidence)
+
+    def robust_cvar(self, weights: Vector, confidence: float = 0.95, *, radius: float, norm: str = "l1") -> float:
+        """Worst CVaR over every distribution within Wasserstein distance ``radius`` of the scenarios.
+
+        The distance moves probability between return vectors at a cost of the distance
+        moved, measured in ``norm`` (``"l1"``, ``"linf"`` or ``"l2"``); the returns are
+        unbounded. The worst case is then :meth:`cvar` plus ``radius * ||w||_* / (1 -
+        confidence)``, ``||.||_*`` the dual norm: ``max |w_i|`` for ``"l1"``, ``sum |w_i|``
+        for ``"linf"``, ``||w||`` for ``"l2"`` (Mohajerin Esfahani and Kuhn 2018,
+        "Data-driven distributionally robust optimization using the Wasserstein metric",
+        Math. Programming 171). A zero radius gives :meth:`cvar` back; a cash position
+        is not perturbed.
+        """
+        level = _confidence("robust_cvar", confidence)
+        size = _radius("robust_cvar", radius)
+        which = _norm("robust_cvar", norm)
+        w = self._weights(weights)
+        return self.cvar(w, level) + size * _dual_norm(w, which) / (1.0 - level)
+
+    def max_robust_cvar(self, limit: float, confidence: float = 0.95, *, radius: float, norm: str = "l1") -> Constraint:
+        """Constraint: the worst-case CVaR (see :meth:`robust_cvar`) is at most ``limit``."""
+        return _MaxRobustCVaR(self, limit, confidence, radius, norm)
+
+    def _robust_cvar(self, problem: Problem, confidence: float, radius: float, norm: str) -> mf.Expression:
+        """Upper bound on the worst-case CVaR: the CVaR bound plus the scaled dual norm of the weights."""
+        return problem.robust_cvar(self._scenarios, self._probabilities, confidence, radius, norm)
 
     def _cvar(self, problem: Problem, confidence: float) -> mf.Expression:
         """Upper bound on the CVaR at ``confidence`` (Rockafellar-Uryasev), built once per level."""
@@ -877,4 +936,35 @@ class _MaxSemiDeviation(_MaxVolatility):
         """Cap the downside deviation; refuse a limit made by a different model."""
         self._check_model(problem)
         bound = cast("ScenarioRiskModel", self.model)._semi_deviation(problem, self.target)
+        problem.limit(bound, mf.Domain.lessThan(self.limit), "upper")
+
+
+class _MaxRobustCVaR(_MaxVolatility):
+    """``worst-case CVaR <= limit`` over a Wasserstein ball, bound to the scenario model that created it."""
+
+    _name = "max_robust_cvar"
+
+    def __init__(self, model: ScenarioRiskModel, limit: float, confidence: float, radius: float, norm: str) -> None:
+        """Require a finite limit (of any sign), a confidence level in (0, 1), a radius and a known norm."""
+        if not np.isfinite(limit):
+            msg = "max_robust_cvar: limit must be finite"
+            raise ValueError(msg)
+        self.model = model
+        self.limit = float(limit)
+        self.confidence = _confidence("max_robust_cvar", confidence)
+        self.radius = _radius("max_robust_cvar", radius)
+        self.norm = _norm("max_robust_cvar", norm)
+
+    def __repr__(self) -> str:
+        """Read like the call that made it."""
+        return (
+            f"ScenarioRiskModel.max_robust_cvar({self.limit!r}, confidence={self.confidence!r}, "
+            f"radius={self.radius!r}, norm={self.norm!r})"
+        )
+
+    def _apply(self, problem: Problem) -> None:
+        """Cap the worst-case CVaR bound; refuse a limit made by a different model."""
+        self._check_model(problem)
+        model = cast("ScenarioRiskModel", self.model)
+        bound = model._robust_cvar(problem, self.confidence, self.radius, self.norm)
         problem.limit(bound, mf.Domain.lessThan(self.limit), "upper")

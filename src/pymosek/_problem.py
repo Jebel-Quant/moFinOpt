@@ -932,6 +932,51 @@ class Problem:
 
         return self.cached(f"cvar:{confidence!r}", build)
 
+    def dual_norm(self, norm: str) -> mf.Expression:
+        """Scalar bound on the dual of ``norm`` applied to the weights, built once per norm.
+
+        The dual of ``"l1"`` is the largest ``|w_i|`` (linear, from :meth:`gross`), of
+        ``"linf"`` the sum ``sum |w_i|`` and of ``"l2"`` the Euclidean norm (a quadratic
+        cone). A Wasserstein ball in ``norm`` around the scenarios moves the CVaR by the
+        radius times this (see :meth:`robust_cvar`).
+        """
+
+        def build() -> mf.Expression:
+            """The dual norm's bound for ``norm``."""
+            if norm == "linf":
+                return mf.Expr.sum(self.gross())
+            if norm == "l2":
+                return self.norm(self.weights)
+            largest = self.model.variable(1, mf.Domain.greaterThan(0.0))
+            size = len(self.assets)
+            self.model.constraint(
+                mf.Expr.sub(mf.Expr.repeat(largest, size, 0), self.gross()), mf.Domain.greaterThan(0.0)
+            )
+            return largest
+
+        return self.cached(f"dual_norm:{norm}", build)
+
+    def robust_cvar(
+        self,
+        returns: NDArray[np.float64],
+        probabilities: NDArray[np.float64],
+        confidence: float,
+        radius: float,
+        norm: str,
+    ) -> mf.Expression:
+        """Scalar bound on the worst CVaR over a Wasserstein ball of ``radius`` around the scenarios.
+
+        With the asset returns unbounded, the worst case is the scenarios' CVaR plus
+        ``radius * ||w||_* / (1 - confidence)``, ``||.||_*`` the dual of the ball's
+        ``norm`` (Mohajerin Esfahani and Kuhn 2018, the CVaR loss being piecewise linear
+        with slopes ``0`` and ``-w / (1 - confidence)``). Built from :meth:`cvar` and
+        :meth:`dual_norm`, so it shares their variables.
+        """
+        nominal = self.cvar(returns, probabilities, confidence)
+        if radius == 0.0:
+            return nominal
+        return mf.Expr.add(nominal, mf.Expr.mul(radius / (1.0 - confidence), self.dual_norm(norm)))
+
     def _tail_mean(self, losses: mf.Expression, probabilities: NDArray[np.float64], confidence: float) -> mf.Expression:
         """Rockafellar-Uryasev bound ``t + p' u / (1 - confidence)``, ``u >= 0``, ``u >= losses - t``.
 
@@ -1348,3 +1393,20 @@ def _sum_rows(rows: list[tuple[int, int, int, int]], size: int, values: mf.Varia
     subj = index.ravel()
     val = np.tile([1.0, 1.0, -1.0, -1.0], count)
     return mf.Expr.mul(mf.Matrix.sparse(count, size, subi.tolist(), subj.tolist(), val.tolist()), values)
+
+
+def relative_entropy(model: mf.Model, posterior: mf.Variable, prior: NDArray[np.float64]) -> mf.Expression:
+    """Scalar bound on ``sum_s q_s log(q_s / p_s)`` for the variable ``q`` and positive constants ``p``.
+
+    One exponential cone per entry: ``(p_s, q_s, -t_s) in Kexp`` means ``p_s >= q_s
+    exp(-t_s / q_s)``, that is ``t_s >= q_s log(q_s / p_s)`` (MOSEK Modeling Cookbook,
+    section 5.2.6); the bound is ``sum_s t_s``. Used by ``estimate.entropy_pooling``,
+    which is not a portfolio problem and so builds its own ``model``.
+    """
+    size = prior.size
+    t = model.variable(size)
+    model.constraint(
+        mf.Expr.hstack(mf.Expr.constTerm(prior), posterior, mf.Expr.neg(t)),
+        mf.Domain.inPExpCone(),
+    )
+    return mf.Expr.sum(t)

@@ -12,8 +12,10 @@ return ``min over mu in U of mu' w`` replaces the nominal ``mu0' w``:
 - :class:`Ellipsoid`: ``(mu - mu0)' Q^-1 (mu - mu0) <= radius^2``, worst case
   ``mu0' w - radius * sqrt(w' Q w)`` (eq. 10.2).
 
-A zero radius gives back the nominal problem. A cash position is risk-free: its rate
-is not uncertain. The result's ``expected_return`` stays the nominal ``mu0' w``.
+A zero radius gives back the nominal problem. ``Box.estimate(returns, confidence)`` and
+``Ellipsoid.estimate(returns, confidence)`` size a set from a returns history, around its
+sample mean, so that it holds the true mean with the stated confidence (section 10.4).
+A cash position is risk-free: its rate is not uncertain. The result's ``expected_return`` stays the nominal ``mu0' w``.
 
 >>> from pymosek import uncertainty
 >>> uncertainty.Box(0.01)
@@ -35,6 +37,7 @@ from numpy.typing import ArrayLike, NDArray
 from pymosek._bounds import check_non_negative
 from pymosek._linalg import psd_factor
 from pymosek._problem import check_labels, labels
+from pymosek._stats import chi2_quantile
 
 if TYPE_CHECKING:
     from pymosek._problem import Labels, Problem, Vector
@@ -64,6 +67,50 @@ class Box(UncertaintySet):
     def __post_init__(self) -> None:
         """Require finite, non-negative radii."""
         check_non_negative("Box: radius", self.radius)
+
+    @classmethod
+    def estimate(
+        cls,
+        returns: ArrayLike,
+        confidence: float = 0.95,
+        *,
+        assets: Iterable[Hashable] | None = None,
+        bootstrap: int | None = None,
+        seed: int | None = None,
+    ) -> Box:
+        """The box around the sample mean of ``returns`` that holds each true mean with ``confidence``.
+
+        Under normality the sample mean of asset ``i`` is off by at most ``z * s_i /
+        sqrt(T)`` with probability ``confidence``, ``z`` the normal quantile at ``(1 +
+        confidence) / 2`` and ``s_i`` the sample volatility (MOSEK Portfolio Cookbook,
+        section 10.4). Each asset is covered at ``confidence`` on its own, not all of
+        them together. With ``bootstrap=`` a number of resamples (seeded by ``seed``),
+        each radius is the ``confidence`` quantile of ``|resampled mean - mean|``
+        instead. Use the sample mean ``returns.mean(axis=0)`` as the expected returns.
+
+        ``returns`` is a ``T x n`` table, one row per period. ``assets`` labels the
+        columns (a ``pd.DataFrame`` lends its own); with labels the radii are an
+        ``{asset: radius}`` mapping, without them an array in column order.
+
+        >>> import numpy as np
+        >>> from pymosek import uncertainty
+        >>> returns = np.random.default_rng(0).normal(0.01, 0.05, size=(100, 2))
+        >>> box = uncertainty.Box.estimate(returns, 0.95)
+        >>> np.round(box.radius, 4).tolist()
+        [0.0096, 0.0093]
+        """
+        x, names = _returns_table(returns, assets, "Box.estimate")
+        level = _level("Box.estimate", confidence)
+        periods = x.shape[0]
+        if bootstrap is None:
+            z = math.sqrt(chi2_quantile(level, 1))
+            radius = z * x.std(axis=0, ddof=1) / math.sqrt(periods)
+        else:
+            gaps = np.abs(_resampled_means(x, bootstrap, seed) - x.mean(axis=0))
+            radius = np.quantile(gaps, level, axis=0)
+        if names is None:
+            return cls(radius)
+        return cls(dict(zip(names, radius.tolist(), strict=True)))
 
     def _shortfall(self, problem: Problem) -> mf.Expression:
         """Return ``radius' z`` with ``z >= |w|``."""
@@ -109,6 +156,50 @@ class Ellipsoid(UncertaintySet):
         if self.assets is not None:
             object.__setattr__(self, "assets", labels(self.assets, q.shape[0], "Ellipsoid: asset"))
 
+    @classmethod
+    def estimate(
+        cls,
+        returns: ArrayLike,
+        confidence: float = 0.95,
+        *,
+        assets: Iterable[Hashable] | None = None,
+        bootstrap: int | None = None,
+        seed: int | None = None,
+    ) -> Ellipsoid:
+        """The ellipsoid around the sample mean of ``returns`` that holds the true mean with ``confidence``.
+
+        The shape is the covariance of the sample mean, ``Q = S / T`` (``S`` the sample
+        covariance over ``T`` periods), and under normality ``(m - mu)' Q^-1 (m - mu)``
+        is chi-square with ``n`` degrees of freedom, so the radius is the square root of
+        its ``confidence`` quantile (MOSEK Portfolio Cookbook, section 10.4). ``S`` is
+        estimated, so for few periods the exact set (Hotelling's ``T^2``) is a little
+        larger. With ``bootstrap=`` a number of resamples (seeded by ``seed``), the
+        radius is the ``confidence`` quantile of the resampled means' distances from
+        the mean in that metric instead. Use the sample mean ``returns.mean(axis=0)``
+        as the expected returns.
+
+        ``returns`` is a ``T x n`` table, one row per period. ``assets`` labels the
+        columns (a ``pd.DataFrame`` lends its own) and is matched against the risk
+        model's assets; without labels the columns are taken in its order.
+
+        >>> import numpy as np
+        >>> from pymosek import uncertainty
+        >>> returns = np.random.default_rng(0).normal(0.01, 0.05, size=(100, 2))
+        >>> round(uncertainty.Ellipsoid.estimate(returns, 0.95).radius, 4)
+        2.4477
+        """
+        x, names = _returns_table(returns, assets, "Ellipsoid.estimate")
+        level = _level("Ellipsoid.estimate", confidence)
+        periods, n = x.shape
+        q = np.cov(x, rowvar=False, ddof=1).reshape(n, n) / periods
+        if bootstrap is None:
+            radius = math.sqrt(chi2_quantile(level, n))
+        else:
+            gaps = _resampled_means(x, bootstrap, seed) - x.mean(axis=0)
+            distances = np.sqrt(np.einsum("bi,ij,bj->b", gaps, np.linalg.pinv(q), gaps))
+            radius = float(np.quantile(distances, level))
+        return cls(q, radius, assets=names)
+
     def _ordered_factor(self, problem: Problem) -> NDArray[np.float64]:
         """``G`` with ``Q = G G'``, its rows in the risk model's asset order."""
         g = self._factor
@@ -127,6 +218,39 @@ class Ellipsoid(UncertaintySet):
         """Return ``radius * t`` with ``t >= ||G' w||``."""
         g = self._ordered_factor(problem)
         return mf.Expr.mul(float(self.radius), problem.norm(mf.Expr.mul(mf.Matrix.dense(g.T), problem.weights)))
+
+
+def _returns_table(
+    returns: ArrayLike, assets: Iterable[Hashable] | None, who: str
+) -> tuple[NDArray[np.float64], tuple[Hashable, ...] | None]:
+    """A finite ``T x n`` returns table (``T >= 2``) and its column labels, ``None`` if it has none."""
+    if assets is None and hasattr(returns, "columns"):
+        assets = list(cast("Any", returns).columns)
+    x = np.asarray(returns, dtype=np.float64)
+    if x.ndim != 2 or x.shape[0] < 2 or x.shape[1] < 1:
+        msg = f"{who}: returns must be a T x n matrix with T >= 2 periods and n >= 1 assets, got shape {x.shape}"
+        raise ValueError(msg)
+    if not np.isfinite(x).all():
+        msg = f"{who}: returns must be finite"
+        raise ValueError(msg)
+    return x, None if assets is None else labels(assets, x.shape[1], f"{who}: asset")
+
+
+def _level(who: str, confidence: float) -> float:
+    """Require a confidence level strictly between 0 and 1."""
+    if not 0 < confidence < 1:
+        msg = f"{who}: confidence must be between 0 and 1, got {confidence!r}"
+        raise ValueError(msg)
+    return float(confidence)
+
+
+def _resampled_means(x: NDArray[np.float64], bootstrap: int, seed: int | None) -> NDArray[np.float64]:
+    """The column means of ``bootstrap`` resamples of the rows of ``x``, drawn with replacement."""
+    if isinstance(bootstrap, bool) or not isinstance(bootstrap, int) or bootstrap < 1:
+        msg = f"bootstrap must be a positive number of resamples, got {bootstrap!r}"
+        raise ValueError(msg)
+    rows = np.random.default_rng(seed).integers(0, x.shape[0], size=(bootstrap, x.shape[0]))
+    return x[rows].mean(axis=1)
 
 
 def _check_uncertainty(who: str, value: object) -> None:

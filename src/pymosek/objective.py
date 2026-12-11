@@ -25,6 +25,7 @@ import numpy as np
 from pymosek._bounds import check_non_negative
 from pymosek._problem import as_dict, check_labels, is_mapping, labels
 from pymosek.risk import GaussianMixture, ScenarioRiskModel
+from pymosek.risk._scenario import _norm, _radius
 from pymosek.uncertainty import _check_uncertainty, _repr, _worst_case_return
 
 if TYPE_CHECKING:
@@ -878,6 +879,40 @@ class MinimizeCVaR(Objective):
     def _expression(self, problem: Problem) -> mf.Expression:
         """Return the Rockafellar-Uryasev bound, which the minimisation makes exact."""
         return _scenario_cvar(problem, self.confidence, "MinimizeCVaR")
+
+
+@dataclass(frozen=True)
+class MinimizeRobustCVaR(Objective):
+    """Minimise the worst CVaR over a Wasserstein ball of ``radius`` around the scenarios.
+
+    Distributionally robust CVaR (Mohajerin Esfahani and Kuhn 2018): the scenarios of a
+    ``risk.ScenarioRiskModel`` are an estimate, and the portfolio is judged by the worst
+    distribution within Wasserstein distance ``radius``, measured in ``norm`` (``"l1"``,
+    ``"linf"`` or ``"l2"``). With unbounded returns that is the CVaR plus ``radius *
+    ||w||_* / (1 - confidence)``, so the ball regularises the weights: in the dual norm
+    ``max |w_i|`` for ``"l1"`` (an LP), ``sum |w_i|`` for ``"linf"`` (an LP), ``||w||``
+    for ``"l2"`` (one quadratic cone). See ``ScenarioRiskModel.robust_cvar``.
+    Penalties added with ``+`` are in units of return.
+    """
+
+    radius: float
+    confidence: float = 0.95
+    norm: str = "l1"
+
+    def __post_init__(self) -> None:
+        """Require a non-negative radius, a confidence level in (0, 1) and a known norm."""
+        _radius("MinimizeRobustCVaR", self.radius)
+        _check_confidence("MinimizeRobustCVaR", self.confidence)
+        _norm("MinimizeRobustCVaR", self.norm)
+
+    def _maximizes(self) -> bool:
+        """The worst-case CVaR is minimised."""
+        return False
+
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return the CVaR bound plus the scaled dual norm of the weights."""
+        model = _scenario_model(problem, "MinimizeRobustCVaR")
+        return model._robust_cvar(problem, self.confidence, float(self.radius), self.norm)
 
 
 @dataclass(frozen=True)

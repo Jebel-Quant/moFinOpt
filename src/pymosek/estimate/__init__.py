@@ -35,6 +35,11 @@ Expected returns (section 4.1): ``james_stein(returns)`` and ``jorion(returns)``
 sample mean, and ``black_litterman`` updates a prior, usually ``implied_returns``, by
 uncertain views. Each returns a :class:`MeanEstimate`, an ``{asset: mu}`` mapping that goes
 straight into an objective as ``expected_returns``.
+
+``entropy_pooling(scenarios, views=...)`` (Meucci 2008) moves scenario probabilities instead,
+as little as the views allow in relative entropy, and returns a ``ScenarioRiskModel``; views
+are ``mean_view``, ``variance_view``, ``probability_view`` or ``(coefficients, relation, value)``
+rows. It is the one estimator that calls the solver.
 """
 
 from __future__ import annotations
@@ -51,18 +56,29 @@ from pymosek.estimate._spectral import (
     nearest_psd,
     nonlinear_shrinkage,
 )
+from pymosek.estimate._views import (
+    PosteriorScenarios,
+    View,
+    entropy_pooling,
+    mean_view,
+    probability_view,
+    variance_view,
+)
 
 __all__ = [
     "TARGETS",
     "CombinedCovariance",
     "ConditionedCovariance",
     "MeanEstimate",
+    "PosteriorScenarios",
     "ShrunkCovariance",
+    "View",
     "black_litterman",
     "cm_iewma",
     "condition_regularized",
     "denoise",
     "detone",
+    "entropy_pooling",
     "ewma",
     "ewma_mean",
     "gerber",
@@ -71,9 +87,12 @@ __all__ = [
     "james_stein",
     "jorion",
     "ledoit_wolf",
+    "mean_view",
     "nearest_psd",
     "nonlinear_shrinkage",
     "oas",
     "pca_factor_model",
+    "probability_view",
     "sample",
+    "variance_view",
 ]

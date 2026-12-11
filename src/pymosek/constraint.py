@@ -22,7 +22,7 @@ import numbers
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Hashable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, TypeGuard, cast
+from typing import TYPE_CHECKING, ClassVar, TypeGuard, cast
 
 import mosek.fusion as mf
 import numpy as np
@@ -45,6 +45,10 @@ def _is_real(value: object) -> TypeGuard[float]:
 class Constraint(ABC):
     """A portfolio constraint; build one with the names in this module (or a risk model)."""
 
+    #: When ``optimize`` applies it: ``Cash`` first (0), most constraints next (1), and the
+    #: integer constraints last (2), once every position bound has been declared.
+    _stage: ClassVar[int] = 1
+
     @abstractmethod
     def _apply(self, problem: Problem) -> None:
         """Add this constraint to ``problem``."""
@@ -57,6 +61,8 @@ class LongOnly(Constraint):
     def _apply(self, problem: Problem) -> None:
         """Add ``w >= 0``."""
         problem.model.constraint(problem.weights, mf.Domain.greaterThan(0.0))
+        n = len(problem.assets)
+        problem.declare_bounds(np.zeros(n), np.full(n, np.inf))
 
 
 @dataclass(frozen=True)
@@ -110,6 +116,7 @@ class Cash(Constraint):
     rate: float = 0.0
     lower: float | None = 0.0
     upper: float | None = None
+    _stage: ClassVar[int] = 0
 
     def __post_init__(self) -> None:
         """Require a finite rate and ordered, non-NaN bounds."""
@@ -430,6 +437,7 @@ class PositionBounds(Constraint):
         for given, domain in ((self.lower, mf.Domain.greaterThan(lower)), (self.upper, mf.Domain.lessThan(upper))):
             if given is not None:
                 problem.model.constraint(problem.weights, domain)
+        problem.declare_bounds(lower, upper)
 
 
 def _is_missing(group: object) -> bool:
@@ -486,6 +494,66 @@ class GroupLimits(Constraint):
         for group, bound in self.bounds.items():
             members = [i for i, member in enumerate(membership) if not _is_missing(member) and member == group]
             bounded(problem, mf.Expr.sum(problem.weights.pick(members)), bound)
+
+
+@dataclass(frozen=True)
+class MaxPositions(Constraint):
+    """Hold at most ``count`` positions: every other weight is exactly zero (cardinality).
+
+    Cardinality is not convex, so this adds one binary variable per asset and side
+    (MOSEK Portfolio Cookbook, section 6.4) and MOSEK solves a mixed-integer problem,
+    which can take much longer than a continuous one. Its big-M values are the
+    position bounds, so every weight needs a finite lower and upper bound: use
+    ``LongOnly`` (lower 0) with ``PositionBounds(upper=...)``, or ``PositionBounds``
+    with both sides. ``optimize`` raises ``ValueError`` if a bound is missing. Tight
+    bounds also make the problem easier to solve.
+    """
+
+    count: int
+    _stage: ClassVar[int] = 2
+
+    def __post_init__(self) -> None:
+        """Require a positive whole number of positions."""
+        if isinstance(self.count, bool) or not isinstance(self.count, numbers.Integral) or self.count < 1:
+            msg = f"MaxPositions: count must be a whole number of at least 1, got {self.count!r}"
+            raise ValueError(msg)
+
+    def _apply(self, problem: Problem) -> None:
+        """Add ``sum(long_on + short_on) <= count``."""
+        _, _, long_on, short_on = problem.position_indicator("MaxPositions")
+        problem.model.constraint(
+            mf.Expr.add(mf.Expr.sum(long_on), mf.Expr.sum(short_on)), mf.Domain.lessThan(float(self.count))
+        )
+
+
+@dataclass(frozen=True)
+class MinPosition(Constraint):
+    """Buy-in threshold: each weight is zero or at least ``size`` in size, long or short.
+
+    Small positions cost more to run than they add, so each asset is either not held
+    or held with ``|w_i| >= size`` (a semi-continuous variable, MOSEK Portfolio
+    Cookbook, section 6.5). Like :class:`MaxPositions` it adds binary variables and
+    needs a finite lower and upper bound on every weight (``LongOnly`` and
+    ``PositionBounds``); the two constraints share the same binaries. An asset whose
+    upper bound is below ``size`` can't be held long, and one whose lower bound is
+    above ``-size`` can't be held short.
+    """
+
+    size: float
+    _stage: ClassVar[int] = 2
+
+    def __post_init__(self) -> None:
+        """Require a finite, positive size."""
+        if not (0 < self.size < float("inf")):
+            msg = f"MinPosition: size must be finite and positive, got {self.size!r}"
+            raise ValueError(msg)
+
+    def _apply(self, problem: Problem) -> None:
+        """Add ``long >= size * long_on`` and ``short >= size * short_on``."""
+        long, short, long_on, short_on = problem.position_indicator("MinPosition")
+        size = float(self.size)
+        problem.model.constraint(mf.Expr.sub(long, mf.Expr.mul(size, long_on)), mf.Domain.greaterThan(0.0))
+        problem.model.constraint(mf.Expr.sub(short, mf.Expr.mul(size, short_on)), mf.Domain.greaterThan(0.0))
 
 
 class FusionContext:

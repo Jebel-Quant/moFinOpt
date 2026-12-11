@@ -124,7 +124,16 @@ class Problem:
         #: Costs paid out of the portfolio by ``constraint.SelfFinancing``, and its total.
         self.financing_costs: tuple[Any, ...] = ()
         self.financing_total = 0.0
+        #: Per-asset weight bounds declared by ``LongOnly`` and ``PositionBounds`` (the
+        #: big-M values of the integer constraints); infinite where none was given.
+        self.position_lower = np.full(len(self.assets), -np.inf)
+        self.position_upper = np.full(len(self.assets), np.inf)
         self._cache: dict[str, Any] = {}
+
+    def declare_bounds(self, lower: NDArray[np.float64], upper: NDArray[np.float64]) -> None:
+        """Record per-asset bounds ``lower <= w <= upper``, keeping the tightest seen so far."""
+        self.position_lower = np.maximum(self.position_lower, lower)
+        self.position_upper = np.minimum(self.position_upper, upper)
 
     def cached(self, key: str, build: Callable[[], Any]) -> Any:
         """Return the building block ``key``, creating it with ``build`` on first use."""
@@ -200,6 +209,50 @@ class Problem:
             return z
 
         return self.cached("gross", build)
+
+    def position_indicator(self, who: str) -> tuple[mf.Variable, mf.Variable, mf.Variable, mf.Variable]:
+        """Binary indicators of a long and a short position, with the parts they switch on.
+
+        Returns ``(long, short, long_on, short_on)``: ``w = long - short`` with
+        ``0 <= long <= max(upper, 0) * long_on``, ``0 <= short <= max(-lower, 0) *
+        short_on`` and ``long_on + short_on <= 1``, all elementwise, where
+        ``lower``/``upper`` are the bounds declared by ``LongOnly`` and
+        ``PositionBounds``. An asset holds a position only if one of its indicators is
+        1 (MOSEK Portfolio Cookbook, sections 6.4 and 13.2). ``who`` names the caller in
+        the error.
+
+        Raises:
+            ValueError: If some asset has no finite lower or upper bound.
+
+        """
+
+        def build() -> tuple[mf.Variable, mf.Variable, mf.Variable, mf.Variable]:
+            """Create the binaries and their big-M links to the weights."""
+            unbounded = [
+                asset
+                for asset, low, high in zip(self.assets, self.position_lower, self.position_upper, strict=True)
+                if not (np.isfinite(low) and np.isfinite(high))
+            ]
+            if unbounded:
+                msg = (
+                    f"{who} needs a finite lower and upper bound on every weight (its big-M values); "
+                    f"add LongOnly and/or PositionBounds. Unbounded: {unbounded}"
+                )
+                raise ValueError(msg)
+            n = len(self.assets)
+            long_on = self.model.variable("long_on", n, mf.Domain.binary())
+            short_on = self.model.variable("short_on", n, mf.Domain.binary())
+            long = self.model.variable("long_part", n, mf.Domain.greaterThan(0.0))
+            short = self.model.variable("short_part", n, mf.Domain.greaterThan(0.0))
+            self.model.constraint(mf.Expr.sub(self.weights, mf.Expr.sub(long, short)), mf.Domain.equalsTo(0.0))
+            long_cap = np.maximum(self.position_upper, 0.0)
+            short_cap = np.maximum(-self.position_lower, 0.0)
+            self.model.constraint(mf.Expr.sub(long, mf.Expr.mulElm(long_cap, long_on)), mf.Domain.lessThan(0.0))
+            self.model.constraint(mf.Expr.sub(short, mf.Expr.mulElm(short_cap, short_on)), mf.Domain.lessThan(0.0))
+            self.model.constraint(mf.Expr.add(long_on, short_on), mf.Domain.lessThan(1.0))
+            return long, short, long_on, short_on
+
+        return self.cached("position_indicator", build)
 
     def short_part(self) -> mf.Variable:
         """Variable ``t`` with ``t >= max(-w, 0)`` elementwise (so ``sum(t)`` bounds the total short)."""

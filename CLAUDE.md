@@ -60,12 +60,15 @@ src/pymosek/      # the package (src layout)
                   #   numpy for any p; optimised only with equal p, else ValueError: Problem.gini = OWA weights on a
                   #   relaxed Batcher merge-exchange sorting network, _sorting_network, O(T log^2 T) rows; no exact
                   #   LP is O(T), the permutahedron's extension complexity is Theta(T log T); slow beyond T ~ 2000)
+                  #   robust_cvar(w, confidence, radius=, norm="l1"|"linf"|"l2") / max_robust_cvar / MinimizeRobustCVaR
+                  #   (#150): worst CVaR over a Wasserstein ball, unbounded support, = cvar + radius ||w||_* / (1 - c)
+                  #   (Esfahani & Kuhn 2018) via Problem.robust_cvar = Problem.cvar + Problem.dual_norm (cached per norm)
                   #   GaussianMixture (K regimes p_k, mu_k, S_k; covariance = mixture covariance) adds
                   #   certainty_equivalent, evar (golden-section in log t) and max_evar via Problem.mixture_cgf /
                   #   mixture_evar (exp + rotated cones per component; ch. 8.3; 8.34 needs the perspective (q, t, G'w))
   estimate/       # a package (#143): _covariance (sample, ledoit_wolf, oas, pca), _ewma (ewma, iewma, cm_iewma),
                   #   _spectral (nearest_psd, nonlinear_shrinkage, denoise, condition_regularized), _mean
-                  #   (expected returns); __init__ re-exports the public names, so users still write estimate.X.
+                  #   (expected returns), _views (entropy_pooling); __init__ re-exports the public names, so users still write estimate.X.
                   #   T x n returns -> risk model, numpy only: sample, ledoit_wolf (identity / constant_correlation /
                   #   single_factor targets, 1/T as in the papers) and oas return ShrunkCovariance (a SampleCovariance
                   #   with .shrinkage, .target); pca_factor_model(returns, k) -> FactorRiskModel (ch. 4.2.1, 5.2.2)
@@ -91,6 +94,11 @@ src/pymosek/      # the package (src layout)
                   #   (Sigma (T-1)/(T-n-2) S unless given), black_litterman (eq. 4.1, Q in full, views as matrix or
                   #   {asset: coef} rows, V may be 0) and implied_returns (delta Sigma x_mkt) -> MeanEstimate, a read-only
                   #   {asset: mu} Mapping (.vector, .target, .shrinkage, .effective_dimension) usable as expected_returns
+                  #   entropy_pooling(scenarios, prior=None, *, views) (#150, Meucci 2008; the one estimator that solves):
+                  #   min sum q log(q/p) via _problem.relative_entropy (exp cones, own Fusion model), views are View
+                  #   objects (mean_view / variance_view / probability_view) or (coefficients, relation, value) rows,
+                  #   Newton polish on the binding views' dual; infeasible -> ValueError naming a deletion-filter
+                  #   minimal conflict -> PosteriorScenarios (ScenarioRiskModel + .prior_probabilities, .relative_entropy)
   objective.py    # MaximizeReturn, MinimizeRisk, MeanVariance, MeanVolatility (mu'w - delta * vol),
                   #   MaximizeSharpe(mu, risk_free) (tangency; Modeling Cookbook 3.3.4): optimizer._homogenise calls
                   #   Problem.homogenise (weights become y = z w, scale z); constraints write constants through
@@ -137,6 +145,8 @@ src/pymosek/      # the package (src layout)
                   #   Ellipsoid(Q, radius, assets=None) -> radius * ||G'w|| via Problem.norm. Passed as uncertainty=
                   #   to MaximizeReturn / MeanVariance / MeanVolatility / MinReturn, which subtract the shortfall
                   #   (_worst_case_return); results still report the nominal mu'w. Robust factor model: risk.RobustFactorRiskModel
+                  #   Box.estimate / Ellipsoid.estimate(returns, confidence, bootstrap=None, seed=None) (#150, ch. 10.4):
+                  #   z s_i / sqrt(T) per asset and S / T with radius sqrt(chi2_n(c)); _stats.chi2_quantile, no scipy
   optimizer.py    # optimize(risk_model, objective, constraints, *, initial_weights=None) -> PortfolioResult;
                   #   OptimizationError on failure. frontier(..., risk_aversions= | max_volatilities=) builds once
                   #   and re-solves with the value as a Fusion parameter (Problem.parameters).
@@ -177,6 +187,7 @@ src/pymosek/      # the package (src layout)
                   #   without importing constraint, which imports objective, which imports risk (#144); users
                   #   reach it as constraint.Constraint
   _linalg.py      # psd_factor: PSD square root via eigh (shared)
+  _stats.py       # chi2_cdf / chi2_quantile (regularised incomplete gamma: series + Lentz continued fraction, bisection)
 tests/            # pytest suite (testpaths = tests)
 docs/             # MkDocs sources; docs/index.md includes README.md
   notebooks/      # marimo notebooks (PEP 723 headers, pymosek as a path source): the two new-API examples,

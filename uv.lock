@@ -928,6 +928,8 @@ dev = [
     { name = "marimo" },
     { name = "pandas" },
     { name = "plotly" },
+    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "skfolio" },
 ]
 test = [
@@ -947,6 +949,7 @@ dev = [
     { name = "marimo", specifier = ">=0.26.0" },
     { name = "pandas", specifier = ">=2.2.3" },
     { name = "plotly", specifier = ">=7.2.0" },
+    { name = "scipy", specifier = ">=1.13" },
     { name = "skfolio", specifier = ">=1.15.13" },
 ]
 test = [

@@ -216,6 +216,7 @@ def test_linear_measures_are_one_row_per_scenario() -> None:
     assert _size(model, lambda p: model._lower_partial_moment(p, 0.0)) == (t, t)
 
     def both(problem: Problem) -> None:
+        """Build the LPM and the semi-deviation on the same problem."""
         model._lower_partial_moment(problem, None)
         model._semi_deviation(problem, None)
 

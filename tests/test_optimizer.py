@@ -101,7 +101,7 @@ class TestSolve:
             optimize(
                 model,
                 objective.MaximizeReturn(mean),
-                [constraint.LongOnly(), constraint.CashNeutral(), constraint.Budget(1.0)],
+                [constraint.LongOnly(), constraint.Budget(-1.0)],
             )
 
     def test_unbounded(self) -> None:

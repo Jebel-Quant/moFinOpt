@@ -38,11 +38,22 @@ from dataclasses import dataclass
 
 import mosek.fusion as mf
 import numpy as np
+from numpy.typing import NDArray
 
 from pymosek._problem import Problem, Vector, align
 from pymosek.constraint import Constraint, SelfFinancing
 from pymosek.objective import Objective
-from pymosek.optimizer import PortfolioResult, _check_arguments, _result, _Solution, _solved_weights
+from pymosek.optimizer import (
+    _INFEASIBLE,
+    PortfolioResult,
+    _check_arguments,
+    _diagnosis,
+    _Key,
+    _result,
+    _Solution,
+    _solve,
+    _solved_weights,
+)
 from pymosek.risk import RiskModel
 
 
@@ -144,29 +155,21 @@ def optimize(
     terminal = None if terminal_weights is None else align(terminal_weights, assets, "terminal_weights")
 
     with mf.Model("pymosek-multiperiod") as model:
-        problems: list[Problem] = []
-        expressions = []
-        for t, period in enumerate(periods):
-            previous = problems[-1] if problems else None
-            problem = Problem(
-                model,
-                period.risk_model,
-                initial_weights if previous is None else None,
-                previous=previous,
-                suffix=f"_{t}",
-            )
-            # As in pymosek.optimize: cash first, the integer constraints last.
-            problem.apply(period.constraints)
-            problem.maximizes = maximizes
-            expressions.append(period.objective._expression(problem))
-            problems.append(problem)
-        if terminal is not None:
-            last = problems[-1]
-            with last.owned_by("terminal_weights"):
-                last.limit(last.weights, mf.Domain.equalsTo(terminal), "equal", labels=last.assets)
-        sense = mf.ObjectiveSense.Maximize if maximizes else mf.ObjectiveSense.Minimize
-        model.objective(sense, mf.Expr.add(expressions))
-        solution = _solved_weights(model, problems[0], " in the plan")
+        lists = [list(period.constraints) for period in periods]
+        problems = _build_plan(model, periods, lists, initial_weights, terminal)
+
+        def infeasible(keys: list[_Key]) -> bool:
+            """Rebuild the plan with only the constraints ``keys`` names; True if still infeasible."""
+            # Unlike optimize, no subset fails to build here: SelfFinancing (whose Cash can't
+            # be dropped) is refused in plans, and integer problems are not diagnosed.
+            kept = [[problems[t].applied[i] for u, i in keys if u == t] for t in range(len(periods))]
+            with mf.Model("pymosek-multiperiod-diagnosis") as trial:
+                _build_plan(trial, periods, kept, initial_weights, terminal)
+                _solve(trial)
+                return trial.getProblemStatus() in _INFEASIBLE
+
+        diagnose = _diagnosis(model, problems, infeasible)
+        solution = _solved_weights(model, problems[0], " in the plan", diagnose=diagnose)
         results = []
         for period, problem in zip(periods, problems, strict=True):
             w = np.asarray(problem.weights.level(), dtype=np.float64)
@@ -176,3 +179,37 @@ def optimize(
             plan_solution = _Solution(w, solution.status, solution.mip_gap)
             results.append(_result(period.risk_model, period.objective, plan_solution, problem))
     return Plan(tuple(results))
+
+
+def _build_plan(
+    model: mf.Model,
+    periods: list[Period],
+    constraints: list[list[Constraint]],
+    initial_weights: Vector | None,
+    terminal: NDArray[np.float64] | None,
+) -> list[Problem]:
+    """Add one :class:`Problem` per period to ``model``, with ``constraints[t]`` in period ``t``, and the objective."""
+    maximizes = periods[0].objective._maximizes()
+    problems: list[Problem] = []
+    expressions = []
+    for t, (period, items) in enumerate(zip(periods, constraints, strict=True)):
+        previous = problems[-1] if problems else None
+        problem = Problem(
+            model,
+            period.risk_model,
+            initial_weights if previous is None else None,
+            previous=previous,
+            suffix=f"_{t}",
+        )
+        # As in pymosek.optimize: cash first, the integer constraints last.
+        problem.apply(items)
+        problem.maximizes = maximizes
+        expressions.append(period.objective._expression(problem))
+        problems.append(problem)
+    if terminal is not None:
+        last = problems[-1]
+        with last.owned_by("terminal_weights"):
+            last.limit(last.weights, mf.Domain.equalsTo(terminal), "equal", labels=last.assets)
+    sense = mf.ObjectiveSense.Maximize if maximizes else mf.ObjectiveSense.Minimize
+    model.objective(sense, mf.Expr.add(expressions))
+    return problems

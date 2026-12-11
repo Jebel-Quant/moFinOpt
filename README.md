@@ -106,7 +106,10 @@ models, `factor_exposures`. Given the current holdings (`initial_weights=`), it 
 reports `turnover`; with `constraint.Cash`, the `cash` position; with
 `constraint.SelfFinancing`, the `trading_cost` paid. If no optimal portfolio exists,
 `optimize` raises `OptimizationError` and says why (for example, infeasible
-constraints, or a missing risk limit). A missing or expired MOSEK license raises
+constraints, or a missing risk limit). For infeasible constraints it names the ones
+that conflict, a set from which none can be dropped, and lists them in the error's
+`conflicting` attribute: MOSEK's infeasibility certificate proposes them, and
+re-solving without each one confirms it. A missing or expired MOSEK license raises
 `LicenseError`, a subclass of `OptimizationError`, which says where MOSEK looks for
 `mosek.lic`.
 

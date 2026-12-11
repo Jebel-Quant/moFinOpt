@@ -172,6 +172,13 @@ class Problem:
         risky = mf.Expr.dot(mu, self.weights)
         return risky if self.cash is None else mf.Expr.add(risky, mf.Expr.mul(self.cash_rate, mf.Expr.sum(self.cash)))
 
+    def scenario_returns(self, returns: NDArray[np.float64]) -> mf.Expression:
+        """``R w`` for a ``T x n`` scenario matrix ``R``; a cash position adds ``rate * cash`` in every scenario."""
+        risky = mf.Expr.mul(mf.Matrix.dense(returns), self.weights)
+        if self.cash is None:
+            return risky
+        return mf.Expr.add(risky, mf.Expr.mul(self.cash_rate, mf.Expr.repeat(self.cash, returns.shape[0], 0)))
+
     def cash_level(self) -> float | None:
         """The solved cash position, or ``None`` without one (call after solving)."""
         return None if self.cash is None else float(self.cash.level()[0])

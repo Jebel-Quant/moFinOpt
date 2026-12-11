@@ -25,3 +25,11 @@ introduction: ## build the introduction to moFinOpt and portfolio optimisation P
 		|| { tail -40 $(CURDIR)/$(INTRODUCTION_OUT)/introduction.log; exit 1; }; \
 	done
 	@echo "[INFO] $(INTRODUCTION_OUT)/introduction.pdf"
+
+.PHONY: books
+books: ## build both LaTeX books with tectonic beside their sources, where the docs site picks them up
+	@command -v tectonic >/dev/null || { echo "[ERROR] tectonic not found: see https://tectonic-typesetting.github.io/en-US/install.html"; exit 1; }
+	@for book in introduction companion; do \
+		(cd docs/$$book && tectonic $$book.tex >/dev/null) || exit 1; \
+		echo "[INFO] docs/$$book/$$book.pdf"; \
+	done

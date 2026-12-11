@@ -1,5 +1,8 @@
 # Consumer-owned setup hook (not synced from rhiza).
 #
+# Two jobs: the MOSEK license below, and, for the BOOK build only, compiling the two LaTeX
+# books (docs/introduction, docs/companion) that the docs site publishes (last steps).
+#
 # rhiza's reusable workflows run this before their gates when the repository variable
 # RHIZA_SETUP_ENABLED is "true", passing the RHIZA_SETUP_CREDENTIALS secret as
 # `credentials`. Here that secret holds the full text of a MOSEK license file
@@ -20,8 +23,8 @@
 # Deliberately NOT set as a Dependabot secret: dependency-bump PRs run new,
 # unreviewed package versions, so they fail the solver tests until reviewed; the
 # post-merge run on main has the license.
-name: Provision MOSEK license
-description: Write the MOSEK license for test-running jobs and export MOSEKLM_LICENSE_FILE.
+name: rhiza setup (MOSEK license, docs books)
+description: Write the MOSEK license for test-running jobs and export MOSEKLM_LICENSE_FILE; compile the LaTeX books for the BOOK build.
 inputs:
   purpose:
     description: Job requesting setup.
@@ -58,3 +61,46 @@ runs:
         chmod 600 "$license_dir/mosek.lic"
         echo "MOSEKLM_LICENSE_FILE=$license_dir/mosek.lic" >> "$GITHUB_ENV"
         echo "MOSEK license provisioned for $JOB_KEY"
+
+    # The docs site publishes two LaTeX books, the introduction and the Cookbook companion.
+    # rhiza's book job compiles one paper (from docs/paper) and nothing else, so the BOOK build
+    # compiles these two here, before "Make the book": tectonic writes each PDF beside its
+    # source inside docs_dir, and the site build copies it as an asset (mkdocs.yml's nav
+    # links both). Same engine and version as rhiza's paper step.
+    - name: Install tectonic for the docs books
+      if: ${{ github.workflow == '(RHIZA) BOOK' && inputs.purpose == 'build' }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TECTONIC_VERSION: "0.17.0"
+      run: |
+        asset="tectonic-${TECTONIC_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+        for attempt in 1 2 3; do
+          gh release download "tectonic@${TECTONIC_VERSION}" --repo tectonic-typesetting/tectonic \
+            --pattern "$asset" --output /tmp/tectonic.tar.gz --clobber && break
+          if [ "$attempt" = 3 ]; then exit 1; fi
+          sleep $((attempt * 10))
+        done
+        sudo tar xzf /tmp/tectonic.tar.gz -C /usr/local/bin tectonic
+        tectonic --version
+
+    - name: Cache the tectonic bundle for the docs books
+      if: ${{ github.workflow == '(RHIZA) BOOK' && inputs.purpose == 'build' }}
+      uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: ~/.cache/tectonic
+        key: tectonic-books-${{ runner.os }}-0.17.0-${{ hashFiles('docs/introduction/**/*.tex', 'docs/companion/**/*.tex') }}
+        restore-keys: |
+          tectonic-books-${{ runner.os }}-0.17.0-
+
+    - name: Compile the docs books
+      if: ${{ github.workflow == '(RHIZA) BOOK' && inputs.purpose == 'build' }}
+      shell: bash
+      run: |
+        # The commit time, as rhiza's book step sets it, so a revision's PDFs are byte-stable.
+        SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+        export SOURCE_DATE_EPOCH
+        for book in introduction companion; do
+          (cd "docs/$book" && tectonic "$book.tex")
+          ls -l "docs/$book/$book.pdf"
+        done

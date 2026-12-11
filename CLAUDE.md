@@ -217,6 +217,9 @@ docs/             # MkDocs sources; docs/index.md includes README.md
                   #   and figures/*.dat (TikZ `plot file`: pgfplots is not in TeX Live basic); the test reruns it
                   #   and compares (±1 in the last digit, 5e-4 for figures) and checks every number is quoted;
                   #   rerun build_numbers.py after changing an example; `make introduction` builds the PDF
+                  #   both books: `make books` compiles introduction + companion with tectonic beside their sources
+                  #   (gitignored there); the BOOK build does the same in .github/actions/rhiza-setup (rhiza's book job
+                  #   compiles only docs/paper), so the site publishes them; mkdocs.yml's nav and the README link them
 examples/         # compare_factor_formulations.py: size + timing of both factor formulations (needs a license)
                   # frontier_timing.py: optimize per point vs one frontier() call (needs a license)
                   # min_variance.py: model-agnostic min-variance, incl. a user-defined RiskModel subclass
@@ -231,6 +234,7 @@ examples/         # compare_factor_formulations.py: size + timing of both factor
 - No pandas in `src/`: it isn't a runtime dependency (it's in the `dev` group for the notebooks). Matrices are arrays, labelled by `assets=`/`factors=` (default `0..n-1`, stored as tuples). Per-asset vectors are a `Mapping` (anything with `keys()`, so a `pd.Series` works too), aligned by label with an exact asset match required, or a positional array. Use `_problem.align`. Results (`weights`, `factor_exposures`) are plain `{label: float}` dicts in model order.
 - `examples/long_only_markowitz.py` and `examples/cash_neutral_factor.py` rebuild the cone-level functions with this API. `tests/test_api_equivalence.py` keeps them identical.
 - README `pycon` blocks run as doctests in rhiza's `rhiza-test` job (`test_readme_pycon_transcripts_hold`), so that job is on the license allow-list. Keep printed numbers rounded well away from rounding boundaries.
+- The README stays short (pitch, install, quick start, a few examples, links). Per-module detail, results, shadow prices, solver settings and the longer examples live in `docs/user-guide.md`, whose `pycon` blocks `tests/test_user_guide.py` runs (no CI job runs `docs-examples`); a new feature goes there, and into the README only if it changes the overview.
 
 ## MOSEK license
 

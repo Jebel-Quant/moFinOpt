@@ -22,9 +22,9 @@ All notebooks need a MOSEK license.
 The first two end by checking their portfolio against the cone-level function they
 rebuild (`long_only_markowitz` / `cash_neutral_factor_portfolio`).
 
-For a guided tour from first principles, `make introduction` builds *Optimising
-Portfolios*, a PDF introduction to optimisation and moFinOpt, into
-`build/introduction/`. Its runnable examples are in `docs/introduction/examples`.
+For a guided tour from first principles, read *Optimising Portfolios*
+([PDF](introduction/introduction.pdf)), an introduction to optimisation and moFinOpt.
+Its runnable examples are in `docs/introduction/examples`.
 
 ## Portfolio Optimization Cookbook
 

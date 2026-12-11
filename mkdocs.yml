@@ -8,11 +8,15 @@ repo_name: "Jebel-Quant/moFinOpt"
 
 nav:
   - Home: index.md
+  - User guide: user-guide.md
   - Examples: examples.md
   - MOSEK guide: guide.md
   - Comparison: comparison.md
   - API reference: api.md
   - Logging: logging.md
   - Using MOSEK with an LLM: llm.md
+  - Books (PDF):
+      - "Optimising Portfolios: an introduction": introduction/introduction.pdf
+      - "Cookbook companion: Fusion and moFinOpt": companion/companion.pdf
   - Development:
       - Rhiza: development/rhiza.md

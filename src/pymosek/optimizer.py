@@ -63,6 +63,10 @@ class PortfolioResult:
             ``expected_return`` includes the interest it earns.
         trading_cost: The transaction costs paid out of the portfolio under
             ``constraint.SelfFinancing``, computed exactly from the trades; else ``None``.
+        status: ``"optimal"``, or ``"feasible"`` for an integer solution the solver did
+            not prove optimal (only with ``accept_feasible=True``).
+        mip_gap: MOSEK's relative optimality gap for problems with integer variables
+            (``constraint.MaxPositions``, ``constraint.MinPosition``); ``None`` otherwise.
 
     """
 
@@ -75,6 +79,36 @@ class PortfolioResult:
     turnover: float | None = None
     cash: float | None = None
     trading_cost: float | None = None
+    status: str = "optimal"
+    mip_gap: float | None = None
+
+
+@dataclass(frozen=True)
+class _SolverOptions:
+    """Validated solver settings shared by :func:`optimize` and :func:`frontier`."""
+
+    time_limit: float | None = None
+    mip_gap: float | None = None
+    accept_feasible: bool = False
+
+    def __post_init__(self) -> None:
+        """Require a positive time limit, a non-negative gap and a boolean flag."""
+        if self.time_limit is not None and not (0 < self.time_limit < float("inf")):
+            msg = f"time_limit must be a positive, finite number of seconds, got {self.time_limit!r}"
+            raise ValueError(msg)
+        if self.mip_gap is not None and not (0 <= self.mip_gap < float("inf")):
+            msg = f"mip_gap must be a non-negative, finite relative gap, got {self.mip_gap!r}"
+            raise ValueError(msg)
+        if not isinstance(self.accept_feasible, bool):
+            msg = f"accept_feasible must be True or False, got {self.accept_feasible!r}"
+            raise TypeError(msg)
+
+    def apply(self, model: mf.Model) -> None:
+        """Pass the limits to MOSEK: a wall-clock limit on the whole solve and the MIO gap."""
+        if self.time_limit is not None:
+            model.setSolverParam("optimizerMaxTime", float(self.time_limit))
+        if self.mip_gap is not None:
+            model.setSolverParam("mioTolRelGap", float(self.mip_gap))
 
 
 def optimize(
@@ -83,6 +117,9 @@ def optimize(
     constraints: Iterable[Constraint] = (),
     *,
     initial_weights: Vector | None = None,
+    time_limit: float | None = None,
+    mip_gap: float | None = None,
+    accept_feasible: bool = False,
 ) -> PortfolioResult:
     """Find the optimal portfolio for ``objective`` under ``constraints``.
 
@@ -95,23 +132,35 @@ def optimize(
             required) or an array in asset order. Trade-based constraints such as
             ``constraint.MaxTurnover`` measure ``w - initial_weights``, and the result
             reports the turnover.
+        time_limit: Stop the solver after this many seconds (wall clock).
+        mip_gap: Relative optimality gap at which a problem with integer variables
+            (``constraint.MaxPositions``, ``constraint.MinPosition``) counts as solved;
+            MOSEK's default is ``1e-4``.
+        accept_feasible: Return the best integer solution found when the solver stops
+            (at ``time_limit``, say) before proving it optimal. The result's ``status``
+            is then ``"feasible"`` and its ``mip_gap`` says how far from proven it is.
+            By default such a stop raises :class:`OptimizationError`.
 
     Returns:
         The optimal portfolio and its statistics.
 
     Raises:
         TypeError: If an argument is not a risk model, objective or constraint.
-        ValueError: If labelled inputs do not match the risk model's assets.
-        OptimizationError: If no optimal portfolio exists (e.g. infeasible constraints).
+        ValueError: If labelled inputs do not match the risk model's assets, or a
+            solver setting is out of range.
+        OptimizationError: If no optimal portfolio exists (e.g. infeasible constraints),
+            or the solver stops before proving one optimal and ``accept_feasible`` is off.
         LicenseError: If MOSEK cannot check out a license (a subclass of
             ``OptimizationError``).
 
     """
     constraints = _check_arguments(risk_model, objective, constraints)
+    options = _SolverOptions(time_limit, mip_gap, accept_feasible)
     with mf.Model("pymosek") as model:
         problem = _build(model, risk_model, objective, constraints, initial_weights)
-        w = _solved_weights(model, problem)
-        return _result(risk_model, objective, w, problem)
+        options.apply(model)
+        solution = _solved_weights(model, problem, options=options)
+        return _result(risk_model, objective, solution, problem)
 
 
 def frontier(
@@ -122,6 +171,9 @@ def frontier(
     risk_aversions: Iterable[float] | None = None,
     max_volatilities: Iterable[float] | None = None,
     initial_weights: Vector | None = None,
+    time_limit: float | None = None,
+    mip_gap: float | None = None,
+    accept_feasible: bool = False,
 ) -> list[PortfolioResult]:
     """Solve one problem for a sequence of risk aversions or volatility limits.
 
@@ -143,6 +195,9 @@ def frontier(
         risk_aversions: Positive risk aversions to sweep.
         max_volatilities: Positive volatility limits to sweep.
         initial_weights: As for :func:`optimize`.
+        time_limit: As for :func:`optimize`; the limit applies to each solve.
+        mip_gap: As for :func:`optimize`.
+        accept_feasible: As for :func:`optimize`; each result reports its own ``status``.
 
     Returns:
         One result per value, in the order given.
@@ -157,6 +212,7 @@ def frontier(
 
     """
     constraints = _check_arguments(risk_model, objective, constraints)
+    options = _SolverOptions(time_limit, mip_gap, accept_feasible)
     name, values = _sweep(risk_aversions, max_volatilities)
     if name == "risk_aversion":
         inner = objective.objective if isinstance(objective, Penalized) else objective
@@ -168,11 +224,12 @@ def frontier(
         parameter = model.parameter(name)
         parameter.setValue(values[0])
         problem = _build(model, risk_model, objective, constraints, initial_weights, {name: parameter})
+        options.apply(model)
         results = []
         for value in values:
             parameter.setValue(value)
-            w = _solved_weights(model, problem, f" at {name}={value:g}")
-            results.append(_result(risk_model, objective, w, problem))
+            solution = _solved_weights(model, problem, f" at {name}={value:g}", options)
+            results.append(_result(risk_model, objective, solution, problem))
         return results
 
 
@@ -235,9 +292,9 @@ def risk_budgeting(risk_model: RiskModel, budgets: Vector | None = None) -> Port
             mf.Expr.dot(b, problem.log_weights()),
         )
         model.objective("risk_budgeting", mf.ObjectiveSense.Minimize, objective)
-        w = _solved_weights(model, problem)
-    w = _polish(scale * risk_model.covariance(), b, w)
-    return _result(risk_model, None, w / w.sum(), problem)
+        solution = _solved_weights(model, problem)
+    w = _polish(scale * risk_model.covariance(), b, solution.weights)
+    return _result(risk_model, None, _Solution(w / w.sum()), problem)
 
 
 def _polish(
@@ -317,21 +374,55 @@ def _build(
     return problem
 
 
-def _solved_weights(model: mf.Model, problem: Problem, where: str = "") -> NDArray[np.float64]:
-    """Solve ``model`` and return the optimal weights, or raise :class:`OptimizationError`."""
+@dataclass(frozen=True)
+class _Solution:
+    """Solved weights, whether they are proven optimal, and the integer gap if any."""
+
+    weights: NDArray[np.float64]
+    status: str = "optimal"
+    mip_gap: float | None = None
+
+
+_DEFAULT_OPTIONS = _SolverOptions()
+
+
+def _solved_weights(
+    model: mf.Model, problem: Problem, where: str = "", options: _SolverOptions = _DEFAULT_OPTIONS
+) -> _Solution:
+    """Solve ``model`` and return its solution, or raise :class:`OptimizationError`.
+
+    A problem with integer variables that stops (at a time limit, say) with a feasible
+    but unproven solution is accepted only with ``options.accept_feasible``.
+    """
     _solve(model)
-    if model.getPrimalSolutionStatus() != mf.SolutionStatus.Optimal:
-        status = model.getProblemStatus()
-        reason = _STATUS_MESSAGES.get(status, f"the solver stopped without an optimal solution ({status})")
-        msg = f"No optimal portfolio{where}: {reason}."
+    integer = model.getTask().getnumintvar() > 0
+    gap = float(model.getSolverDoubleInfo("mioObjRelGap")) if integer else None
+    solution_status = model.getPrimalSolutionStatus()
+    if solution_status == mf.SolutionStatus.Optimal:
+        return _Solution(np.asarray(problem.weights.level(), dtype=np.float64), "optimal", gap)
+    if integer and solution_status == mf.SolutionStatus.Feasible:
+        if options.accept_feasible:
+            model.acceptedSolutionStatus(mf.AccSolutionStatus.Feasible)
+            return _Solution(np.asarray(problem.weights.level(), dtype=np.float64), "feasible", gap)
+        msg = (
+            f"No optimal portfolio{where}: the solver stopped before proving its best integer solution "
+            f"optimal (relative gap {gap:.3g}); raise time_limit, loosen mip_gap, or pass "
+            "accept_feasible=True to take that solution."
+        )
         raise OptimizationError(msg)
-    return np.asarray(problem.weights.level(), dtype=np.float64)
+    status = model.getProblemStatus()
+    reason = _STATUS_MESSAGES.get(status, f"the solver stopped without an optimal solution ({status})")
+    if status == mf.ProblemStatus.Unknown and options.time_limit is not None:
+        reason = f"the solver found no solution within time_limit={options.time_limit:g}s; raise time_limit"
+    msg = f"No optimal portfolio{where}: {reason}."
+    raise OptimizationError(msg)
 
 
 def _result(
-    risk_model: RiskModel, objective: Objective | None, w: NDArray[np.float64], problem: Problem
+    risk_model: RiskModel, objective: Objective | None, solution: _Solution, problem: Problem
 ) -> PortfolioResult:
-    """Summarise the solved weights ``w`` (and ``problem``'s cash) as a :class:`PortfolioResult`."""
+    """Summarise the solved weights (and ``problem``'s cash) as a :class:`PortfolioResult`."""
+    w = solution.weights
     initial = problem.initial
     cash = problem.cash_level()
     trading_cost = None
@@ -356,4 +447,6 @@ def _result(
         turnover=None if initial is None else float(np.abs(w - initial).sum()),
         cash=cash,
         trading_cost=trading_cost,
+        status=solution.status,
+        mip_gap=solution.mip_gap,
     )

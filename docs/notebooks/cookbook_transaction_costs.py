@@ -23,7 +23,7 @@ with app.setup:
     import pandas as pd
     import plotly.graph_objects as go
 
-    from pymosek import constraint, frontier, objective, risk
+    from pymosek import constraint, frontier, objective, optimize, risk
 
     # Cookbook, section 2.4: expected returns and covariance of eight US stocks.
     ASSETS = [f"S{i}" for i in range(1, 9)]
@@ -65,16 +65,26 @@ def intro():
         | Cookbook | Cost | pyMosek |
         |---|---|---|
         | 6.1 variable, (6.2) | $v_i^+ \tilde x_i^+ + v_i^- \tilde x_i^-$ | `objective.TradingCost(v_plus, v_minus)` |
+        | 6.2 fixed, (6.3) | $f_i^+ y_i^+ + f_i^- y_i^-$ | `objective.FixedTradingCost(f_plus, f_minus)` |
         | 6.3 market impact, (6.5) | $a_i \lvert\tilde x_i\rvert^{\beta}$ | `objective.MarketImpact(a, exponent=beta)` |
+        | 6.4 cardinality, (6.7) | $\mathbf{1}^\top y \le K$ | `MaxTrades(K)`, `MaxPositions(K)` |
+        | 6.5 buy-in, (6.8) | $\tilde x_i^\pm \in \{0\} \cup [\ell_i, u_i]$ | `MinTrade(l)`, `MinPosition(l)` |
         | budget, (6.1)/(6.6) | $\mathbf{1}^\top x + x^f + C(\tilde x) = 1$ | `SelfFinancing(costs)`, `Cash(rate)` |
 
         The current holdings go to `optimize(..., initial_weights=x0)`. The same cost
         objects also work as penalties in the objective (`objective - cost`). That is
         the form of chapter 12.
 
-        **Not covered yet:** fixed costs (6.2), cardinality constraints (6.4) and buy-in
-        thresholds (6.5). They need binary variables. The 6.6.2 example below
-        therefore keeps only its variable costs.
+        Fixed costs, cardinality and buy-in thresholds add binary variables $y$, so
+        MOSEK solves a mixed-integer problem. The cookbook's big-M bounds $u$ come from
+        the declared position bounds, so every weight needs a finite lower and upper
+        bound (`LongOnly`, `PositionBounds`). `MaxTrades`, `MinTrade` and
+        `FixedTradingCost` act on the trade and share one set of binaries;
+        `MaxPositions` and `MinPosition` are the same constraints on the holdings.
+
+        The chapter prints no tables, only the two frontier plots, so there are no
+        cookbook numbers to assert against. The cells below check the defining
+        properties of each solution instead.
         """
     )
 
@@ -190,18 +200,151 @@ def impact(model):
 
 
 @app.cell
-def variable_intro():
-    """Section 6.6.2, continuous part."""
+def cardinality_intro():
+    """Section 6.4."""
     mo.md(
         r"""
-        ## 6.6.2 Variable transaction costs on a 130/30 book
+        ## 6.4 Cardinality
 
-        The cookbook's second example starts from cash, allows short sales, and
-        combines several costs: variable costs $v^+ = 1\%$ for buying and
-        $v^- = 2\%$ for selling, paid out of the budget, plus fixed costs and buy-in
-        thresholds. It also penalises the traded volume by $0.03\,\lVert\tilde x\rVert_1$
-        in the objective. The fixed costs and thresholds need binary variables and are
-        left out here. The rest is:
+        The cookbook's (6.7) maximises the expected return under a volatility limit
+        $\gamma$ and trades at most $K$ securities. The chapter has no example for it,
+        so here the portfolio starts equally weighted, is long-only, and $\gamma = 25\%$:
+
+        ```python
+        optimize(
+            model,
+            objective.MaximizeReturn(mu),
+            [
+                constraint.LongOnly(),
+                constraint.PositionBounds(upper=1.0),  # the big-M bound u
+                constraint.FullyInvested(),
+                model.max_volatility(0.25),
+                constraint.MaxTrades(K),
+            ],
+            initial_weights=x0,
+        )
+        ```
+
+        `constraint.MaxPositions(K)` limits the number of holdings instead of trades.
+        The second table uses it on the minimum-variance portfolio.
+        """
+    )
+
+
+@app.cell
+def cardinality(model):
+    """MaxTrades from an equally weighted start and MaxPositions on minimum variance."""
+    _equal = dict.fromkeys(ASSETS, 1 / len(ASSETS))
+    # A trade or position counts above 1e-5: MOSEK's integer tolerance lets a "zero" one
+    # reach about 1e-5 times the big-M bound (here 1), and on Linux one reached 1.4e-6.
+    _bounds = [constraint.LongOnly(), constraint.PositionBounds(upper=1.0), constraint.FullyInvested()]
+    _trades = {}
+    for _k in range(len(ASSETS) + 1):
+        _r = optimize(
+            model,
+            objective.MaximizeReturn(MU),
+            [*_bounds, model.max_volatility(0.25), constraint.MaxTrades(_k)],
+            initial_weights=_equal,
+        )
+        _traded = sum(abs(_w - _equal[_a]) > 1e-5 for _a, _w in _r.weights.items())
+        assert _traded <= _k, (_k, _r.weights)
+        assert _r.volatility <= 0.25 + 1e-6
+        _trades[_k] = {"trades": _traded, "return": _r.expected_return, "risk": _r.volatility, **_r.weights}
+    trades_table = pd.DataFrame(_trades).T.rename_axis("K")
+    # More trades allowed can only help.
+    assert np.all(np.diff(trades_table["return"]) >= -1e-6)
+
+    _positions = {}
+    for _k in range(1, len(ASSETS) + 1):
+        _r = optimize(model, objective.MinimizeRisk(), [*_bounds, constraint.MaxPositions(_k)])
+        _held = sum(abs(_w) > 1e-5 for _w in _r.weights.values())
+        assert _held <= _k, (_k, _r.weights)
+        _positions[_k] = {"positions": _held, "risk": _r.volatility, **_r.weights}
+    positions_table = pd.DataFrame(_positions).T.rename_axis("K")
+    assert np.all(np.diff(positions_table["risk"]) <= 1e-6)
+
+    mo.vstack(
+        [
+            mo.md("**MaxTrades(K)**: maximum return with volatility at most 25%, from equal weights"),
+            trades_table.round(4),
+            mo.md(
+                """
+                `MaxTrades(1)` keeps the starting portfolio: with a fixed budget, money
+                taken out of one asset has to go into another, so a trade needs two
+                assets. Up to `K = 3` each extra trade moves another 12.5% out of a
+                low-return asset (S1, then S4) into a high-return one. From `K = 4` the
+                volatility limit binds, and more trades only fine-tune the mix.
+                """
+            ),
+            mo.md("**MaxPositions(K)**: minimum variance with at most K holdings"),
+            positions_table.round(4),
+            mo.md(
+                """
+                The unconstrained minimum-variance portfolio holds seven assets. Four
+                of them already get within 1.5% of its volatility.
+                """
+            ),
+        ]
+    )
+    return
+
+
+@app.cell
+def buy_in_intro():
+    """Section 6.5."""
+    mo.md(
+        r"""
+        ## 6.5 Buy-in threshold
+
+        The cookbook's (6.8) makes each trade either zero or at least $\ell_i$: a
+        semi-continuous variable, with the same binaries as (6.7). That is
+        `constraint.MinTrade(l)` on trades and `constraint.MinPosition(l)` on
+        holdings. Below, `MinPosition` removes the small positions of the
+        minimum-variance portfolio.
+        """
+    )
+
+
+@app.cell
+def buy_in(model):
+    """MinPosition on the long-only minimum-variance portfolio."""
+    _bounds = [constraint.LongOnly(), constraint.PositionBounds(upper=1.0), constraint.FullyInvested()]
+    _rows = {}
+    for _size in (0.0, 0.05, 0.1, 0.2):
+        _extra = [constraint.MinPosition(_size)] if _size else []
+        _r = optimize(model, objective.MinimizeRisk(), [*_bounds, *_extra])
+        for _w in _r.weights.values():
+            assert abs(_w) < 1e-5 or abs(_w) >= _size - 1e-5, (_size, _r.weights)
+        _rows[_size] = {"risk": _r.volatility, **_r.weights}
+    buy_in_table = pd.DataFrame(_rows).T.rename_axis("minimum position")
+    mo.vstack(
+        [
+            buy_in_table.round(4),
+            mo.md(
+                """
+                Without a threshold, S6 and S7 get about 5% each. A 5% threshold
+                nudges S7 up to the limit; 10% drops S7 and raises S6 to 10%; 20%
+                leaves four holdings. The volatility barely moves until the 20% case.
+                """
+            ),
+        ]
+    )
+    return
+
+
+@app.cell
+def example_intro():
+    """Section 6.6.2."""
+    mo.md(
+        r"""
+        ## 6.6.2 Fixed and variable transaction costs on a 130/30 book
+
+        The cookbook's second example starts from cash ($x_0 = 0$), allows short
+        sales, and combines several costs, all paid out of the budget: variable costs
+        $v^+ = 1\%$ for buying and $v^- = 2\%$ for selling, fixed costs $f^+ = 0.5\%$
+        per asset bought and $f^- = 1\%$ per asset sold, and a buy-in threshold of 5%
+        on each trade. Trades are bounded by $u^\pm = 2$. It also penalises the traded
+        volume by $0.03\,\lVert\tilde x\rVert_1$ in the objective:
 
         ```python
         optimize(
@@ -209,8 +352,15 @@ def variable_intro():
             objective.MeanVariance(mu, delta) - objective.L1Penalty(0.03, target=x0),
             [
                 constraint.MaxLeverage(1.6),
+                constraint.PositionBounds(-2.0, 2.0),  # u+ = u- = 2, the big-M bounds
                 constraint.Cash(upper=0.0),  # no cash account in this example
-                constraint.SelfFinancing(objective.TradingCost(buy=0.01, sell=0.02)),
+                constraint.MinTrade(0.05),
+                constraint.SelfFinancing(
+                    [
+                        objective.TradingCost(buy=0.01, sell=0.02),
+                        objective.FixedTradingCost(buy=0.005, sell=0.01),
+                    ]
+                ),
             ],
             initial_weights=x0,
         )
@@ -225,10 +375,11 @@ def variable_intro():
 
 
 @app.cell
-def variable(model):
-    """Fig. 6.2 without the fixed costs: the 130/30 frontier with and without variable costs."""
+def example(model):
+    """Fig. 6.2: the 130/30 frontier with and without transaction costs."""
     _deltas = np.logspace(-0.5, 2, 20)[::-1]
-    _no_cash = constraint.Cash(upper=0.0)
+    _goal = objective.MeanVariance(MU) - objective.L1Penalty(0.03, target=ALL_CASH)
+    _book = [constraint.MaxLeverage(1.6), constraint.Cash(upper=0.0)]
     free = frontier(
         model,
         objective.MeanVariance(MU),
@@ -237,15 +388,28 @@ def variable(model):
     )
     costly = frontier(
         model,
-        objective.MeanVariance(MU) - objective.L1Penalty(0.03, target=ALL_CASH),
+        _goal,
         [
-            constraint.MaxLeverage(1.6),
-            _no_cash,
-            constraint.SelfFinancing(objective.TradingCost(buy=0.01, sell=0.02)),
+            *_book,
+            constraint.PositionBounds(-2.0, 2.0),
+            constraint.MinTrade(0.05),
+            constraint.SelfFinancing(
+                [objective.TradingCost(buy=0.01, sell=0.02), objective.FixedTradingCost(buy=0.005, sell=0.01)]
+            ),
         ],
         risk_aversions=_deltas,
         initial_weights=ALL_CASH,
     )
+    for _p in costly:
+        _w = np.array(list(_p.weights.values()))  # = the trade, since x0 = 0
+        _traded = np.abs(_w) > 1e-5
+        assert np.all(~_traded | (np.abs(_w) >= 0.05 - 1e-5)), _p.weights
+        _bought, _sold = _traded & (_w > 0), _traded & (_w < 0)
+        _cost = 0.01 * _w[_bought].sum() - 0.02 * _w[_sold].sum() + 0.005 * _bought.sum() + 0.01 * _sold.sum()
+        assert abs(_p.trading_cost - _cost) < 1e-6, (_p.trading_cost, _cost)
+        assert abs(_p.cash) < 1e-5, _p.cash
+        assert abs(_w.sum() + _p.trading_cost - 1.0) < 1e-5
+
     fig_costs = go.Figure()
     for _name, _points in {"without transaction cost": free, "with transaction cost": costly}.items():
         fig_costs.add_scatter(
@@ -255,21 +419,34 @@ def variable(model):
             name=_name,
         )
     fig_costs.update_layout(
-        title="Fig. 6.2 (variable costs only): the 130/30 frontier with and without transaction costs",
+        title="Fig. 6.2: the 130/30 frontier with and without transaction costs",
         xaxis_title="portfolio risk (std. dev.)",
         yaxis_title="portfolio return",
         height=420,
     )
-    _last = costly[-1]
+    costly_table = pd.DataFrame(
+        {
+            "delta": _deltas,
+            "risk": [_p.volatility for _p in costly],
+            "return": [_p.expected_return for _p in costly],
+            "trades": [sum(abs(_w) > 1e-5 for _w in _p.weights.values()) for _p in costly],
+            "cost": [_p.trading_cost for _p in costly],
+        }
+    ).set_index("delta")
     mo.vstack(
         [
             fig_costs,
+            costly_table.iloc[::3].round(4),
             mo.md(
-                f"""
-                At the riskiest point (delta = {_deltas[-1]:.2f}), the book holds
-                {_last.net_exposure:.1%} net and {_last.gross_leverage:.1%} gross, and pays
-                {_last.trading_cost:.2%} in costs: buying the longs at 1% and selling the
-                shorts at 2%. The weights plus the costs add up to the starting 100%.
+                """
+                The low-risk portfolios trade all eight assets and pay 4.5% in fixed
+                costs alone, about 5.6% in all. At the risky end the book holds three
+                assets or fewer, and the costs fall to 3.4% to 3.9%. The 5% buy-in
+                threshold shows in the weights: no position is smaller than 5%, and
+                some (S5 at low risk) sit exactly at the threshold. Every point is
+                checked: trades are 0 or at least 5%, `trading_cost` equals the
+                variable plus fixed costs of the trades made, and the weights plus the
+                costs add up to the starting 100%.
                 """
             ),
         ]

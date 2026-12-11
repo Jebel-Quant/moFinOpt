@@ -1,0 +1,412 @@
+% A companion to the MOSEK Portfolio Optimization Cookbook: each model twice,
+% in MOSEK Fusion (red) and in pyMosek (blue). The listings are the files in
+% snippets/, which tests/test_companion.py runs and compares. Build with
+% `make companion` (see local.mk); plain pdflatex, no shell escape.
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.1cm]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{parskip}
+\usepackage[dvipsnames]{xcolor}
+\usepackage{listings}
+\usepackage[colorlinks=true,linkcolor=black,urlcolor=NavyBlue,citecolor=black]{hyperref}
+
+\definecolor{fusion}{RGB}{176,32,32}
+\definecolor{fusionbg}{RGB}{253,244,244}
+\definecolor{pymosek}{RGB}{24,72,168}
+\definecolor{pymosekbg}{RGB}{243,246,253}
+
+\lstdefinestyle{code}{
+  language=Python,
+  basicstyle=\ttfamily\footnotesize,
+  commentstyle=\itshape\color{black!55},
+  stringstyle=\color{black!70},
+  keywordstyle=\bfseries,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  upquote=true,
+  frame=leftline,
+  framerule=2.5pt,
+  xleftmargin=10pt,
+  framexleftmargin=6pt,
+  aboveskip=4pt,
+  belowskip=10pt,
+  linerange=start-end,
+  rangeprefix=\#\ ,
+  includerangemarker=false,
+  breaklines=true,
+  breakatwhitespace=true,
+}
+\lstdefinestyle{fusion}{style=code,
+  basicstyle=\ttfamily\footnotesize\color{fusion},
+  rulecolor=\color{fusion}, backgroundcolor=\color{fusionbg}}
+\lstdefinestyle{pymosek}{style=code,
+  basicstyle=\ttfamily\footnotesize\color{pymosek},
+  rulecolor=\color{pymosek}, backgroundcolor=\color{pymosekbg}}
+
+\newcommand{\cookbook}{https://docs.mosek.com/portfolio-cookbook}
+\newcommand{\chapterlink}[2]{\href{\cookbook/#1}{#2}}
+% A labelled listing that is never split across pages (the snippets are short).
+\newcommand{\snippet}[4]{% colour, label, style, file
+  \par\noindent\begin{minipage}{\linewidth}
+  {\sffamily\small\bfseries\color{#1}#2}\hfill{\ttfamily\scriptsize\color{black!50}\detokenize{snippets/#4.py}}\par
+  \lstinputlisting[style=#3]{snippets/#4.py}
+  \end{minipage}\par\medskip}
+\newcommand{\fusionlisting}[1]{\snippet{fusion}{MOSEK Fusion}{fusion}{#1}}
+\newcommand{\pymoseklisting}[1]{\snippet{pymosek}{pyMosek}{pymosek}{#1}}
+\newcommand{\code}[1]{\texttt{#1}}
+\emergencystretch=3em % long \code names may otherwise run into the margin
+\newcommand{\one}{\mathbf{1}}
+
+\title{The MOSEK Portfolio Cookbook in two APIs\\[4pt]
+  \large Every model in \textcolor{fusion}{MOSEK Fusion} and in \textcolor{pymosek}{pyMosek}}
+\author{pyMosek}
+\date{}
+
+\begin{document}
+\maketitle
+
+\section*{About this document}
+
+The \href{\cookbook/index.html}{MOSEK Portfolio Optimization Cookbook} writes
+portfolio models as conic programs and builds them in MOSEK Fusion. pyMosek states
+the same models as a risk model, an objective and a list of constraints, and adds
+the cones itself. This companion follows the cookbook chapter by chapter and shows
+each model both ways:
+\textcolor{fusion}{\textbf{red}} listings are Fusion, written out by hand, and
+\textcolor{pymosek}{\textbf{blue}} listings are pyMosek.
+
+It is a companion, not a copy: read the cookbook for the derivations. The
+explanations here are short and the Fusion code is our own. Section and equation
+numbers refer to the cookbook's online edition.
+
+\textbf{The code is tested.} Every listing is a file in \code{docs/companion/snippets}.
+\code{tests/test\_companion.py} runs each Fusion model and its pyMosek version and
+checks that they find the same portfolio: weights within $10^{-4}$, objective values
+within $10^{-7}$ ($10^{-6}$ for the mixed-integer model). A listing shows the lines
+between the file's \code{\# start} and \code{\# end} markers.
+
+\textbf{Data.} Where the cookbook has an example, the data is its own: the expected
+returns $\mu$ and covariance $\Sigma$ of eight US stocks from section 2.4, and the
+single-factor loadings from section 5.5.1. Scenarios, benchmarks and current
+holdings are synthetic and seeded. All of it lives in
+\code{snippets/cookbook\_data.py}.
+
+\tableofcontents
+
+% ---------------------------------------------------------------------------
+\section{Markowitz portfolio optimization}
+\label{sec:markowitz}
+
+\chapterlink{markowitz.html}{Cookbook chapter 2.} The mean-variance model has four
+equivalent forms: minimise risk for a target return (2.1), maximise return under a
+risk limit (2.2), and two trade-offs, one penalising the variance (2.3) and one the
+volatility (2.4). With $\Sigma = GG^\top$, the risk $x^\top\Sigma x = \lVert
+G^\top x\rVert^2$ becomes a quadratic cone, and the variance a rotated one.
+
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Cookbook & Model & pyMosek \\
+\midrule
+(2.1) & $\min x^\top\Sigma x$ s.t.\ $\mu^\top x \ge r$ & \code{MinimizeRisk()}, \code{MinReturn(mu, r)} \\
+(2.2) & $\max \mu^\top x$ s.t.\ $x^\top\Sigma x \le \gamma^2$ & \code{MaximizeReturn(mu)}, \code{max\_volatility(gamma)} \\
+(2.3) & $\max \mu^\top x - \tfrac{\delta}{2} x^\top\Sigma x$ & \code{MeanVariance(mu, delta)} \\
+(2.4) & $\max \mu^\top x - \tilde\delta \sqrt{x^\top\Sigma x}$ & \code{MeanVolatility(mu, delta)} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Maximising return under a risk limit (2.4.1)}
+
+The cookbook's first example is (2.10): long only, fully invested, variance at most
+$0.05$,
+\[
+  \max_x\ \mu^\top x \quad\text{s.t.}\quad \lVert G^\top x\rVert \le \sqrt{0.05},\
+  \one^\top x = 1,\ x \ge 0 .
+\]
+pyMosek takes a volatility limit, $\sqrt{0.05}$, not the variance. The optimal
+return is $0.27685$; the cookbook prints $0.2767$, which agrees to the solver's
+tolerance.
+
+\fusionlisting{ch02_max_return_fusion}
+\pymoseklisting{ch02_max_return_pymosek}
+
+\subsection{The mean-variance trade-off (2.3)}
+
+With a rotated quadratic cone, $(s, 1, G^\top x) \in \mathcal Q_r$ means
+$2s \ge x^\top\Sigma x$, so maximising $\mu^\top x - \delta s$ is (2.3).
+\code{objective.MeanVariance(mu, delta)} uses the same scaling. The efficient
+frontier (2.4.2) re-solves this model for many $\delta$; in pyMosek that is
+\code{frontier(model, objective, constraints, risk\_aversions=...)}, which builds the
+model once and makes $\delta$ a Fusion parameter.
+
+\fusionlisting{ch02_mean_variance_fusion}
+\pymoseklisting{ch02_mean_variance_pymosek}
+
+The chapter's other constraints map one to one: \code{LongOnly}, \code{FullyInvested},
+\code{Budget}, \code{CashNeutral}, \code{MaxLeverage}, \code{MaxShort},
+\code{Collateral}, \code{PositionBounds} and \code{GroupLimits}; a risk-free asset is
+\code{constraint.Cash(rate)}.
+
+% ---------------------------------------------------------------------------
+\section{Input data preparation}
+
+\chapterlink{inputdata.html}{Cookbook chapter 3.} Most of this chapter turns prices
+into the inputs of the models: log returns, their projection to the investment
+horizon, and the conversion back to linear returns. \textbf{pyMosek does not cover
+that part}: it takes expected returns and a covariance (or scenarios) as given.
+The section 2.4 data used throughout is the result of the cookbook's own
+section 3.4.
+
+\subsection{Long-short portfolios (3.3.3)}
+
+A long-short book replaces the budget by limits on gross exposure. With $z \ge
+\lvert x\rvert$ written as two linear inequalities, a dollar-neutral book with
+gross leverage at most two and volatility at most 35\% is an LP plus one cone.
+pyMosek's \code{MaxLeverage} adds the split itself.
+
+\fusionlisting{ch03_long_short_fusion}
+\pymoseklisting{ch03_long_short_pymosek}
+
+130/30 is \code{FullyInvested()} with \code{MaxShort(0.3)} or \code{MaxLeverage(1.6)},
+margin requirements are \code{MaxLeverage(limit, margins=...)}, and factor
+neutrality is \code{model.exposure\_bounds(...)} on a factor model.
+
+% ---------------------------------------------------------------------------
+\section{Dealing with estimation error}
+
+\chapterlink{estimationerror.html}{Cookbook chapter 4.}
+
+\subsection{Using constraints and penalties (4.3)}
+
+Bounding the 2-norm of the weights keeps the optimiser from concentrating on the
+assets whose estimates happen to look best. As a hard limit it is
+\code{constraint.MaxConcentration}; as a penalty it is \code{objective.L2Penalty},
+a rotated cone $(q, \tfrac12, x)$ with $q \ge \lVert x\rVert^2$:
+\[
+  \max_x\ \mu^\top x - \tfrac{\delta}{2} x^\top\Sigma x - \lambda \lVert x\rVert_2^2
+  \quad\text{s.t.}\quad \one^\top x = 1,\ x \ge 0 .
+\]
+
+\fusionlisting{ch04_ridge_fusion}
+\pymoseklisting{ch04_ridge_pymosek}
+
+\subsection{Covariance estimation (4.2)}
+
+Shrinkage (4.2.1) and de-noising (4.2.2) are estimators, not conic models, so there
+is no Fusion listing: they are numpy. \code{pymosek.estimate} turns a $T\times n$
+table of returns into a risk model: \code{ledoit\_wolf} (towards the identity,
+constant correlation or a single factor), \code{oas}, \code{nonlinear\_shrinkage},
+\code{denoise}, \code{pca\_factor\_model}, the exponentially weighted \code{ewma},
+\code{iewma} and \code{cm\_iewma}, \code{nearest\_psd} to repair a matrix that is
+not positive semi-definite, and \code{condition\_regularized}, the maximum-likelihood
+covariance with a bounded condition number.
+
+\pymoseklisting{ch04_shrinkage_pymosek}
+
+Expected returns (4.1) are estimators too: \code{james\_stein} and \code{jorion}
+shrink the sample mean, and \code{black\_litterman} updates a prior such as
+\code{implied\_returns} by uncertain views. Each returns an \code{\{asset: mu\}}
+mapping that goes straight into an objective. Robust estimation (4.2.3) is covered by
+the one-step route: the robust risk measures of chapter 8 (Huber, MAD, CVaR).
+
+\textbf{Not covered:} the resampling and clustering methods of 4.4.
+
+% ---------------------------------------------------------------------------
+\section{Factor models}
+
+\chapterlink{factormodels.html}{Cookbook chapter 5.} A factor model
+$\Sigma = BFB^\top + \operatorname{diag}(d)$ is never formed: the exposures
+$y = B^\top x$ get their own variables, and the risk is the norm of
+$(F^{1/2} y,\ d^{1/2}\circ x)$. Separate caps on the factor and the specific
+volatility are (5.3):
+\[
+  \max_x\ \mu^\top x \quad\text{s.t.}\quad
+  \lVert F^{1/2} B^\top x\rVert \le \gamma_1,\
+  \lVert d^{1/2}\circ x\rVert \le \gamma_2,\ \one^\top x = 1,\ x \ge 0 .
+\]
+The example uses the single-factor model of section 5.5.1, with the market
+volatility folded into the loadings, so $F = 1$.
+
+\fusionlisting{ch05_factor_caps_fusion}
+\pymoseklisting{ch05_factor_caps_pymosek}
+
+\code{estimate.pca\_factor\_model(returns, k)} builds an implicit factor model (5.2.2).
+
+% ---------------------------------------------------------------------------
+\section{Transaction costs}
+
+\chapterlink{transaction.html}{Cookbook chapter 6.} Costs depend on the trade
+$\tilde x = x - x^0$ from the current holdings $x^0$, which pyMosek takes as
+\code{initial\_weights=}.
+
+\subsection{Variable costs and market impact (6.1, 6.3)}
+
+A linear cost $v\,\lVert\tilde x\rVert_1$ splits the trade into purchases and sales.
+Market impact grows like $\lvert\tilde x_i\rvert^{3/2}$; the power cone
+$(t_i, 1, \tilde x_i) \in \mathcal P_3^{2/3}$ means $t_i \ge \lvert\tilde x_i\rvert^{3/2}$.
+Charged in the objective, both are penalties:
+\[
+  \max_x\ \mu^\top x - \tfrac{\delta}{2} x^\top\Sigma x
+  - v \sum_i \lvert\tilde x_i\rvert - a \sum_i \lvert\tilde x_i\rvert^{3/2} .
+\]
+
+\fusionlisting{ch06_costs_fusion}
+\pymoseklisting{ch06_costs_pymosek}
+
+To pay the costs out of the budget instead (6.1, 6.6), pass them to
+\code{constraint.SelfFinancing(costs)} together with \code{constraint.Cash}.
+
+\subsection{Cardinality and buy-in thresholds (6.4, 6.5)}
+
+At most $K$ holdings, each zero or at least $\ell$, needs a binary $z_i$ per asset:
+$\ell z_i \le x_i \le u_i z_i$ and $\one^\top z \le K$. The upper bound $u_i$ is the
+big-M, so pyMosek takes it from the declared position bounds. Here $K = 3$,
+$\ell = 10\%$ and $\delta = 10$; without them the optimum holds six assets, one of
+them at 4\%.
+
+\fusionlisting{ch06_cardinality_fusion}
+\pymoseklisting{ch06_cardinality_pymosek}
+
+Fixed costs (6.2) are \code{objective.FixedTradingCost}, and the same limits on trades
+rather than holdings are \code{constraint.MaxTrades} and \code{constraint.MinTrade}.
+\code{optimize(..., time\_limit=, mip\_gap=)} controls the branch-and-bound.
+
+% ---------------------------------------------------------------------------
+\section{Benchmark-relative portfolio optimization}
+
+\chapterlink{benchmarkrel.html}{Cookbook chapter 7.} The ex-ante tracking error is
+the volatility of the active portfolio, $\lVert G^\top(x - x_{bm})\rVert$. Maximising
+the expected (active) return under a tracking-error limit of 5\%:
+
+\fusionlisting{ch07_tracking_error_fusion}
+\pymoseklisting{ch07_tracking_error_pymosek}
+
+Passive management is \code{objective.MinimizeActiveRisk(benchmark)}, active beta
+bounds are \code{constraint.BetaBounds}, and the linear measures of 7.4.3 (mean
+absolute and downside active return over scenarios) are methods of
+\code{risk.ScenarioRiskModel}.
+
+% ---------------------------------------------------------------------------
+\section{Other risk measures}
+
+\chapterlink{riskmeasures.html}{Cookbook chapter 8.} On $T$ equally likely return
+scenarios $R \in \mathbb R^{T\times n}$, the conditional value at risk of the loss
+$-Rx$ at level $\alpha$ is a linear program (Rockafellar and Uryasev; eq.\ 8.14):
+\[
+  \min_{x,t,u}\ t + \frac{1}{(1-\alpha)T} \one^\top u
+  \quad\text{s.t.}\quad u \ge -Rx - t\one,\ u \ge 0,\ \one^\top x = 1,\ x \ge 0 .
+\]
+
+\fusionlisting{ch08_cvar_fusion}
+\pymoseklisting{ch08_cvar_pymosek}
+
+The same model carries the chapter's other measures: mean absolute deviation,
+$\alpha$-shortfall, Huber risk, semi-deviation and EVaR, each as a method, a
+\code{max\_*} limit and an objective. \code{risk.GaussianMixture} adds expected
+utility and EVaR over market regimes (8.3).
+
+% ---------------------------------------------------------------------------
+\section{Risk budgeting}
+
+\chapterlink{risk_parity.html}{Cookbook chapter 9.} The portfolio whose risk
+contributions $x_i(\Sigma x)_i$ are proportional to budgets $b$ minimises
+$\tfrac12 x^\top\Sigma x - \sum_i b_i \log x_i$, rescaled to sum to one (9.3.2). Each
+logarithm is an exponential cone, $(x_i, 1, \ell_i) \in K_{\exp}$ meaning
+$\ell_i \le \log x_i$.
+
+\fusionlisting{ch09_risk_parity_fusion}
+\pymoseklisting{ch09_risk_parity_pymosek}
+
+\code{risk\_budgeting} also refines MOSEK's solution with a few Newton steps, so the
+contributions agree to machine precision. \code{signs=} solves a long-short orthant,
+and \code{signs="auto"} is the mixed-integer model of 9.3.3.
+
+% ---------------------------------------------------------------------------
+\section{Robust optimization}
+
+\chapterlink{robustopt.html}{Cookbook chapter 10.}
+
+\subsection{Uncertain expected returns (10.2)}
+
+If $\mu$ lies in the ellipsoid $(\mu - \mu_0)^\top Q^{-1}(\mu - \mu_0) \le \gamma^2$,
+the worst-case return is $\mu_0^\top x - \gamma\lVert G_Q^\top x\rVert$ with
+$Q = G_Q G_Q^\top$. Robust mean-variance (eq.\ 10.17) maximises that minus the
+variance penalty. Here $Q = \Sigma/60$, the covariance of a mean estimated from 60
+periods, and $\gamma = 2$ standard errors.
+
+\fusionlisting{ch10_robust_returns_fusion}
+\pymoseklisting{ch10_robust_returns_pymosek}
+
+A box is \code{uncertainty.Box(radius)}; either set also goes to
+\code{MaximizeReturn}, \code{MeanVolatility} and \code{constraint.MinReturn}.
+
+\subsection{Robust factor model (10.3)}
+
+\code{risk.RobustFactorRiskModel} lets each asset's loadings vary within an
+ellipsoid around $B_0$ and takes the worst case of the factor risk (eq.\ 10.13,
+including the uncertain factor covariance of 10.3.4). The general Fusion model needs
+the S-lemma. With one factor and a long-only book it collapses: the worst loading is
+$b_0 + \rho$, so the Fusion side below is a plain cone. pyMosek uses the general
+formulation and finds the same portfolio.
+
+\fusionlisting{ch10_robust_factor_fusion}
+\pymoseklisting{ch10_robust_factor_pymosek}
+
+\textbf{Not covered:} estimating the uncertainty sets by regression (10.4).
+
+% ---------------------------------------------------------------------------
+\section{Multi-period portfolio optimization}
+
+\chapterlink{multiperiod.html}{Cookbook chapter 11.} Planning $H$ periods at once
+(eq.\ 11.5) gives each period its own weights and sums the periods' objectives.
+Trading costs on $x_t - x_{t-1}$ couple them, so the plan trades less today than
+a sequence of single-period optima would. Below, the alpha decays over three
+periods and each trade pays a linear cost and market impact (here the linear cost
+uses $c_i \ge \lvert\tilde x_i\rvert$ as a two-dimensional cone, another way to write
+the split of chapter 6).
+
+\fusionlisting{ch11_multiperiod_fusion}
+\pymoseklisting{ch11_multiperiod_pymosek}
+
+\code{terminal\_weights=} pins the last period (11.6). Costs are charged in the
+objective, the cookbook's simplification of 11.1.4.
+
+% ---------------------------------------------------------------------------
+\section{Regression and regularization}
+
+\chapterlink{regression.html}{Cookbook chapter 12.} Index tracking as least squares
+over scenarios: choose the portfolio whose returns $Rx$ are closest to the index
+returns $r$, with LASSO and $3/2$-power penalties on the trade (eq.\ 12.18):
+\[
+  \min_x\ \lVert Rx - r\rVert_2^2 + \lambda_1\lVert x - x^0\rVert_1
+  + \lambda_2 \sum_i \lvert x_i - x^0_i\rvert^{3/2}
+  \quad\text{s.t.}\quad \one^\top x = 1,\ x \ge 0 .
+\]
+The cookbook's scenarios are random and unseeded; these are drawn from the section
+2.4 moments, scaled by $1/\sqrt{T-1}$ so that the fit is a sample tracking variance.
+
+\fusionlisting{ch12_index_tracking_fusion}
+\pymoseklisting{ch12_index_tracking_pymosek}
+
+\code{objective.L2Penalty} is the ridge penalty, and both take an optional
+\code{target}.
+
+% ---------------------------------------------------------------------------
+\section{Appendix}
+
+\chapterlink{appendix.html}{Cookbook chapter 13} reviews the cones used above:
+quadratic and rotated quadratic cones for risk, power cones for market impact, and
+exponential cones for logarithms. In pyMosek they live in one internal module and in
+each risk model, so a user never writes a cone; \code{constraint.Custom} is the
+escape hatch when a model needs one anyway. Section 13.3 explains why a volatility
+penalty with a risk-free asset gives all cash or a fully invested portfolio, never a
+mix; with \code{constraint.Cash}, use \code{MeanVariance} to trade the two off.
+
+\end{document}

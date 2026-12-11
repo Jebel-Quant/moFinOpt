@@ -158,6 +158,11 @@ docs/             # MkDocs sources; docs/index.md includes README.md
                   #   Cookbook chapters 2-6, 8 and 12 on its section 2.4 data (uncovered parts left out, see
                   #   docs/guide.md) and assert against its printed results; rhiza's MARIMO workflow runs them with
                   #   `uv run --script`, the book exports them to HTML
+  companion/      # companion.tex: the Portfolio Cookbook chapter by chapter, each model in Fusion (red) and
+                  #   pyMosek (blue); listings are snippets/ch*_{fusion,pymosek}.py (between "# start" and
+                  #   "# end", ruff line length 92 so they fit), data in snippets/cookbook_data.py;
+                  #   tests/test_companion.py runs every pair and compares weights/objectives; `make companion`
+                  #   (local.mk) builds build/companion/companion.pdf with plain pdflatex
 examples/         # compare_factor_formulations.py: size + timing of both factor formulations (needs a license)
                   # frontier_timing.py: optimize per point vs one frontier() call (needs a license)
                   # min_variance.py: model-agnostic min-variance, incl. a user-defined RiskModel subclass

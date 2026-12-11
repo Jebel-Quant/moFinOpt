@@ -1,0 +1,4 @@
+# The snippets are printed in docs/companion/companion.tex, where about 92 characters
+# fit on a line; everything else follows the repository's ruff settings.
+extend = "../../../ruff.toml"
+line-length = 92

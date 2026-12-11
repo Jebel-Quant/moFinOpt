@@ -108,6 +108,12 @@ class Budget(Constraint):
     def _apply(self, problem: Problem) -> None:
         """Add ``sum(w) (+ cash) = total``."""
         problem.claim_budget("budget")
+        if problem.budget_total is not None and problem.budget_total != float(self.total):
+            msg = (
+                f"{self!r} contradicts an earlier budget of {problem.budget_total:g}: "
+                "the weights can't sum to both; give one budget"
+            )
+            raise ValueError(msg)
         problem.budget_total = float(self.total)
         ones = np.ones((1, len(problem.assets)))
         problem.constrain(problem.total_weight(), "==", float(self.total), gradient=lambda _: ones)

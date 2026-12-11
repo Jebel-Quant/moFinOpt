@@ -57,8 +57,8 @@ def _license_failure(error: mf.OptimizeError) -> bool:
     return isinstance(cause, mosek.Error) and "licens" in str(cause.errno).lower()
 
 
-def _solve(model: mf.Model) -> None:
-    """Solve ``model``, turning a license failure into :class:`LicenseError`."""
+def _run(model: mf.Model) -> None:
+    """Run the solver on ``model``, turning a license failure into :class:`LicenseError`."""
     try:
         model.solve()
     except mf.OptimizeError as error:
@@ -66,6 +66,66 @@ def _solve(model: mf.Model) -> None:
             raise
         msg = f"MOSEK could not check out a license ({str(error).strip()}); {_LICENSE_HELP}."
         raise LicenseError(msg) from error
+
+
+def _solve(model: mf.Model) -> None:
+    """Solve ``model``, and make sure a solution it reports satisfies the constraints.
+
+    MOSEK 11.2.9's presolve can call a conic problem with two parallel equality rows
+    of different right-hand sides optimal, returning a point that violates one of them
+    (#129). When the reported solution violates a row, bound or cone by more than
+    :data:`_VIOLATION_TOLERANCE`, the model is solved again without presolve, which
+    reports such a problem infeasible. A solution that still violates its constraints
+    then raises :class:`OptimizationError` rather than being returned.
+    """
+    _run(model)
+    if _primal_violation(model) <= _VIOLATION_TOLERANCE:
+        return
+    model.setSolverParam("presolveUse", "off")
+    _run(model)
+    violation = _primal_violation(model)
+    if violation > _VIOLATION_TOLERANCE:
+        msg = f"No optimal portfolio: the solver's solution violates the constraints by {violation:.3g}."
+        raise OptimizationError(msg)
+
+
+def _primal_violation(model: mf.Model) -> float:
+    """The largest violation of any constraint, bound or cone by the solution MOSEK reports, or 0 without one."""
+    task = model.getTask()
+    for soltype in (mosek.soltype.itg, mosek.soltype.bas, mosek.soltype.itr):
+        if task.solutiondef(soltype):
+            break
+    else:
+        return 0.0
+    if task.getsolsta(soltype) not in _PRIMAL_SOLUTION:
+        return 0.0
+    queries = [(task.getnumcon(), task.getpviolcon), (task.getnumvar(), task.getpviolvar)]
+    # MOSEK 11.2.9 fails an internal assertion on getpviolacc for an integer solution.
+    if soltype != mosek.soltype.itg:
+        queries.append((task.getnumacc(), task.getpviolacc))
+    worst = 0.0
+    for count, query in queries:
+        if count:
+            violations = [0.0] * count
+            query(soltype, list(range(count)), violations)
+            worst = max(worst, max(violations))
+    return worst
+
+
+#: The largest violation of a constraint row, bound or cone accepted in a reported
+#: solution. Correct solves in the test suite stay below ``3e-6`` (mixed-integer ones
+#: at MOSEK's integrality tolerance); the contradictions of #129 are of order ``0.1``.
+_VIOLATION_TOLERANCE = 1e-4
+
+#: MOSEK solution statuses that carry a primal solution worth checking.
+_PRIMAL_SOLUTION = frozenset(
+    {
+        mosek.solsta.optimal,
+        mosek.solsta.integer_optimal,
+        mosek.solsta.prim_feas,
+        mosek.solsta.prim_and_dual_feas,
+    }
+)
 
 
 @dataclass(frozen=True)

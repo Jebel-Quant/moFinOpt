@@ -204,13 +204,19 @@ is no Fusion listing: they are numpy. \code{pymosek.estimate} turns a $T\times n
 table of returns into a risk model: \code{ledoit\_wolf} (towards the identity,
 constant correlation or a single factor), \code{oas}, \code{nonlinear\_shrinkage},
 \code{denoise}, \code{pca\_factor\_model}, the exponentially weighted \code{ewma},
-\code{iewma} and \code{cm\_iewma}, and \code{nearest\_psd} to repair a matrix that is
-not positive semi-definite.
+\code{iewma} and \code{cm\_iewma}, \code{nearest\_psd} to repair a matrix that is
+not positive semi-definite, and \code{condition\_regularized}, the maximum-likelihood
+covariance with a bounded condition number.
 
 \pymoseklisting{ch04_shrinkage_pymosek}
 
-\textbf{Not covered:} estimators for expected returns (4.1) and robust estimation
-(4.2.3).
+Expected returns (4.1) are estimators too: \code{james\_stein} and \code{jorion}
+shrink the sample mean, and \code{black\_litterman} updates a prior such as
+\code{implied\_returns} by uncertain views. Each returns an \code{\{asset: mu\}}
+mapping that goes straight into an objective. Robust estimation (4.2.3) is covered by
+the one-step route: the robust risk measures of chapter 8 (Huber, MAD, CVaR).
+
+\textbf{Not covered:} the resampling and clustering methods of 4.4.
 
 % ---------------------------------------------------------------------------
 \section{Factor models}

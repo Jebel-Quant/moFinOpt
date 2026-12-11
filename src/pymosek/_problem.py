@@ -945,18 +945,22 @@ class Problem:
         two). The shortfalls ``u >= tau - R w``, ``u >= 0`` enter a quadratic cone
         ``(s, diag(sqrt(p)) u) in Q``. One set of variables per target, shared by
         objectives and limits.
+
+        Below the mean, ``tau - R w = -(R - 1 m') w`` with ``m = R' p`` a constant, as in
+        :meth:`mad`: ``T x n`` nonzeros rather than ``T^2 x n`` from repeating ``p' R w``
+        in every row, and a cash position, the same in every scenario, cancels (#138).
         """
 
         def build() -> mf.Variable:
             """Create the shortfalls ``u``, the bound ``s`` and their constraints."""
             t = returns.shape[0]
-            outcomes = self.scenario_returns(returns)
             if target is None:
-                reference = mf.Expr.repeat(mf.Expr.dot(probabilities, outcomes), t, 0)
+                centred = returns - probabilities @ returns
+                shortfall = mf.Expr.neg(mf.Expr.mul(mf.Matrix.dense(centred), self.weights))
             else:
-                reference = mf.Expr.constTerm(t, target)
+                shortfall = mf.Expr.sub(mf.Expr.constTerm(t, target), self.scenario_returns(returns))
             u = self.model.variable(t, mf.Domain.greaterThan(0.0))
-            self.model.constraint(mf.Expr.sub(u, mf.Expr.sub(reference, outcomes)), mf.Domain.greaterThan(0.0))
+            self.model.constraint(mf.Expr.sub(u, shortfall), mf.Domain.greaterThan(0.0))
             s = self.model.variable(1, mf.Domain.greaterThan(0.0))
             weighted = mf.Expr.mulElm(np.sqrt(probabilities), u)
             self.model.constraint(mf.Expr.vstack(s, weighted), mf.Domain.inQCone())

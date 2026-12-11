@@ -222,3 +222,33 @@ class TestOptimize:
         assert result.cash is not None
         outcomes = scenarios @ _weights(result) + 0.001 * result.cash
         assert outcomes.min() >= -1e-7
+
+    def test_limit_below_the_mean_binds_with_cash(self) -> None:
+        """Cash shifts every scenario equally, so it cancels below the portfolio's mean and the cap binds."""
+        model = risk.ScenarioRiskModel(_scenarios())
+        floor = model.semi_deviation(_weights(optimize(model, objective.MinimizeSemiDeviation(), LONG_ONLY)))
+        limit = 1.2 * floor
+        # The scenario means are negative; lift them above the cash rate so the assets are worth holding.
+        mu = np.array(list(model.expected_returns().values())) + 0.01
+        result = optimize(
+            model,
+            objective.MaximizeReturn(mu),
+            [
+                constraint.LongOnly(),
+                constraint.Cash(rate=0.001),
+                constraint.FullyInvested(),
+                model.max_semi_deviation(limit),
+            ],
+        )
+        assert model.semi_deviation(_weights(result)) == pytest.approx(limit, rel=1e-5)
+
+    def test_below_the_mean_scales_to_many_scenarios(self) -> None:
+        """100,000 scenarios: the mean is a constant, not ``p' R w`` repeated in every row (#138).
+
+        Repeating it gave ``T^2 x n`` nonzeros, which MOSEK could not allocate at this size.
+        """
+        scenarios = _scenarios(t=100_000)
+        model = risk.ScenarioRiskModel(scenarios)
+        w = _weights(optimize(model, objective.MinimizeSemiDeviation(), LONG_ONLY))
+        assert model.semi_deviation(w) == pytest.approx(_brute(scenarios, model.probabilities, w, None), rel=1e-9)
+        assert model.semi_deviation(w) <= model.semi_deviation(np.full(4, 0.25))

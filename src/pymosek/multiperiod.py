@@ -142,22 +142,8 @@ def optimize(
         LicenseError: If MOSEK cannot check out a license.
 
     """
-    periods = list(periods)
-    if not periods:
-        msg = "multiperiod.optimize: give at least one period"
-        raise ValueError(msg)
-    for period in periods:
-        if not isinstance(period, Period):
-            msg = f"multiperiod.optimize: periods must be multiperiod.Period, got {type(period).__name__}"
-            raise TypeError(msg)
+    periods = _checked_periods(periods)
     assets = periods[0].risk_model.assets
-    if any(period.risk_model.assets != assets for period in periods):
-        msg = "multiperiod.optimize: every period's risk model must have the same assets, in the same order"
-        raise ValueError(msg)
-    maximizes = periods[0].objective._maximizes()
-    if any(period.objective._maximizes() != maximizes for period in periods):
-        msg = "multiperiod.optimize: the periods' objectives must all be maximised or all be minimised"
-        raise ValueError(msg)
     terminal = None if terminal_weights is None else align(terminal_weights, assets, "terminal_weights")
 
     with mf.Model("pymosek-multiperiod") as model:
@@ -185,6 +171,27 @@ def optimize(
             plan_solution = _Solution(w, solution.status, solution.mip_gap)
             results.append(_result(period.risk_model, period.objective, plan_solution, problem))
     return Plan(tuple(results))
+
+
+def _checked_periods(periods: Sequence[Period]) -> list[Period]:
+    """The periods as a list, checked to be non-empty, on the same assets and optimised the same way."""
+    periods = list(periods)
+    if not periods:
+        msg = "multiperiod.optimize: give at least one period"
+        raise ValueError(msg)
+    for period in periods:
+        if not isinstance(period, Period):
+            msg = f"multiperiod.optimize: periods must be multiperiod.Period, got {type(period).__name__}"
+            raise TypeError(msg)
+    assets = periods[0].risk_model.assets
+    if any(period.risk_model.assets != assets for period in periods):
+        msg = "multiperiod.optimize: every period's risk model must have the same assets, in the same order"
+        raise ValueError(msg)
+    maximizes = periods[0].objective._maximizes()
+    if any(period.objective._maximizes() != maximizes for period in periods):
+        msg = "multiperiod.optimize: the periods' objectives must all be maximised or all be minimised"
+        raise ValueError(msg)
+    return periods
 
 
 def _build_plan(

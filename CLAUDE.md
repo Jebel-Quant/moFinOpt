@@ -26,7 +26,9 @@ Run bare `make <target>`. Never call `.venv/bin/…` directly.
 
 ```
 src/pymosek/      # the package (src layout)
-  risk.py         # high-level API: RiskModel ABC (covariance, volatility, risk_contributions),
+  risk/           # a package (#143): _base (RiskModel, _MaxVolatility), _sample, _factor, _robust, _scenario,
+                  #   _mixture; __init__ re-exports the six models, so users still write risk.X.
+                  #   high-level API: RiskModel ABC (covariance, volatility, risk_contributions),
                   #   SampleCovariance, FactorRiskModel; risk limits are methods
                   #   (model.max_volatility(x), factor_model.exposure_bounds({...}), max_factor_volatility,
                   #   max_specific_volatility) returning Constraints; caps use Problem.cap_norm on the risk-vector parts;
@@ -52,7 +54,10 @@ src/pymosek/      # the package (src layout)
                   #   GaussianMixture (K regimes p_k, mu_k, S_k; covariance = mixture covariance) adds
                   #   certainty_equivalent, evar (golden-section in log t) and max_evar via Problem.mixture_cgf /
                   #   mixture_evar (exp + rotated cones per component; ch. 8.3; 8.34 needs the perspective (q, t, G'w))
-  estimate.py     # T x n returns -> risk model, numpy only: sample, ledoit_wolf (identity / constant_correlation /
+  estimate/       # a package (#143): _covariance (sample, ledoit_wolf, oas, pca), _ewma (ewma, iewma, cm_iewma),
+                  #   _spectral (nearest_psd, nonlinear_shrinkage, denoise, condition_regularized), _mean
+                  #   (expected returns); __init__ re-exports the public names, so users still write estimate.X.
+                  #   T x n returns -> risk model, numpy only: sample, ledoit_wolf (identity / constant_correlation /
                   #   single_factor targets, 1/T as in the papers) and oas return ShrunkCovariance (a SampleCovariance
                   #   with .shrinkage, .target); pca_factor_model(returns, k) -> FactorRiskModel (ch. 4.2.1, 5.2.2)
                   #   nearest_psd(matrix, correlation=False, min_eigenvalue=0) -> array: eigenvalue clipping (at the
@@ -69,7 +74,7 @@ src/pymosek/      # the package (src layout)
                   #   numpy only, gap 1e-10)
                   #   nonlinear_shrinkage (analytical Ledoit-Wolf 2020, transcribed from the authors' Matlab; T >= 13)
                   #   and denoise (Marchenko-Pastur clipping of correlation eigenvalues, sample variances kept)
-                  #   expected returns (ch. 4.1), at the end of the file: james_stein (target mean of means by default,
+                  #   expected returns (ch. 4.1), in _mean: james_stein (target mean of means by default,
                   #   N_eff - 1 as in 4.5, alpha clipped to [0, 1]: positive part, 0 when N_eff too low), jorion
                   #   (Sigma (T-1)/(T-n-2) S unless given), black_litterman (eq. 4.1, Q in full, views as matrix or
                   #   {asset: coef} rows, V may be 0) and implied_returns (delta Sigma x_mkt) -> MeanEstimate, a read-only

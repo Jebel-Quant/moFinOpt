@@ -1,0 +1,568 @@
+"""``ScenarioRiskModel``: risk measured on return scenarios (CVaR, EVaR, MAD, drawdown, ...; ch. 7.4.3, 8)."""
+
+from __future__ import annotations
+
+from collections.abc import Hashable, Iterable
+from typing import TYPE_CHECKING, cast
+
+import mosek.fusion as mf
+import numpy as np
+from numpy.typing import ArrayLike, NDArray
+
+from pymosek._constraint import Constraint
+from pymosek._problem import Vector, labelled, labels
+from pymosek.risk._base import RiskModel, _MaxTrackingError, _MaxVolatility
+
+if TYPE_CHECKING:
+    from pymosek._problem import Problem
+
+if TYPE_CHECKING:
+    from pymosek.risk._mixture import GaussianMixture
+
+
+def _target(name: str, target: float | None) -> float | None:
+    """Require a finite target return, or ``None`` for the portfolio's mean."""
+    if target is None:
+        return None
+    if not np.isfinite(target):
+        msg = f"{name}: target must be a finite return or None (the portfolio mean), got {target!r}"
+        raise ValueError(msg)
+    return float(target)
+
+
+def _confidence(name: str, confidence: float) -> float:
+    """Require a confidence level strictly between 0 and 1."""
+    if not 0 < confidence < 1:
+        msg = f"{name}: confidence must be between 0 and 1, got {confidence!r}"
+        raise ValueError(msg)
+    return float(confidence)
+
+
+def _alpha(name: str, alpha: float) -> float:
+    """Require an alpha-shortfall level strictly between 0 and 1."""
+    if not 0 < alpha < 1:
+        msg = f"{name}: alpha must be between 0 and 1, got {alpha!r}"
+        raise ValueError(msg)
+    return float(alpha)
+
+
+def _threshold(name: str, threshold: float) -> float:
+    """Require a positive, finite Huber threshold."""
+    if not 0 < threshold < float("inf"):
+        msg = f"{name}: threshold must be positive and finite, got {threshold!r}"
+        raise ValueError(msg)
+    return float(threshold)
+
+
+class ScenarioRiskModel(RiskModel):
+    """Risk from return scenarios: ``T`` joint outcomes of the ``n`` asset returns.
+
+    The scenarios are the rows of a ``T x n`` array, each with a probability (equal if
+    ``probabilities`` is omitted): a historical sample, a bootstrap or a Monte Carlo
+    simulation. Like every risk model it has a covariance, here the
+    probability-weighted scenario covariance, so ``objective.MinimizeRisk`` and
+    :meth:`max_volatility` work as usual. It also knows the conditional value at risk
+    (MOSEK Portfolio Cookbook, section 8.2.2): :meth:`cvar` evaluates it,
+    :meth:`max_cvar` limits it, and ``objective.MinimizeCVaR`` and
+    ``objective.MeanCVaR`` optimise it. Likewise the downside (semi-)deviation below a
+    target return (section 8.1.2): :meth:`semi_deviation`, :meth:`max_semi_deviation`,
+    ``objective.MinimizeSemiDeviation`` and ``objective.MeanSemiDeviation``. The deviation
+    measures of section 8.1.1 work the same way: :meth:`mad` (mean absolute deviation),
+    :meth:`alpha_shortfall` and :meth:`huber`, each with a ``max_*`` limit and
+    ``objective.Minimize*`` objectives.
+    The entropic value at risk (section 8.2.3), an upper bound on the CVaR, works the same
+    way: :meth:`evar`, :meth:`max_evar` and ``objective.MinimizeEVaR``.
+    Against a benchmark, the linear tracking-error measures of section 7.4.3 are
+    :meth:`absolute_tracking_error` and :meth:`downside_tracking_error`, each with a
+    ``max_*`` limit and an ``objective.Minimize*`` objective.
+    Read as a time-ordered path, the scenarios also give the maximum drawdown
+    (MOSEK Modeling Cookbook, section 2.2.7): :meth:`drawdown`, :meth:`max_drawdown`
+    and ``objective.MinimizeMaxDrawdown``.
+
+    Args:
+        scenarios: The ``T x n`` scenario returns, one row per scenario and one column
+            per asset; finite.
+        probabilities: ``T`` non-negative scenario probabilities adding up to one;
+            ``1/T`` each if omitted.
+        assets: Labels for the columns, e.g. tickers; ``0 .. n-1`` if omitted.
+
+    >>> from pymosek import risk
+    >>> model = risk.ScenarioRiskModel([[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02], [0.04, 0.01]])
+    >>> round(model.cvar([0.5, 0.5], confidence=0.75), 4)
+    0.015
+
+    """
+
+    def __init__(
+        self,
+        scenarios: ArrayLike,
+        probabilities: ArrayLike | None = None,
+        assets: Iterable[Hashable] | None = None,
+    ) -> None:
+        """Validate the scenarios and probabilities."""
+        r = np.asarray(scenarios, dtype=np.float64)
+        if r.ndim != 2 or 0 in r.shape:
+            msg = f"ScenarioRiskModel: scenarios must be a non-empty T x n matrix, got shape {r.shape}"
+            raise ValueError(msg)
+        if not np.isfinite(r).all():
+            msg = "ScenarioRiskModel: scenarios must be finite"
+            raise ValueError(msg)
+        t = r.shape[0]
+        if probabilities is None:
+            p = np.full(t, 1.0 / t)
+        else:
+            p = np.asarray(probabilities, dtype=np.float64)
+            if p.shape != (t,):
+                msg = f"ScenarioRiskModel: probabilities must have one entry per scenario ({t}), got shape {p.shape}"
+                raise ValueError(msg)
+            if not (np.isfinite(p).all() and (p >= 0).all() and abs(p.sum() - 1.0) <= 1e-9):
+                msg = "ScenarioRiskModel: probabilities must be non-negative and add up to one"
+                raise ValueError(msg)
+        super().__init__(labels(assets, r.shape[1], "asset"))
+        self._scenarios = r
+        self._probabilities = p
+        self._centred = np.sqrt(p)[:, None] * (r - p @ r)
+
+    @property
+    def scenarios(self) -> NDArray[np.float64]:
+        """The ``T x n`` scenario returns (a copy), columns in :attr:`assets` order."""
+        return self._scenarios.copy()
+
+    @property
+    def probabilities(self) -> NDArray[np.float64]:
+        """The scenario probabilities (a copy)."""
+        return self._probabilities.copy()
+
+    def expected_returns(self) -> dict[Hashable, float]:
+        """The probability-weighted mean return of each asset, ``p' R``."""
+        return labelled(self._probabilities @ self._scenarios, self._assets)
+
+    def covariance(self) -> NDArray[np.float64]:
+        """The probability-weighted scenario covariance, ``sum_s p_s (r_s - m)(r_s - m)'``."""
+        return self._centred.T @ self._centred
+
+    def cvar(self, weights: Vector, confidence: float = 0.95) -> float:
+        """Conditional value at risk: the expected loss ``-r' w`` in the worst ``1 - confidence`` of outcomes.
+
+        Losses are negative returns, so a positive CVaR is a loss. The tail holds
+        exactly ``1 - confidence`` of probability: a scenario straddling the cut counts
+        in part (Rockafellar and Uryasev's definition for discrete distributions).
+        """
+        level = _confidence("cvar", confidence)
+        losses = -(self._scenarios @ self._weights(weights))
+        order = np.argsort(-losses, kind="stable")
+        p = self._probabilities[order]
+        before = np.cumsum(p) - p
+        tail = 1.0 - level
+        taken = np.clip(tail - before, 0.0, p)
+        return float(taken @ losses[order] / tail)
+
+    def max_cvar(self, limit: float, confidence: float = 0.95) -> Constraint:
+        """Constraint: the portfolio's CVaR (see :meth:`cvar`) is at most ``limit`` (Cookbook, eq. 8.15)."""
+        return _MaxCVaR(self, limit, confidence)
+
+    def semi_deviation(self, weights: Vector, target: float | None = None) -> float:
+        """Downside deviation ``sqrt(sum_k p_k max(tau - r_k' w, 0)^2)`` (Cookbook, section 8.1.2).
+
+        Only returns below ``tau`` count: ``tau`` is ``target``, or the portfolio's mean
+        return when ``target`` is ``None``. It is in units of return, like the
+        volatility, and for scenarios symmetric about the mean it is the volatility
+        divided by ``sqrt(2)``.
+        """
+        tau = _target("semi_deviation", target)
+        returns = self._scenarios @ self._weights(weights)
+        reference = self._probabilities @ returns if tau is None else tau
+        shortfall = np.maximum(reference - returns, 0.0)
+        return float(np.sqrt(self._probabilities @ shortfall**2))
+
+    def max_semi_deviation(self, limit: float, target: float | None = None) -> Constraint:
+        """Constraint: the portfolio's downside deviation (see :meth:`semi_deviation`) is at most ``limit``."""
+        return _MaxSemiDeviation(self, limit, target)
+
+    def _semi_deviation(self, problem: Problem, target: float | None) -> mf.Variable:
+        """Upper bound on the downside deviation below ``target``, built once per target."""
+        return problem.semi_deviation(self._scenarios, self._probabilities, target)
+
+    def evar(self, weights: Vector, confidence: float = 0.95) -> float:
+        """Entropic value at risk of the loss ``-r' w`` (MOSEK Portfolio Cookbook, section 8.2.3).
+
+        ``EVaR = inf_{z > 0} z (log sum_s p_s exp(L_s / z) - log(1 - confidence))``, the
+        tightest upper bound on the value at risk that the Chernoff inequality gives.
+        It is never below :meth:`cvar`, and is at most the worst loss (its limit as
+        ``z -> 0``). For normally distributed losses with mean ``m`` and standard
+        deviation ``s`` it is ``m + s sqrt(-2 log(1 - confidence))``.
+        """
+        level = _confidence("evar", confidence)
+        keep = self._probabilities > 0
+        losses = -(self._scenarios[keep] @ self._weights(weights))
+        return _evar(losses, self._probabilities[keep], level)
+
+    def max_evar(self, limit: float, confidence: float = 0.95) -> Constraint:
+        """Constraint: the portfolio's EVaR (see :meth:`evar`) is at most ``limit``."""
+        return _MaxEVaR(self, limit, confidence)
+
+    def _evar(self, problem: Problem, confidence: float) -> mf.Expression:
+        """Upper bound on the EVaR at ``confidence`` (exponential cones), built once per level."""
+        return problem.evar(self._scenarios, self._probabilities, confidence)
+
+    def _cvar(self, problem: Problem, confidence: float) -> mf.Expression:
+        """Upper bound on the CVaR at ``confidence`` (Rockafellar-Uryasev), built once per level."""
+        return problem.cvar(self._scenarios, self._probabilities, confidence)
+
+    def _portfolio_returns(self, weights: Vector) -> NDArray[np.float64]:
+        """The portfolio return ``r_s' w`` in every scenario."""
+        return self._scenarios @ self._weights(weights)
+
+    def mad(self, weights: Vector) -> float:
+        """Mean absolute deviation ``sum_s p_s |y_s - p' y|`` of the portfolio return ``y = R w``.
+
+        The deviation is from the mean (Konno and Yamazaki's L1 risk; MOSEK Portfolio
+        Cookbook, section 8.1.1.3). For normal returns it is ``sqrt(2 / pi)`` times the
+        volatility. The median-based variant is ``alpha_shortfall(w, alpha=0.5)``.
+        """
+        y = self._portfolio_returns(weights)
+        p = self._probabilities
+        return float(p @ np.abs(y - p @ y))
+
+    def max_mad(self, limit: float) -> Constraint:
+        """Constraint: the portfolio's mean absolute deviation (see :meth:`mad`) is at most ``limit``."""
+        return _MaxMAD(self, limit)
+
+    def _mad(self, problem: Problem) -> mf.Expression:
+        """Upper bound on the mean absolute deviation, built once."""
+        return problem.mad(self._scenarios - self._probabilities @ self._scenarios, self._probabilities)
+
+    def alpha_shortfall(self, weights: Vector, alpha: float = 0.05) -> float:
+        """The alpha-shortfall ``min_q E[alpha (y - q)^+ + (1 - alpha) (q - y)^+]`` of ``y = R w``.
+
+        An asymmetric deviation (MOSEK Portfolio Cookbook, section 8.1.1.2): returns
+        below the alpha-quantile ``q`` weigh ``(1 - alpha) / alpha`` times more than
+        those above it. It equals ``alpha * (mean + CVaR at confidence 1 - alpha)``,
+        the mean's distance from the worst ``alpha`` of outcomes; ``alpha = 0.5`` gives
+        half the mean absolute deviation from the median.
+        """
+        level = _alpha("alpha_shortfall", alpha)
+        y = self._portfolio_returns(weights)
+        order = np.argsort(y, kind="stable")
+        y, p = y[order], self._probabilities[order]
+        # The objective is convex and piecewise linear in q with kinks at the y_s, so
+        # its minimum is at one of them: f(y_k) = alpha (E y - y_k) + sum_{s <= k} p_s (y_k - y_s).
+        below = np.cumsum(p) * y - np.cumsum(p * y)
+        return float(np.min(level * (p @ y - y) + below))
+
+    def max_alpha_shortfall(self, limit: float, alpha: float = 0.05) -> Constraint:
+        """Constraint: the portfolio's alpha-shortfall (see :meth:`alpha_shortfall`) is at most ``limit``."""
+        return _MaxAlphaShortfall(self, limit, alpha)
+
+    def _alpha_shortfall(self, problem: Problem, alpha: float) -> mf.Expression:
+        """Upper bound on the alpha-shortfall at ``alpha`` (cookbook eq. 8.4), built once per level."""
+        return problem.alpha_shortfall(self._scenarios, self._probabilities, alpha)
+
+    def huber(self, weights: Vector, threshold: float) -> float:
+        """Huber risk ``min_q sum_s p_s h(y_s - q)`` of ``y = R w``.
+
+        ``h(z) = z^2`` for ``|z| <= threshold`` and ``2 threshold |z| - threshold^2``
+        beyond (MOSEK Portfolio Cookbook, section 8.1.1.4): the variance for small
+        deviations, linear in the tails, so outlying scenarios weigh less. It is in
+        units of squared return: when no scenario deviates from the mean by more than
+        the threshold, it equals the variance.
+        """
+        c = _threshold("huber", threshold)
+        y = self._portfolio_returns(weights)
+        p = self._probabilities
+        # The objective is convex and differentiable in q; its derivative,
+        # -2 sum_s p_s clip(y_s - q, -c, c), increases in q. Bisect for its zero.
+        low, high = float(np.min(y)), float(np.max(y))
+        for _ in range(200):
+            q = 0.5 * (low + high)
+            if p @ np.clip(y - q, -c, c) > 0:
+                low = q
+            else:
+                high = q
+        z = np.abs(y - 0.5 * (low + high))
+        return float(p @ np.where(z <= c, z**2, 2 * c * z - c**2))
+
+    def max_huber(self, limit: float, threshold: float) -> Constraint:
+        """Constraint: the portfolio's Huber risk (see :meth:`huber`) is at most ``limit``."""
+        return _MaxHuber(self, limit, threshold)
+
+    def _huber(self, problem: Problem, threshold: float) -> mf.Expression:
+        """Upper bound on the Huber risk at ``threshold`` (cookbook eq. 8.8), built once per threshold."""
+        return problem.huber(self._scenarios, self._probabilities, threshold)
+
+    def absolute_tracking_error(self, weights: Vector, benchmark_weights: Vector) -> float:
+        """Mean absolute active return ``sum_s p_s |r_s' (w - w_bm)|`` (Cookbook, section 7.4.3).
+
+        A linear alternative to :meth:`tracking_error`, less sensitive to outlying
+        scenarios. It is not demeaned: a constant gap to the benchmark counts in full.
+
+        >>> from pymosek import risk
+        >>> model = risk.ScenarioRiskModel([[0.02, 0.00], [-0.02, 0.01]])
+        >>> round(model.absolute_tracking_error([1.0, 0.0], [0.5, 0.5]), 4)
+        0.0125
+        """
+        active = self._scenarios @ (self._weights(weights) - self._benchmark(benchmark_weights))
+        return float(self._probabilities @ np.abs(active))
+
+    def max_absolute_tracking_error(self, benchmark_weights: Vector, limit: float) -> Constraint:
+        """Constraint: :meth:`absolute_tracking_error` is at most ``limit`` (Cookbook, eq. 7.3)."""
+        return _MaxAbsoluteTrackingError(self, benchmark_weights, limit)
+
+    def downside_tracking_error(self, weights: Vector, benchmark_weights: Vector) -> float:
+        """Expected shortfall below the benchmark ``sum_s p_s max(-r_s' (w - w_bm), 0)`` (Cookbook, section 7.4.3).
+
+        The first lower partial moment of the active return: only scenarios in which
+        the portfolio trails the benchmark count. For active returns symmetric about
+        zero it is half the :meth:`absolute_tracking_error`.
+        """
+        active = self._scenarios @ (self._weights(weights) - self._benchmark(benchmark_weights))
+        return float(self._probabilities @ np.maximum(-active, 0.0))
+
+    def max_downside_tracking_error(self, benchmark_weights: Vector, limit: float) -> Constraint:
+        """Constraint: :meth:`downside_tracking_error` is at most ``limit`` (Cookbook, eq. 7.4)."""
+        return _MaxDownsideTrackingError(self, benchmark_weights, limit)
+
+    def _absolute_tracking_error(self, problem: Problem, benchmark: NDArray[np.float64]) -> mf.Expression:
+        """Upper bound on the mean absolute active return, built once per benchmark."""
+        return problem.absolute_tracking_error(self._scenarios, self._probabilities, benchmark)
+
+    def _downside_tracking_error(self, problem: Problem, benchmark: NDArray[np.float64]) -> mf.Expression:
+        """Upper bound on the expected shortfall below the benchmark, built once per benchmark."""
+        return problem.downside_tracking_error(self._scenarios, self._probabilities, benchmark)
+
+    def drawdown(self, weights: Vector) -> float:
+        """Maximum drawdown of the cumulative return path ``x_k = sum_{s <= k} r_s' w``.
+
+        The rows are read as consecutive periods in time order, and the path starts at
+        ``x_0 = 0``, so a loss from the first period on counts. Returns are summed, not
+        compounded, which keeps the limit linear (MOSEK Modeling Cookbook, section
+        2.2.7). The scenario probabilities don't enter: a drawdown is a property of the
+        path, not of the distribution.
+
+        >>> from pymosek import risk
+        >>> model = risk.ScenarioRiskModel([[0.02, 0.00], [-0.03, 0.01], [-0.01, 0.00], [0.04, 0.01]])
+        >>> round(model.drawdown([1.0, 0.0]), 4)
+        0.04
+        """
+        path = np.concatenate([[0.0], np.cumsum(self._portfolio_returns(weights))])
+        return float(np.max(np.maximum.accumulate(path) - path))
+
+    def max_drawdown(self, limit: float) -> Constraint:
+        """Constraint: the portfolio's maximum drawdown (see :meth:`drawdown`) is at most ``limit`` (eq. 2.13)."""
+        return _MaxDrawdown(self, limit)
+
+    def _drawdown(self, problem: Problem) -> mf.Variable:
+        """Upper bound on the maximum drawdown, built once."""
+        return problem.drawdown(self._scenarios)
+
+    def _risk_vector(self, problem: Problem) -> mf.Expression:
+        """``diag(sqrt(p)) (R - m) w``, whose norm is the scenario volatility."""
+        return mf.Expr.mul(mf.Matrix.dense(self._centred), problem.weights)
+
+    def _active_risk_vector(self, problem: Problem, benchmark: NDArray[np.float64]) -> mf.Expression:
+        """``diag(sqrt(p)) (R - m) (w - w_bm)``."""
+        return mf.Expr.mul(mf.Matrix.dense(self._centred), mf.Expr.sub(problem.weights, benchmark))
+
+
+class _MaxAbsoluteTrackingError(_MaxTrackingError):
+    """``mean absolute active return <= limit``, bound to the scenario model that created it."""
+
+    _name = "max_absolute_tracking_error"
+
+    def _apply(self, problem: Problem) -> None:
+        """Cap the bound; refuse a limit made by a different model."""
+        self._check_model(problem)
+        bound = cast("ScenarioRiskModel", self.model)._absolute_tracking_error(problem, self.benchmark)
+        problem.limit(bound, mf.Domain.lessThan(float(self.limit)), "upper")
+
+
+class _MaxDownsideTrackingError(_MaxTrackingError):
+    """``expected shortfall below the benchmark <= limit``, bound to the scenario model that created it."""
+
+    _name = "max_downside_tracking_error"
+
+    def _apply(self, problem: Problem) -> None:
+        """Cap the bound; refuse a limit made by a different model."""
+        self._check_model(problem)
+        bound = cast("ScenarioRiskModel", self.model)._downside_tracking_error(problem, self.benchmark)
+        problem.limit(bound, mf.Domain.lessThan(float(self.limit)), "upper")
+
+
+class _MaxDrawdown(_MaxVolatility):
+    """``maximum drawdown <= limit``, bound to the scenario model that created it."""
+
+    _name = "max_drawdown"
+
+    def _apply(self, problem: Problem) -> None:
+        """Cap the drawdown bound; refuse a limit made by a different model."""
+        self._check_model(problem)
+        drawdown = cast("ScenarioRiskModel", self.model)._drawdown(problem)
+        problem.limit(drawdown, mf.Domain.lessThan(float(self.limit)), "upper")
+
+
+class _MaxMAD(_MaxVolatility):
+    """``MAD <= limit``, bound to the scenario model that created it."""
+
+    _name = "max_mad"
+
+    def _apply(self, problem: Problem) -> None:
+        """Cap the MAD bound; refuse a limit made by a different model."""
+        self._check_model(problem)
+        mad = cast("ScenarioRiskModel", self.model)._mad(problem)
+        problem.limit(mad, mf.Domain.lessThan(float(self.limit)), "upper")
+
+
+class _MaxAlphaShortfall(_MaxVolatility):
+    """``alpha-shortfall <= limit`` at a level ``alpha``, bound to the scenario model that created it."""
+
+    _name = "max_alpha_shortfall"
+
+    def __init__(self, model: ScenarioRiskModel, limit: float, alpha: float) -> None:
+        """Require a positive limit and ``alpha`` in (0, 1)."""
+        super().__init__(model, limit)
+        self.alpha = _alpha("max_alpha_shortfall", alpha)
+
+    def __repr__(self) -> str:
+        """Read like the call that made it."""
+        return f"ScenarioRiskModel.max_alpha_shortfall({self.limit!r}, alpha={self.alpha!r})"
+
+    def _apply(self, problem: Problem) -> None:
+        """Cap the alpha-shortfall bound; refuse a limit made by a different model."""
+        self._check_model(problem)
+        bound = cast("ScenarioRiskModel", self.model)._alpha_shortfall(problem, self.alpha)
+        problem.limit(bound, mf.Domain.lessThan(float(self.limit)), "upper")
+
+
+class _MaxHuber(_MaxVolatility):
+    """``Huber risk <= limit`` at a threshold, bound to the scenario model that created it."""
+
+    _name = "max_huber"
+
+    def __init__(self, model: ScenarioRiskModel, limit: float, threshold: float) -> None:
+        """Require a positive limit and a positive, finite threshold."""
+        super().__init__(model, limit)
+        self.threshold = _threshold("max_huber", threshold)
+
+    def __repr__(self) -> str:
+        """Read like the call that made it."""
+        return f"ScenarioRiskModel.max_huber({self.limit!r}, threshold={self.threshold!r})"
+
+    def _apply(self, problem: Problem) -> None:
+        """Cap the Huber bound; refuse a limit made by a different model."""
+        self._check_model(problem)
+        bound = cast("ScenarioRiskModel", self.model)._huber(problem, self.threshold)
+        problem.limit(bound, mf.Domain.lessThan(float(self.limit)), "upper")
+
+
+def _evar(losses: NDArray[np.float64], p: NDArray[np.float64], confidence: float) -> float:
+    """``min_{z > 0} z (log sum_s p_s exp(L_s / z) - log(1 - confidence))`` for losses ``L``.
+
+    The function is convex in ``z``, so it is unimodal in ``log z``: a golden-section
+    search over a wide bracket around the losses' scale finds its minimum. Its limit as
+    ``z -> 0`` is the worst loss, which bounds the result from above.
+    """
+    worst = float(np.max(losses))
+    spread = float(worst - np.min(losses))
+    if spread == 0.0:
+        return worst
+    k = -np.log(1.0 - confidence)
+    log_p = np.log(p)
+
+    def value(s: float) -> float:
+        """The objective at ``z = exp(s)``, with a stable log-sum-exp."""
+        z = np.exp(s)
+        return float(z * (worst / z + np.log(np.exp(log_p + (losses - worst) / z).sum()) + k))
+
+    golden = (np.sqrt(5.0) - 1.0) / 2.0
+    lo, hi = np.log(spread) - 30.0, np.log(spread) + 30.0
+    a, b = hi - golden * (hi - lo), lo + golden * (hi - lo)
+    fa, fb = value(a), value(b)
+    for _ in range(200):
+        if fa <= fb:
+            hi, b, fb = b, a, fa
+            a = hi - golden * (hi - lo)
+            fa = value(a)
+        else:
+            lo, a, fa = a, b, fb
+            b = lo + golden * (hi - lo)
+            fb = value(b)
+    return min(fa, fb, worst)
+
+
+class _MaxEVaR(_MaxVolatility):
+    """``EVaR <= limit`` at a confidence level, bound to the scenario or mixture model that created it."""
+
+    _name = "max_evar"
+
+    def __init__(self, model: ScenarioRiskModel | GaussianMixture, limit: float, confidence: float) -> None:
+        """Require a finite limit and a confidence level in (0, 1); a negative limit is allowed."""
+        if not np.isfinite(limit):
+            msg = "max_evar: limit must be finite"
+            raise ValueError(msg)
+        self.model = model
+        self.limit = float(limit)
+        self.confidence = _confidence("max_evar", confidence)
+
+    def __repr__(self) -> str:
+        """Read like the call that made it."""
+        return f"{type(self.model).__name__}.max_evar({self.limit!r}, confidence={self.confidence!r})"
+
+    def _apply(self, problem: Problem) -> None:
+        """Cap the EVaR bound; refuse a limit made by a different model."""
+        self._check_model(problem)
+        evar = cast("ScenarioRiskModel | GaussianMixture", self.model)._evar(problem, self.confidence)
+        problem.limit(evar, mf.Domain.lessThan(self.limit), "upper")
+
+
+class _MaxCVaR(_MaxVolatility):
+    """``CVaR <= limit`` at a confidence level, bound to the scenario model that created it."""
+
+    _name = "max_cvar"
+
+    def __init__(self, model: ScenarioRiskModel, limit: float, confidence: float) -> None:
+        """Require a finite limit and a confidence level in (0, 1).
+
+        A CVaR can be negative (a portfolio that gains even in its worst outcomes),
+        so the limit need not be positive.
+        """
+        if not np.isfinite(limit):
+            msg = "max_cvar: limit must be finite"
+            raise ValueError(msg)
+        self.model = model
+        self.limit = float(limit)
+        self.confidence = _confidence("max_cvar", confidence)
+
+    def __repr__(self) -> str:
+        """Read like the call that made it."""
+        return f"ScenarioRiskModel.max_cvar({self.limit!r}, confidence={self.confidence!r})"
+
+    def _apply(self, problem: Problem) -> None:
+        """Cap the CVaR bound; refuse a limit made by a different model."""
+        self._check_model(problem)
+        cvar = cast("ScenarioRiskModel", self.model)._cvar(problem, self.confidence)
+        problem.limit(cvar, mf.Domain.lessThan(self.limit), "upper")
+
+
+class _MaxSemiDeviation(_MaxVolatility):
+    """``downside deviation <= limit`` below a target, bound to the scenario model that created it."""
+
+    _name = "max_semi_deviation"
+
+    def __init__(self, model: ScenarioRiskModel, limit: float, target: float | None) -> None:
+        """Require a positive, finite limit and a finite target (or ``None``)."""
+        if not (limit > 0 and np.isfinite(limit)):
+            msg = "max_semi_deviation: limit must be positive and finite"
+            raise ValueError(msg)
+        self.model = model
+        self.limit = float(limit)
+        self.target = _target("max_semi_deviation", target)
+
+    def __repr__(self) -> str:
+        """Read like the call that made it."""
+        return f"ScenarioRiskModel.max_semi_deviation({self.limit!r}, target={self.target!r})"
+
+    def _apply(self, problem: Problem) -> None:
+        """Cap the downside deviation; refuse a limit made by a different model."""
+        self._check_model(problem)
+        bound = cast("ScenarioRiskModel", self.model)._semi_deviation(problem, self.target)
+        problem.limit(bound, mf.Domain.lessThan(self.limit), "upper")

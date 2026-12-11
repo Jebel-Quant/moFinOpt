@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from pymosek import estimate, risk
+from pymosek.estimate import _spectral
 
 #: Higham (2002), section 4: the 3x3 example and its nearest correlation matrix to 4 decimals.
 HIGHAM = np.array([[1.0, 1.0, 0.0], [1.0, 1.0, 1.0], [0.0, 1.0, 1.0]])
@@ -101,6 +102,6 @@ class TestCorrelation:
 
     def test_reports_non_convergence(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Running out of iterations is an error, not a silently wrong answer."""
-        monkeypatch.setattr(estimate, "_MAX_ITERATIONS", 1)
+        monkeypatch.setattr(_spectral, "_MAX_ITERATIONS", 1)
         with pytest.raises(ValueError, match="did not converge in 1 iterations"):
             estimate.nearest_psd(HIGHAM, correlation=True)

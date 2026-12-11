@@ -132,14 +132,23 @@ def _check_tiers(name: str, values: object) -> Tiers:
     rates finite, non-negative and non-decreasing, so the cost is convex.
     """
     tiers = tuple((float(edge), float(rate)) for edge, rate in cast("Iterable[tuple[float, float]]", values))
-    breakpoints = [edge for edge, _ in tiers]
-    rates = [rate for _, rate in tiers]
+    _check_breakpoints(name, [edge for edge, _ in tiers])
+    _check_rates(name, [rate for _, rate in tiers])
+    return tiers
+
+
+def _check_breakpoints(name: str, breakpoints: list[float]) -> None:
+    """Breakpoints must be positive, strictly increasing and end at ``math.inf``."""
     if breakpoints[-1] != math.inf or not all(0 < b < math.inf for b in breakpoints[:-1]):
         msg = f"{name}: breakpoints must be positive and finite, and the last one math.inf"
         raise ValueError(msg)
     if any(later <= earlier for earlier, later in itertools.pairwise(breakpoints)):
         msg = f"{name}: breakpoints must be strictly increasing"
         raise ValueError(msg)
+
+
+def _check_rates(name: str, rates: list[float]) -> None:
+    """Rates must be finite, non-negative and non-decreasing, so the cost is convex."""
     if not all(0 <= rate < math.inf for rate in rates):
         msg = f"{name}: rates must be finite and non-negative"
         raise ValueError(msg)
@@ -149,7 +158,6 @@ def _check_tiers(name: str, values: object) -> Tiers:
             "volume discounts are not supported"
         )
         raise ValueError(msg)
-    return tiers
 
 
 def _pieces(tiers: Tiers) -> tuple[NDArray[np.float64], NDArray[np.float64]]:

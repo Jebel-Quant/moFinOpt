@@ -403,6 +403,23 @@ class Problem:
 
         return self.cached("trade_parts", build)
 
+    def max_affine(
+        self, expr: mf.Expression, slopes: NDArray[np.float64], intercepts: NDArray[np.float64]
+    ) -> mf.Variable:
+        """New variable ``t`` with ``t_i >= slopes_k * expr_i - intercepts_k`` for every piece ``k``, per asset.
+
+        The epigraph of a convex piecewise-linear function, the maximum of its affine
+        pieces (MOSEK Modeling Cookbook, section 2.2.1): one variable per asset and one
+        inequality per asset and piece. Minimising ``sum(t)`` makes it exact.
+        """
+        n = len(self.assets)
+        t = self.model.variable(n, mf.Domain.unbounded())
+        for slope, intercept in zip(slopes, intercepts, strict=True):
+            self.model.constraint(
+                mf.Expr.sub(t, mf.Expr.mul(float(slope), expr)), mf.Domain.greaterThan(-float(intercept))
+            )
+        return t
+
     def power_of_abs(self, expr: mf.Expression, exponent: float) -> mf.Variable:
         """New variable ``s`` with ``s_i >= |expr_i|^exponent`` (``exponent > 1``), per asset.
 

@@ -83,7 +83,8 @@ src/pymosek/      # the package (src layout)
                   #   MeanAlphaShortfall, MinimizeHuber, MinimizeMaxDrawdown need a ScenarioRiskModel (TypeError otherwise);
                   #   MaximizeExpectedUtility (certainty equivalent -K(-d)/d) needs a GaussianMixture;
                   #   MinimizeEVaR takes either (dispatches to the model's _evar);
-                  #   penalties L1Penalty, L2Penalty, TradingCost, FixedTradingCost (Problem.trade_indicator binaries,
+                  #   penalties L1Penalty, L2Penalty, TradingCost (flat rates, or convex tiers [(breakpoint, rate), ...]
+                  #   as the max of affine pieces via Problem.max_affine; Modeling Cookbook 2.2.1), FixedTradingCost (Problem.trade_indicator binaries,
                   #   like MaxTrades), MarketImpact (power cone) combine as
                   #   `objective - penalty` (maximised) / `objective + penalty` (minimised) into Penalized
   constraint.py   # LongOnly, FullyInvested, Budget, CashNeutral, MaxLeverage (opt. margins), PositionBounds,

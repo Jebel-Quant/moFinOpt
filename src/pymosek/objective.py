@@ -12,11 +12,12 @@ Penalized(objective=MinimizeRisk(), penalties=(L1Penalty(strength=0.01, target=N
 
 from __future__ import annotations
 
+import itertools
 import math
 from abc import ABC, abstractmethod
 from collections.abc import Hashable, Iterable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, TypeGuard, cast
 
 import mosek.fusion as mf
 import numpy as np
@@ -103,41 +104,134 @@ class L2Penalty(Penalty):
         return mf.Expr.mul(float(self.strength), s)
 
 
+Tiers = tuple[tuple[float, float], ...]
+
+
+def _is_tiers(values: object) -> bool:
+    """Whether a ``TradingCost`` side is given as tiers: a list or tuple of ``(breakpoint, rate)`` pairs."""
+    return (
+        isinstance(values, list | tuple)
+        and len(values) > 0
+        and all(isinstance(tier, list | tuple) and len(tier) == 2 for tier in values)
+    )
+
+
+def _is_rates(values: float | Vector | Tiers) -> TypeGuard[float | Vector]:
+    """Whether a ``TradingCost`` side is plain rates (a number or a vector), not tiers.
+
+    A guard rather than a ``cast``: numpy's stubs disagree across versions on whether
+    ``Tiers`` is already an ``ArrayLike``, so a cast is redundant on some of them.
+    """
+    return not _is_tiers(values)
+
+
+def _check_tiers(name: str, values: object) -> Tiers:
+    """Validate tiers and return them as a tuple of float pairs.
+
+    Breakpoints must be positive and strictly increasing, the last one ``math.inf``;
+    rates finite, non-negative and non-decreasing, so the cost is convex.
+    """
+    tiers = tuple((float(edge), float(rate)) for edge, rate in cast("Iterable[tuple[float, float]]", values))
+    breakpoints = [edge for edge, _ in tiers]
+    rates = [rate for _, rate in tiers]
+    if breakpoints[-1] != math.inf or not all(0 < b < math.inf for b in breakpoints[:-1]):
+        msg = f"{name}: breakpoints must be positive and finite, and the last one math.inf"
+        raise ValueError(msg)
+    if any(later <= earlier for earlier, later in itertools.pairwise(breakpoints)):
+        msg = f"{name}: breakpoints must be strictly increasing"
+        raise ValueError(msg)
+    if not all(0 <= rate < math.inf for rate in rates):
+        msg = f"{name}: rates must be finite and non-negative"
+        raise ValueError(msg)
+    if any(later < earlier for earlier, later in itertools.pairwise(rates)):
+        msg = (
+            f"{name}: rates must not decrease from one tier to the next (a convex cost); "
+            "volume discounts are not supported"
+        )
+        raise ValueError(msg)
+    return tiers
+
+
+def _pieces(tiers: Tiers) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Slopes and intercepts of the affine pieces whose maximum is the tiered cost.
+
+    The cost of a trade ``x >= 0`` is ``max_k (rate_k x - c_k)``, with ``c_1 = 0`` and
+    ``c_k = c_(k-1) + (rate_k - rate_(k-1)) breakpoint_(k-1)`` (continuity at each breakpoint).
+    """
+    rates = np.array([rate for _, rate in tiers])
+    breakpoints = np.array([edge for edge, _ in tiers[:-1]])
+    intercepts = np.concatenate([[0.0], np.cumsum(np.diff(rates) * breakpoints)])
+    return rates, intercepts
+
+
 @dataclass(frozen=True, eq=False)
 class TradingCost(Penalty):
-    """Linear transaction cost ``buy' (bought) + sell' (sold)`` on the trade ``w - initial_weights``.
+    """Transaction cost on the trade ``w - initial_weights``: linear, or tiered by trade size.
 
     ``buy`` and ``sell`` are costs per unit of weight traded (``0.001`` is 10 basis
     points): one number for every asset, or per asset (a mapping matched by label,
     every asset required, or an array in asset order). ``sell`` defaults to ``buy``.
     Needs the current holdings: pass ``initial_weights=`` to :func:`pymosek.optimize`.
 
+    Either side can instead be tiered, as a list of ``(breakpoint, rate)`` pairs:
+    ``rate`` applies to the part of an asset's trade up to ``breakpoint`` (in weight
+    units) beyond the previous breakpoint, and the last breakpoint is ``math.inf``.
+    ``TradingCost(buy=[(0.02, 0.001), (math.inf, 0.003)])`` charges 10 basis points on
+    the first 2% of the portfolio traded in an asset and 30 above. The tiers apply to
+    every asset alike. Rates must not decrease from one tier to the next: a convex
+    cost, the maximum of its affine pieces (MOSEK Modeling Cookbook, section 2.2.1),
+    so the problem stays linear. A single tier ``[(math.inf, r)]`` is the plain rate ``r``.
+
     As a penalty the cost is charged in the objective, in the same units as returns
     (MOSEK Portfolio Cookbook, section 6.1). To pay it out of the portfolio instead,
     pass it to ``constraint.SelfFinancing``.
     """
 
-    buy: float | Vector
-    sell: float | Vector | None = None
+    buy: float | Vector | Tiers
+    sell: float | Vector | Tiers | None = None
 
     def __post_init__(self) -> None:
-        """Require finite, non-negative rates."""
-        check_non_negative("TradingCost: buy", self.buy)
-        check_non_negative("TradingCost: sell", self.sell)
+        """Require finite, non-negative rates, and well-formed convex tiers."""
+        for side in ("buy", "sell"):
+            values = getattr(self, side)
+            if _is_tiers(values):
+                object.__setattr__(self, side, _check_tiers(f"TradingCost: {side}", values))
+            else:
+                check_non_negative(f"TradingCost: {side}", values)
+
+    def _side(self, side: str) -> float | Vector | Tiers:
+        """The rates or tiers of one side; ``sell`` falls back to ``buy``."""
+        values = getattr(self, side)
+        return self.buy if values is None else values
+
+    def _side_cost(self, problem: Problem, side: str, part: mf.Variable) -> mf.Expression:
+        """The cost of one side's trades ``part >= 0``."""
+        values = self._side(side)
+        if _is_tiers(values) and len(cast("Tiers", values)) > 1:
+            rates, intercepts = _pieces(cast("Tiers", values))
+            return mf.Expr.sum(problem.max_affine(part, rates, intercepts))
+        rate = values if _is_rates(values) else cast("Tiers", values)[0][1]
+        return mf.Expr.dot(problem.per_asset(rate, f"TradingCost.{side}"), part)
+
+    def _side_actual(self, problem: Problem, side: str, traded: NDArray[np.float64]) -> float:
+        """The exact cost of one side's trades ``traded >= 0``."""
+        values = self._side(side)
+        if _is_rates(values):
+            return float(problem.per_asset(values, f"TradingCost.{side}") @ traded)
+        rates, intercepts = _pieces(cast("Tiers", values))
+        return float(np.sum(np.max(np.outer(traded, rates) - intercepts, axis=1)))
 
     def _cost(self, problem: Problem) -> mf.Expression:
-        """Return ``buy' buys + sell' sells`` with ``buys - sells = w - initial_weights``."""
+        """Return the cost of ``buys`` plus that of ``sells``, with ``buys - sells = w - initial_weights``."""
         buys, sells = problem.trade_parts("TradingCost")
-        buy = problem.per_asset(self.buy, "TradingCost.buy")
-        sell = buy if self.sell is None else problem.per_asset(self.sell, "TradingCost.sell")
-        return mf.Expr.add(mf.Expr.dot(buy, buys), mf.Expr.dot(sell, sells))
+        return mf.Expr.add(self._side_cost(problem, "buy", buys), self._side_cost(problem, "sell", sells))
 
     def _actual(self, problem: Problem, w: NDArray[np.float64]) -> float:
         """The exact cost of moving from the current holdings to the solved weights ``w``."""
         trade = w - problem.require_initial("TradingCost")
-        buy = problem.per_asset(self.buy, "TradingCost.buy")
-        sell = buy if self.sell is None else problem.per_asset(self.sell, "TradingCost.sell")
-        return float(buy @ np.maximum(trade, 0.0) + sell @ np.maximum(-trade, 0.0))
+        return self._side_actual(problem, "buy", np.maximum(trade, 0.0)) + self._side_actual(
+            problem, "sell", np.maximum(-trade, 0.0)
+        )
 
 
 @dataclass(frozen=True, eq=False)

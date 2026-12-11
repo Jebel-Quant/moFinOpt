@@ -60,6 +60,10 @@ def intro():
         | `estimate.cm_iewma(R, pairs)` | several IEWMAs mixed with weights fitted by maximum likelihood |
         | `estimate.nonlinear_shrinkage(R)` | each eigenvalue shrunk on its own (Ledoit & Wolf, 2020) |
         | `estimate.denoise(R)` | correlation eigenvalues below the Marchenko-Pastur edge clipped (4.2.2) |
+        | `estimate.gerber(R)` | correlations from co-movements beyond half a standard deviation (Gerber et al., 2022) |
+        | `estimate.detone(R)` | the market mode removed; singular, for clustering, not minimised here |
+
+        For expected returns, `estimate.ewma_mean(R, halflife)` weights the periods as `ewma` does.
 
         The test below is the one of Jagannathan & Ma (2003) and DeMiguel, Garlappi &
         Uppal (2009). Estimate on a rolling window, hold the minimum-variance

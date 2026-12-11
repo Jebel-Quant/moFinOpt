@@ -40,12 +40,14 @@ straight into an objective as ``expected_returns``.
 from __future__ import annotations
 
 from pymosek.estimate._covariance import TARGETS, ShrunkCovariance, ledoit_wolf, oas, pca_factor_model, sample
-from pymosek.estimate._ewma import CombinedCovariance, cm_iewma, ewma, iewma
+from pymosek.estimate._ewma import CombinedCovariance, cm_iewma, ewma, ewma_mean, iewma
 from pymosek.estimate._mean import MeanEstimate, black_litterman, implied_returns, james_stein, jorion
 from pymosek.estimate._spectral import (
     ConditionedCovariance,
     condition_regularized,
     denoise,
+    detone,
+    gerber,
     nearest_psd,
     nonlinear_shrinkage,
 )
@@ -60,7 +62,10 @@ __all__ = [
     "cm_iewma",
     "condition_regularized",
     "denoise",
+    "detone",
     "ewma",
+    "ewma_mean",
+    "gerber",
     "iewma",
     "implied_returns",
     "james_stein",

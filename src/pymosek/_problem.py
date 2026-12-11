@@ -302,6 +302,15 @@ class Problem:
 
         return self.cached("trade_indicator", build)
 
+    def traded(self, who: str) -> tuple[NDArray[np.bool_], NDArray[np.bool_]]:
+        """Which assets the solved :meth:`trade_indicator` buys and sells (call after solving).
+
+        The binaries are rounded, so an indicator within MOSEK's integrality tolerance
+        of 0 or 1 reads as that value.
+        """
+        _, _, buy_on, sell_on = self.trade_indicator(who)
+        return np.asarray(buy_on.level()) > 0.5, np.asarray(sell_on.level()) > 0.5
+
     def short_part(self) -> mf.Variable:
         """Variable ``t`` with ``t >= max(-w, 0)`` elementwise (so ``sum(t)`` bounds the total short)."""
 

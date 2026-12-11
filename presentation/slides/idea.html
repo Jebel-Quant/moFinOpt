@@ -1,0 +1,25 @@
+<section id="idea" class="alt" data-transition="fade">
+<div class="head">
+<p class="eyebrow">The idea</p>
+<h2>Three building blocks. No cones (they are hidden).</h2>
+</div>
+<div class="cards">
+<div class="card rise" style="--i:0">
+<p class="tag">risk</p>
+<h3>How risky is it?</h3>
+<p>SampleCovariance or FactorRiskModel. Risk limits are methods of the model, such as max_volatility(0.10).</p>
+</div>
+<div class="card rise" style="--i:1">
+<p class="tag">objective</p>
+<h3>What do you want?</h3>
+<p>MaximizeReturn, MinimizeRisk, MeanVariance or MeanVolatility, minus any penalties and trading costs.</p>
+</div>
+<div class="card rise" style="--i:2">
+<p class="tag">constraint</p>
+<h3>What is allowed?</h3>
+<p>Budgets, long-only, leverage, shorts, collateral, positions, groups, turnover, cash.</p>
+</div>
+</div>
+<pre class="code rise" style="--i:3">optimize(risk_model, objective, constraints)  <span class="k">→</span>  PortfolioResult(weights, expected_return, volatility, …)</pre>
+<aside>The whole API is three namespaces. A risk model says how risky a portfolio is and hands out the risk limits. An objective says what you want. Constraints say what is allowed. optimize puts them together and returns plain Python dicts keyed by your asset labels. No numpy arrays to line up by position and no cones in user code.</aside>
+</section>

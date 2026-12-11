@@ -1,0 +1,35 @@
+<section id="layers" data-transition="fade">
+<div class="head">
+<p class="eyebrow">API design</p>
+<h2>No API fits every user</h2>
+</div>
+<p class="lead">Newcomers want safe defaults and few concepts. Experts want every knob. One interface can’t be optimal for both, so pyMosek offers layers.</p>
+<div class="layer-scale">
+<p class="scale-end">Newcomer</p>
+<div class="scale-bar"></div>
+<p class="scale-end">Expert</p>
+</div>
+<div class="cards">
+<div class="card rise" style="--i:0">
+<h3>Sensible defaults</h3>
+<p class="tag">optimize(risk, obj, cons)</p>
+<p>Few concepts, validated inputs, hard to misuse.</p>
+</div>
+<div class="card rise" style="--i:1">
+<h3>An escape hatch</h3>
+<p class="tag">constraint.Custom(fn)</p>
+<p>Reach into the model when the defaults run out.</p>
+</div>
+<div class="card rise" style="--i:2">
+<h3>Full control</h3>
+<p class="tag">mosek.fusion</p>
+<p>Every cone and parameter, every sharp edge.</p>
+</div>
+</div>
+<div class="spacer"></div>
+<div class="kay-quote">
+<p class="kay-words">“Simple things should be simple, complex things should be possible.”</p>
+<p class="kay-who">— Alan Kay</p>
+</div>
+<aside>No single API can match the skills and needs of every user. Is that a law of computer science? Not a theorem, but an observation with named relatives. Tesler’s law, the conservation of complexity: every system has inherent complexity that can only be moved, not removed; a simpler API shifts it into the library or onto the user. Spolsky’s law of leaky abstractions: every non-trivial abstraction leaks, so experts eventually need the layer underneath. Hyrum’s law: with enough users, someone depends on every observable behaviour. The practical answer is layering: defaults for most users, an escape hatch for the rest, which is the next slide.</aside>
+</section>

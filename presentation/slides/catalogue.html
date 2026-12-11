@@ -1,0 +1,27 @@
+<section id="catalogue" class="alt" data-transition="fade">
+<div class="head">
+<p class="eyebrow">What’s in the box, so far</p>
+<h2>Objectives, penalties, constraints</h2>
+</div>
+<div class="cards">
+<div class="card">
+<p class="tag">objective</p>
+<h3>Objectives</h3>
+<p class="names">MaximizeReturn<br>MinimizeRisk<br>MeanVariance<br>MeanVolatility</p>
+</div>
+<div class="card">
+<p class="tag">objective − penalty</p>
+<h3>Penalties and costs</h3>
+<p class="names">L1Penalty<br>L2Penalty<br>TradingCost<br>MarketImpact</p>
+<p class="caption">Charged in the objective, or paid out of the budget with SelfFinancing.</p>
+</div>
+<div class="card">
+<p class="tag">constraint</p>
+<h3>Constraints</h3>
+<p class="names">LongOnly · FullyInvested · Budget · CashNeutral · MaxLeverage · MaxShort · Collateral · PositionBounds · GroupLimits · MaxTopHoldings · MaxConcentration · MaxTurnover · MinReturn · Cash · SelfFinancing</p>
+</div>
+</div>
+<p class="wip-note">Version 0.3: the catalogue grows and names may still change. Missing something? Open an issue.</p>
+<p class="wip-stamp">Work in progress</p>
+<aside>This is work in progress, and I want to be upfront about it. What is here today: four objectives; four penalties and costs that combine as objective minus penalty; fifteen constraints, from budgets and leverage to collateral, turnover, cash and self-financing trades. Each validates its arguments immediately. We are at version 0.3, so the list will grow and names may still change. If something you need is missing, open an issue, or use constraint.Custom in the meantime.</aside>
+</section>

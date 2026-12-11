@@ -123,6 +123,10 @@ src/pymosek/      # the package (src layout)
                   #   shadow_prices ({repr: gain per unit relaxation}, from the duals of Problem.limits; None with
                   #   integers) and attribution (MeanVariance only, Modeling Cookbook 8.5.2: w_hat + one move per
                   #   constraint + residual, needs a Limit.gradient on every limit; None otherwise).
+                  #   Infeasible (continuous) solves: _diagnosis reads the certificate's limit rows
+                  #   (_certificate_owners), then _irreducible drops each candidate and re-solves a fresh model
+                  #   (_rebuilt; multiperiod._build_plan) -> OptimizationError(msg, conflicting=...); Custom rows are
+                  #   invisible to the certificate, so candidates that aren't infeasible alone fall back to all.
                   #   risk_budgeting(risk_model, budgets=None, *, signs=None): risk parity / budgeting (ch. 9.3.2,
                   #   Problem.log_weights exp cones); its own function, since constraints break the budgets;
                   #   signs=+1/-1 per asset solves in that orthant (Problem.log_abs_weights, gross exposure 1),

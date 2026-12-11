@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Hashable, Iterable
+from collections.abc import Callable, Hashable, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Literal, cast
 
@@ -38,6 +38,15 @@ _INFEASIBLE = frozenset(
 
 #: Below this relative size the scale ``z`` of a homogenised problem counts as zero.
 _SCALE_TOLERANCE = 1e-7
+
+#: A certificate entry counts if it is at least this fraction of the largest one.
+_CERTIFICATE_SHARE = 1e-6
+
+#: ``(period, position in Problem.applied)``: one applied constraint of one period.
+_Key = tuple[int, int]
+
+#: Called once a continuous solve proved infeasibility: the reason and the conflicting constraints.
+_Diagnose = Callable[[], tuple[str, tuple[Constraint, ...]]]
 
 _LICENSE_HELP = "point MOSEKLM_LICENSE_FILE at your mosek.lic, or place the file at ~/mosek/mosek.lic"
 
@@ -238,7 +247,9 @@ def optimize(
     with mf.Model("pymosek") as model:
         problem = _build(model, risk_model, objective, constraints, initial_weights)
         options.apply(model)
-        solution = _solved_weights(model, problem, options=options)
+        check = _rebuilt(risk_model, objective, initial_weights, options)
+        diagnose = _diagnosis(model, [problem], lambda keys: check([problem.applied[i] for _, i in keys]))
+        solution = _solved_weights(model, problem, options=options, diagnose=diagnose)
         return _result(risk_model, objective, solution, problem)
 
 
@@ -310,7 +321,11 @@ def frontier(
         results = []
         for value in values:
             parameter.setValue(value)
-            solution = _solved_weights(model, problem, f" at {name}={value:g}", options)
+            check = _rebuilt(risk_model, objective, initial_weights, options, (name, value))
+            diagnose = _diagnosis(
+                model, [problem], lambda keys, check=check: check([problem.applied[i] for _, i in keys])
+            )
+            solution = _solved_weights(model, problem, f" at {name}={value:g}", options, diagnose)
             results.append(_result(risk_model, objective, solution, problem))
         return results
 
@@ -571,13 +586,124 @@ class _Solution:
 _DEFAULT_OPTIONS = _SolverOptions()
 
 
+def _rebuilt(
+    risk_model: RiskModel,
+    objective: Objective,
+    initial_weights: Vector | None,
+    options: _SolverOptions,
+    sweep: tuple[str, float] | None = None,
+) -> Callable[[list[Constraint]], bool]:
+    """A test whether the problem with only the given constraints is still infeasible.
+
+    It builds and solves a fresh model (with ``frontier``'s swept value fixed, if any).
+    A subset that can't even be built (``SelfFinancing`` without its ``Cash``, say)
+    does not count as infeasible.
+    """
+
+    def infeasible(constraints: list[Constraint]) -> bool:
+        """Solve with only ``constraints``; True if MOSEK proves them infeasible."""
+        with mf.Model("pymosek-diagnosis") as model:
+            parameters = {}
+            if sweep is not None:
+                parameters[sweep[0]] = model.parameter(sweep[0])
+                parameters[sweep[0]].setValue(sweep[1])
+            try:
+                _build(model, risk_model, objective, constraints, initial_weights, parameters)
+            except (TypeError, ValueError):
+                return False
+            options.apply(model)
+            _solve(model)
+            return model.getProblemStatus() in _INFEASIBLE
+
+    return infeasible
+
+
+def _certificate_owners(model: mf.Model, problems: Sequence[Problem]) -> list[tuple[int, object]]:
+    """``(period, owner)`` of every limit with a material entry in MOSEK's infeasibility certificate.
+
+    The certificate is a combination of the constraints that proves they can't all
+    hold (Farkas' lemma; MOSEK Modeling Cookbook, sections 2.3 and 8.2); the limits it
+    uses are the candidates. Only limit rows count: the rows that define helper
+    variables can always be satisfied on their own.
+    """
+    if model.getDualSolutionStatus() != mf.SolutionStatus.Certificate:
+        return []
+    model.acceptedSolutionStatus(mf.AccSolutionStatus.Certificate)
+    sizes = [
+        (t, limit.owner, float(np.max(np.abs(limit.constraint.dual()), initial=0.0)))
+        for t, problem in enumerate(problems)
+        for limit in problem.limits
+    ]
+    largest = max((size for *_, size in sizes), default=0.0)
+    owners: list[tuple[int, object]] = []
+    for t, owner, size in sizes:
+        if size > _CERTIFICATE_SHARE * largest and not any(t == u and owner is other for u, other in owners):
+            owners.append((t, owner))
+    return owners
+
+
+def _irreducible(keys: list[_Key], candidates: list[_Key], infeasible: Callable[[list[_Key]], bool]) -> list[_Key]:
+    """Shrink ``candidates`` to a conflicting set from which no constraint can be dropped.
+
+    A deletion filter: drop each constraint in turn and keep it out if the rest stays
+    infeasible. If the candidates are not infeasible on their own (the certificate also
+    used rows the library cannot see, a ``Custom`` constraint's), start from ``keys``.
+    """
+    chosen = candidates
+    if not infeasible(chosen):
+        chosen = keys
+        if not infeasible(chosen):
+            return []
+    for key in list(chosen):
+        rest = [other for other in chosen if other != key]
+        if infeasible(rest):
+            chosen = rest
+    return chosen
+
+
+def _diagnosis(model: mf.Model, problems: Sequence[Problem], infeasible: Callable[[list[_Key]], bool]) -> _Diagnose:
+    """Explain an infeasible ``model``: which constraints (of which period) conflict.
+
+    Returns a function, called only once the solve has failed, that gives the reason
+    for the error message and the conflicting constraints.
+    """
+
+    def diagnose() -> tuple[str, tuple[Constraint, ...]]:
+        """Name the conflicting constraints, from the certificate and re-solves without each."""
+        owners = _certificate_owners(model, problems)
+        keys = [(t, i) for t, problem in enumerate(problems) for i in range(len(problem.applied))]
+        candidates = [(t, i) for t, owner in owners for i, item in enumerate(problems[t].applied) if item is owner]
+        internal = list(dict.fromkeys(owner for _, owner in owners if isinstance(owner, str)))
+        chosen = _irreducible(keys, candidates, infeasible)
+        period = len(problems) > 1
+        names = [f"{f'period {t}: ' if period else ''}{problems[t].applied[i]!r}" for t, i in chosen]
+        # By identity: constraints with dict or array fields are not hashable. A plan may
+        # name the same constraint object in several periods; report it once.
+        unique = {id(problems[t].applied[i]): problems[t].applied[i] for t, i in chosen}
+        conflicting = tuple(unique.values())
+        if not names and not internal:
+            return _STATUS_MESSAGES[mf.ProblemStatus.PrimalInfeasible], ()
+        parts = names + [f"the {name}" for name in internal]
+        listed = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
+        verb = "cannot be met" if len(parts) == 1 else "conflict"
+        return f"the constraints are infeasible: {listed} {verb}", conflicting
+
+    return diagnose
+
+
 def _solved_weights(
-    model: mf.Model, problem: Problem, where: str = "", options: _SolverOptions = _DEFAULT_OPTIONS
+    model: mf.Model,
+    problem: Problem,
+    where: str = "",
+    options: _SolverOptions = _DEFAULT_OPTIONS,
+    diagnose: _Diagnose | None = None,
 ) -> _Solution:
     """Solve ``model`` and return its solution, or raise :class:`OptimizationError`.
 
     A problem with integer variables that stops (at a time limit, say) with a feasible
-    but unproven solution is accepted only with ``options.accept_feasible``.
+    but unproven solution is accepted only with ``options.accept_feasible``. When a
+    continuous problem is proven infeasible, ``diagnose`` names the conflicting
+    constraints.
     """
     _solve(model)
     integer = model.getTask().getnumintvar() > 0
@@ -601,10 +727,15 @@ def _solved_weights(
         reason = problem.infeasible_reason
     if status == mf.ProblemStatus.Unknown and options.time_limit is not None:
         reason = f"the solver found no solution within time_limit={options.time_limit:g}s; raise time_limit"
+    conflicting: tuple[Constraint, ...] = ()
+    # A homogenised (Sharpe) problem sets its own reason: there, "infeasible" may also
+    # mean that no portfolio beats the risk-free rate, so no conflict is named.
+    if status in _INFEASIBLE and not integer and diagnose is not None and problem.infeasible_reason is None:
+        reason, conflicting = diagnose()
     if status in _INFEASIBLE and problem.hints():
         reason = "; ".join((reason, *problem.hints()))
     msg = f"No optimal portfolio{where}: {reason}."
-    raise OptimizationError(msg)
+    raise OptimizationError(msg, conflicting)
 
 
 def _result(

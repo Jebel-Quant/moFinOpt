@@ -24,8 +24,13 @@ def mean_variance(model: risk.SampleCovariance, mean: dict, weights: np.ndarray,
     return float(values(mean) @ weights - 0.5 * risk_aversion * model.variance(weights))
 
 
-def traded(weights: np.ndarray, tolerance: float = 1e-6) -> np.ndarray:
-    """Which assets moved away from ``CURRENT``."""
+#: A weight whose trade indicator is off can still move by up to big-M times MOSEK's
+#: integrality tolerance (``mioTolAbsRelaxInt``, 1e-5); every big-M here is at most 1.
+INTEGRALITY_NOISE = 1e-5
+
+
+def traded(weights: np.ndarray, tolerance: float = INTEGRALITY_NOISE) -> np.ndarray:
+    """Which assets moved away from ``CURRENT`` by more than the solver's integrality noise."""
     return np.abs(weights - CURRENT) > tolerance
 
 
@@ -119,6 +124,9 @@ class TestSolve:
 
         assert np.sum(traded(values(free.weights))) == 5
         assert np.sum(traded(values(costed.weights))) == 2
+        # The trades that count are real ones, far above the noise threshold.
+        moves = np.abs(values(costed.weights) - CURRENT)
+        assert np.all(moves[traded(values(costed.weights))] > 1e-2)
 
     def test_a_large_cost_suppresses_every_trade(self) -> None:
         """A fixed cost above any trade's gain keeps the current holdings."""

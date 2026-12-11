@@ -26,7 +26,8 @@ Run bare `make <target>`. Never call `.venv/bin/…` directly.
 
 ```
 src/pymosek/      # the package (src layout)
-  risk.py         # high-level API: RiskModel ABC, SampleCovariance, FactorRiskModel; risk limits are methods
+  risk.py         # high-level API: RiskModel ABC (covariance, volatility, risk_contributions),
+                  #   SampleCovariance, FactorRiskModel; risk limits are methods
                   #   (model.max_volatility(x), factor_model.exposure_bounds({...}), max_factor_volatility,
                   #   max_specific_volatility) returning Constraints; caps use Problem.cap_norm on the risk-vector parts;
                   #   ScenarioRiskModel (T x n scenarios + probabilities; covariance = weighted scenario covariance)
@@ -53,7 +54,10 @@ src/pymosek/      # the package (src layout)
                   #   build with model, weights, assets, cash, initial_weights and align
   optimizer.py    # optimize(risk_model, objective, constraints, *, initial_weights=None) -> PortfolioResult;
                   #   OptimizationError on failure. frontier(..., risk_aversions= | max_volatilities=) builds once
-                  #   and re-solves with the value as a Fusion parameter (Problem.parameters)
+                  #   and re-solves with the value as a Fusion parameter (Problem.parameters).
+                  #   risk_budgeting(risk_model, budgets=None): long-only risk parity / budgeting (ch. 9.3.2,
+                  #   Problem.log_weights exp cones); its own function, since constraints break the budgets;
+                  #   _polish adds Newton steps so contributions match to machine precision
   _problem.py     # internal Fusion context: weights, current holdings, cash, cached gross/trade_size/trade_parts/
                   #   risk_vector/volatility/variance, absolute/squared_norm/power_of_abs helpers, label alignment
   errors.py       # OptimizationError; LicenseError (subclass) when MOSEK can't check out a license

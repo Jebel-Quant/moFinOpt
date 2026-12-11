@@ -1,4 +1,4 @@
-"""The entry points: ``optimize(risk_model, objective, constraints)`` and ``frontier(...)``."""
+"""The entry points: ``optimize(risk_model, objective, constraints)``, ``frontier(...)`` and ``risk_budgeting(...)``."""
 
 from __future__ import annotations
 
@@ -176,6 +176,90 @@ def frontier(
         return results
 
 
+def risk_budgeting(risk_model: RiskModel, budgets: Vector | None = None) -> PortfolioResult:
+    """The long-only, fully invested portfolio whose risk contributions match ``budgets``.
+
+    Asset ``i`` contributes ``w_i (Sigma w)_i`` to the variance; the result's
+    contributions are in proportion to ``budgets``. With no budgets every asset
+    contributes equally (risk parity). This is the exponential-cone formulation of the
+    MOSEK Portfolio Cookbook, section 9.3.2: minimise ``w' Sigma w / 2 - sum_i b_i log w_i``
+    and rescale the minimiser to sum to one. Its optimality condition is exactly
+    ``w_i (Sigma w)_i = b_i``, so the problem has a unique solution and no constraints
+    to add: a further constraint would break the budgets, which is why this is a
+    function of its own and not an objective for :func:`optimize`.
+
+    MOSEK solves the conic problem; a few Newton steps on the same objective then
+    refine its solution, so the contributions match the budgets to about machine
+    precision rather than the solver's tolerance. Every weight is positive.
+    :meth:`RiskModel.risk_contributions` reports the contributions of the result.
+
+    Args:
+        risk_model: A model from :mod:`pymosek.risk`; it defines the assets.
+        budgets: Positive risk budgets as ``{asset: budget}`` (every asset required) or
+            an array in asset order. Only their proportions matter. ``None`` means
+            equal budgets.
+
+    Returns:
+        The portfolio and its statistics (``expected_return`` is ``None``).
+
+    Raises:
+        TypeError: If ``risk_model`` is not a risk model.
+        ValueError: If ``budgets`` do not match the assets or are not all positive and finite.
+        OptimizationError: If the solver finds no optimal solution, e.g. for a
+            covariance with a zero-variance asset.
+        LicenseError: If MOSEK cannot check out a license.
+
+    """
+    if not isinstance(risk_model, RiskModel):
+        msg = f"risk_model must be a pymosek.risk model, got {type(risk_model).__name__}"
+        raise TypeError(msg)
+    if budgets is None:
+        b = np.full(risk_model.n_assets, 1.0 / risk_model.n_assets)
+    else:
+        b = align(budgets, risk_model.assets, "budgets")
+        if not np.all(np.isfinite(b) & (b > 0)):
+            msg = "risk_budgeting: every budget must be positive and finite"
+            raise ValueError(msg)
+        b = b / b.sum()
+    # Scaling the variance by kappa scales the minimiser by 1/sqrt(kappa) and leaves the
+    # normalised result unchanged. Pick kappa so the raw weights already sum to about one
+    # (exactly so for equal, uncorrelated assets): the solver's accuracy is relative to
+    # the weights, and daily-return variances would otherwise make them large.
+    n = risk_model.n_assets
+    trace = float(np.trace(risk_model.covariance()))
+    scale = n * n / trace if trace > 0 else 1.0
+    with mf.Model("pymosek-risk-budgeting") as model:
+        problem = Problem(model, risk_model)
+        objective = mf.Expr.sub(
+            mf.Expr.mul(0.5 * scale, problem.variance()),
+            mf.Expr.dot(b, problem.log_weights()),
+        )
+        model.objective("risk_budgeting", mf.ObjectiveSense.Minimize, objective)
+        w = _solved_weights(model, problem)
+    w = _polish(scale * risk_model.covariance(), b, w)
+    return _result(risk_model, None, w / w.sum(), problem)
+
+
+def _polish(
+    covariance: NDArray[np.float64], budgets: NDArray[np.float64], w: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """Newton steps on ``w' C w / 2 - b' log w`` from the solver's ``w``.
+
+    A relative gap of ``1e-8`` in the objective pins the minimiser down only to about
+    ``1e-4``, the square root, which shows in the risk contributions. The objective is
+    strongly convex and the start is close, so a few full Newton steps reach the exact
+    condition ``w_i (C w)_i = b_i``. A step that would leave ``w > 0`` is not taken.
+    """
+    for _ in range(5):
+        gradient = covariance @ w - budgets / w
+        hessian = covariance + np.diag(budgets / w**2)
+        step = np.linalg.solve(hessian, gradient)
+        if np.any(step >= w):
+            break
+        w = w - step
+    return w
+
+
 def _sweep(risk_aversions: Iterable[float] | None, max_volatilities: Iterable[float] | None) -> tuple[str, list[float]]:
     """Return the swept parameter's name and its values, checking exactly one sweep was given."""
     if risk_aversions is not None and max_volatilities is None:
@@ -244,7 +328,9 @@ def _solved_weights(model: mf.Model, problem: Problem, where: str = "") -> NDArr
     return np.asarray(problem.weights.level(), dtype=np.float64)
 
 
-def _result(risk_model: RiskModel, objective: Objective, w: NDArray[np.float64], problem: Problem) -> PortfolioResult:
+def _result(
+    risk_model: RiskModel, objective: Objective | None, w: NDArray[np.float64], problem: Problem
+) -> PortfolioResult:
     """Summarise the solved weights ``w`` (and ``problem``'s cash) as a :class:`PortfolioResult`."""
     initial = problem.initial
     cash = problem.cash_level()
@@ -256,7 +342,7 @@ def _result(risk_model: RiskModel, objective: Objective, w: NDArray[np.float64],
         trading_cost = sum(cost._actual(problem, w) for cost in problem.financing_costs)
         cash = problem.financing_total - float(w.sum()) - trading_cost
     expected_return = None
-    if objective.expected_returns is not None:
+    if objective is not None and objective.expected_returns is not None:
         expected_return = float(align(objective.expected_returns, risk_model.assets, "expected_returns") @ w)
         if cash is not None:
             expected_return += problem.cash_rate * cash

@@ -29,7 +29,7 @@ The examples of MOSEK's
 rewritten with pyMosek's API, one notebook per chapter. They use the cookbook's data
 (the eight stocks of its section 2.4) and assert agreement where the cookbook prints a
 result. Parts that need features pyMosek doesn't have yet (estimators, integer
-variables, benchmark-relative and scenario-based objectives) are left out. The
+variables, scenario-based objectives) are left out. The
 [MOSEK guide](guide.md) lists them per chapter.
 
 | Notebook | Cookbook sections |
@@ -39,5 +39,7 @@ variables, benchmark-relative and scenario-based objectives) are left out. The
 | [Chapter 4: estimation error](notebooks/cookbook_estimation_error.html) | 4.3, problem (4.8): the 1-norm as a short-sale budget, the 2-norm as `MaxConcentration`, and `L2Penalty` as shrinkage of the covariance towards the identity. |
 | [Chapter 5: factor models](notebooks/cookbook_factor_models.html) | 5.5.1 the single-factor (SPY) model and its frontier; 5.3.2 the models (5.2) and (5.3) with separate factor and specific risk caps; 5.5.2 runtimes of the sample covariance against the factor model. |
 | [Chapter 6: transaction costs](notebooks/cookbook_transaction_costs.html) | 6.6.1 market impact paid out of the budget, with cash at 1%; 6.6.2 variable costs on a 130/30 book (without the fixed costs and buy-in thresholds). |
+| [Chapter 7: benchmark relative](notebooks/cookbook_benchmark_relative.html) | 7.2 alpha, beta and the tracking-error decomposition; 7.3/7.5 maximising alpha under tracking-error, active-holding and active-beta limits (Fig. 7.1, 7.2); 7.4.1 an added volatility limit; 7.4.2 passive management; 7.4.3 the linear tracking-error measures on scenarios. The chapter prints no numbers, so nothing is asserted against it. |
+| [Chapter 8: other risk measures](notebooks/cookbook_risk_measures.html) | 8.4 the mean-CVaR frontier (figures 8.1, 8.2) on seeded log-normal scenarios, against mean-variance; one minimum-risk portfolio per measure of 8.1-8.2 (volatility, MAD, alpha-shortfall, Huber, semi-deviation, CVaR, EVaR); 8.3 expected utility and EVaR under a two-regime Gaussian mixture. The chapter prints no numbers to check against. |
 | [Chapter 9: risk budgeting](notebooks/cookbook_risk_budgeting.html) | 9.1 risk contributions; 9.4 the risk parity portfolio, next to equal weights and minimum variance; unequal budgets; 9.3.2 a long-short orthant; 9.3.3 the mixed-integer choice of orthant, checked against all 128 orthants. |
 | [Chapter 12: regularization](notebooks/cookbook_regularization.html) | 12.2 the ridge, LASSO and 3/2 penalties on the trade, attached to a mean-variance problem (the tracking objective of 12.3 is not covered). |

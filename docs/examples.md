@@ -28,9 +28,10 @@ The examples of MOSEK's
 [Portfolio Optimization Cookbook](https://docs.mosek.com/portfolio-cookbook/index.html),
 rewritten with pyMosek's API, one notebook per chapter. They use the cookbook's data
 (the eight stocks of its section 2.4) and assert agreement where the cookbook prints a
-result. Parts that need features pyMosek doesn't have yet (estimators, integer
-variables, scenario-based objectives) are left out. The
-[MOSEK guide](guide.md) lists them per chapter.
+result. Where a chapter prints no numbers (chapters 6 to 10), the notebook checks
+properties of its solutions instead, or compares. The few parts left out, such as
+resampling (4.4) and estimating uncertainty sets by regression (10.4), are listed per
+chapter in the [MOSEK guide](guide.md).
 
 | Notebook | Cookbook sections |
 |---|---|

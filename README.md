@@ -108,6 +108,19 @@ constraints, or a missing risk limit). A missing or expired MOSEK license raises
 `LicenseError`, a subclass of `OptimizationError`, which says where MOSEK looks for
 `mosek.lic`.
 
+#### Solver settings
+
+`optimize` and `frontier` take three keywords for hard mixed-integer problems
+(`MaxPositions`, `MinPosition`). `time_limit=` stops the solver after that many
+seconds, and `mip_gap=` sets the relative optimality gap at which an integer
+problem counts as solved (MOSEK's default is `1e-4`). If the solver stops before it
+proves its best integer solution optimal, `optimize` raises `OptimizationError`
+with the gap reached. Pass `accept_feasible=True` to take that solution instead:
+the result's `status` is then `"feasible"` rather than `"optimal"`, and `mip_gap`
+says how far from proven it is. For problems with integer variables the result
+always carries `mip_gap`; for continuous problems it is `None` and `status` is
+`"optimal"`, so the defaults change nothing there.
+
 #### Rebalancing
 
 Pass the current holdings as `initial_weights=`. With `risk_model` and `long_only`

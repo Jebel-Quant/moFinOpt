@@ -74,6 +74,8 @@ src/pymosek/      # the package (src layout)
   optimizer.py    # optimize(risk_model, objective, constraints, *, initial_weights=None) -> PortfolioResult;
                   #   OptimizationError on failure. frontier(..., risk_aversions= | max_volatilities=) builds once
                   #   and re-solves with the value as a Fusion parameter (Problem.parameters).
+                  #   Both take time_limit= (s, optimizerMaxTime), mip_gap= (mioTolRelGap) and accept_feasible=;
+                  #   results carry status ("optimal" | "feasible") and mip_gap (None without integer variables).
                   #   risk_budgeting(risk_model, budgets=None): long-only risk parity / budgeting (ch. 9.3.2,
                   #   Problem.log_weights exp cones); its own function, since constraints break the budgets;
                   #   _polish adds Newton steps so contributions match to machine precision

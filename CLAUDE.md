@@ -119,7 +119,14 @@ src/pymosek/      # the package (src layout)
                   #   OptimizationError on failure. frontier(..., risk_aversions= | max_volatilities=) builds once
                   #   and re-solves with the value as a Fusion parameter (Problem.parameters).
                   #   Both take time_limit= (s, optimizerMaxTime), mip_gap= (mioTolRelGap) and accept_feasible=;
-                  #   results carry status ("optimal" | "feasible") and mip_gap (None without integer variables).
+                  #   results carry status ("optimal" | "feasible") and mip_gap (None without integer variables),
+                  #   shadow_prices ({repr: gain per unit relaxation}, from the duals of Problem.limits; None with
+                  #   integers or MaximizeSharpe, whose rows are rescaled) and attribution (MeanVariance only, Modeling Cookbook 8.5.2: w_hat + one move per
+                  #   constraint + residual, needs a Limit.gradient on every limit; None otherwise).
+                  #   Infeasible (continuous) solves: _diagnosis reads the certificate's limit rows
+                  #   (_certificate_owners), then _irreducible drops each candidate and re-solves a fresh model
+                  #   (_rebuilt; multiperiod._build_plan) -> OptimizationError(msg, conflicting=...); Custom rows are
+                  #   invisible to the certificate, so candidates that aren't infeasible alone fall back to all.
                   #   risk_budgeting(risk_model, budgets=None, *, signs=None): risk parity / budgeting (ch. 9.3.2,
                   #   Problem.log_weights exp cones); its own function, since constraints break the budgets;
                   #   signs=+1/-1 per asset solves in that orthant (Problem.log_abs_weights, gross exposure 1),
@@ -130,7 +137,12 @@ src/pymosek/      # the package (src layout)
                   #   (Problem(previous=..., suffix="_t") names its variables per period, trades measure w_t - w_{t-1});
                   #   cookbook ch. 11 eq. 11.5/11.6; SelfFinancing refused (costs only in the objective)
   _problem.py     # internal Fusion context: weights, current holdings, cash, cached gross/trade_size/trade_parts/
-                  #   risk_vector/volatility/variance, absolute/squared_norm/power_of_abs helpers, label alignment
+                  #   risk_vector/volatility/variance, absolute/squared_norm/power_of_abs helpers, label alignment.
+                  #   Problem.apply runs each constraint inside owned_by(item); a row whose right-hand side is a
+                  #   user's limit goes through Problem.constrain(expr, relation, value, labels=, gradient=) (linear,
+                  #   scales by z when homogenised, drops infinite rows with their labels) or Problem.limit(expr, domain,
+                  #   side, labels=, gradient=), never model.constraint, so results can price it and _diagnosis can
+                  #   name it (definitional rows like z >= |w| stay unrecorded)
   errors.py       # OptimizationError; LicenseError (subclass) when MOSEK can't check out a license
   portfolio.py    # long-only Markowitz (risk-aversion objective)
   factor.py       # cash-neutral, vol-capped (<=10%), leverage-capped (<=5) portfolio under a factor model;

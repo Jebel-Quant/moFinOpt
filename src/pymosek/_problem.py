@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import math
 import numbers
-from collections.abc import Callable, Hashable, Iterable, Mapping
+from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 import mosek.fusion as mf
@@ -99,6 +101,74 @@ def labelled(values: NDArray[np.float64], labels: Labels) -> dict[Hashable, floa
     return {label: float(value) for label, value in zip(labels, values, strict=True)}
 
 
+#: How a limit row bounds its expression: from above, from below, exactly, or as the
+#: constant first entry of a quadratic cone (``(limit, x) in Q``, i.e. ``||x|| <= limit``).
+Side = Literal["upper", "lower", "equal", "cone"]
+
+#: The gradient, at the solved weights, of a limit's rows as functions of the weights
+#: alone (one row per constraint row, one column per asset); see :class:`Limit`.
+Gradient = Callable[[NDArray[np.float64]], NDArray[np.float64]]
+
+
+def _picked_rows(gradient: Gradient, rows: NDArray[np.intp]) -> Gradient:
+    """``gradient`` restricted to ``rows``."""
+
+    def picked(w: NDArray[np.float64]) -> NDArray[np.float64]:
+        """The kept rows of the full gradient."""
+        return gradient(w)[rows]
+
+    return picked
+
+
+@dataclass(frozen=True, eq=False)
+class Limit:
+    """A constraint row whose right-hand side is a user's limit, and who set it.
+
+    Only these rows get shadow prices. The rows that merely define helper variables
+    (``z >= |w|``, a risk vector's cone) bound nothing a user chose, so they are not
+    recorded.
+
+    Attributes:
+        owner: The ``constraint.Constraint`` (or risk limit) being applied, or a string
+            naming a limit the library adds itself (``frontier``'s volatility cap, the
+            plan's terminal weights).
+        constraint: The Fusion constraint.
+        side: See :data:`Side`.
+        labels: One label per row (assets, groups, factors), or ``None`` for one row.
+        gradient: The rows' gradient with respect to the weights, when the limit is
+            a function of the weights alone; ``None`` otherwise (it then can't be
+            attributed, see ``optimizer.Attribution``).
+
+    """
+
+    owner: object
+    constraint: mf.Constraint
+    side: Side
+    labels: Labels | None = None
+    gradient: Gradient | None = None
+
+    def sensitivity(self) -> NDArray[np.float64]:
+        """``d(optimal objective) / d(right-hand side)`` per row, from the solved duals.
+
+        Fusion's dual of a linear row is that derivative under either objective sense.
+        For ``(limit, x) in Q`` the limit is the cone's constant first entry, and the
+        derivative is minus the first entry of the cone's dual.
+        """
+        dual = np.asarray(self.constraint.dual(), dtype=np.float64)
+        return -dual[:1] if self.side == "cone" else dual
+
+    def improvement(self, maximizes: bool) -> NDArray[np.float64]:
+        """Gain in the objective per unit of relaxing each row (per unit increase for an equality).
+
+        Relaxing an upper limit (or a cone's limit) raises it, a lower one lowers it;
+        the gain is the objective's increase when maximising and its decrease when
+        minimising. A row that does not bind gains nothing.
+        """
+        sense = 1.0 if maximizes else -1.0
+        derivative = sense * self.sensitivity()
+        return -derivative if self.side == "lower" else derivative
+
+
 class Problem:
     """A Fusion model under construction, plus lazily created shared building blocks."""
 
@@ -150,6 +220,14 @@ class Problem:
         #: Replaces the generic message when the solver proves the problem infeasible.
         self.infeasible_reason: str | None = None
         self._cache: dict[str, Any] = {}
+        #: The limit rows added so far, with their owners; see :meth:`limit`.
+        self.limits: list[Limit] = []
+        #: Who is adding constraints right now; see :meth:`owned_by`.
+        self.owner: object | None = None
+        #: The constraints applied so far, in order; see :meth:`apply`.
+        self.applied: list[Any] = []
+        #: Whether the objective is maximised, once it is set (``None`` before).
+        self.maximizes: bool | None = None
 
     def name(self, base: str) -> str:
         """The Fusion name for the variable ``base`` of this period (``base`` itself outside a plan)."""
@@ -169,36 +247,90 @@ class Problem:
         self.scale = self.model.variable(self.name("scale"), 1, mf.Domain.greaterThan(0.0))
 
     def constrain(
-        self, expr: mf.Expression, relation: Literal["<=", ">=", "=="], value: float | NDArray[np.float64]
+        self,
+        expr: mf.Expression,
+        relation: Literal["<=", ">=", "=="],
+        value: float | NDArray[np.float64],
+        *,
+        labels: Labels | None = None,
+        gradient: Gradient | None = None,
     ) -> None:
-        """Add ``expr <relation> value``, elementwise for a vector ``value``.
+        """Add the limit ``expr <relation> value``, elementwise for a vector ``value``.
 
-        An infinite entry of a vector ``value`` constrains nothing and is left out
-        (MOSEK rejects infinite bounds). In a homogenised problem the right-hand side is
+        The rows are recorded as limits of the current owner (see :meth:`limit`), with
+        ``labels`` and ``gradient`` as there. An infinite entry of a vector ``value``
+        constrains nothing and is left out (MOSEK rejects infinite bounds), along with
+        its label and gradient row. In a homogenised problem the right-hand side is
         ``value * z`` (see :meth:`homogenise`).
         """
         domain = {"<=": mf.Domain.lessThan, ">=": mf.Domain.greaterThan, "==": mf.Domain.equalsTo}[relation]
+        sides: dict[str, Side] = {"<=": "upper", ">=": "lower", "==": "equal"}
+        side = sides[relation]
         if isinstance(value, numbers.Real):
-            if self.scale is None:
-                self.model.constraint(expr, domain(float(value)))
-            else:
-                self.model.constraint(mf.Expr.sub(expr, mf.Expr.mul(float(value), self.scale)), domain(0.0))
+            if self.scale is not None:
+                expr, value = mf.Expr.sub(expr, mf.Expr.mul(float(value), self.scale)), 0.0
+            self.limit(expr, domain(float(value)), side, labels=labels, gradient=gradient)
             return
         bounds = np.asarray(value, dtype=np.float64)
         rows = np.flatnonzero(np.isfinite(bounds))
         if rows.size == 0:
             return
-        picked = expr if rows.size == bounds.size else expr.pick(rows.tolist())
+        if rows.size < bounds.size:
+            expr = expr.pick(rows.tolist())
+            labels = None if labels is None else tuple(labels[i] for i in rows)
+            gradient = None if gradient is None else _picked_rows(gradient, rows)
         if self.scale is None:
-            self.model.constraint(picked, domain(bounds[rows]))
+            self.limit(expr, domain(bounds[rows]), side, labels=labels, gradient=gradient)
             return
         scaled = mf.Expr.mulElm(bounds[rows], mf.Var.repeat(self.scale, int(rows.size)))
-        self.model.constraint(mf.Expr.sub(picked, scaled), domain(0.0))
+        self.limit(mf.Expr.sub(expr, scaled), domain(0.0), side, labels=labels, gradient=gradient)
 
     def declare_bounds(self, lower: NDArray[np.float64], upper: NDArray[np.float64]) -> None:
         """Record per-asset bounds ``lower <= w <= upper``, keeping the tightest seen so far."""
         self.position_lower = np.maximum(self.position_lower, lower)
         self.position_upper = np.minimum(self.position_upper, upper)
+
+    @contextmanager
+    def owned_by(self, owner: object) -> Iterator[None]:
+        """Attribute the limit rows added inside the ``with`` block to ``owner``."""
+        previous, self.owner = self.owner, owner
+        try:
+            yield
+        finally:
+            self.owner = previous
+
+    def apply(self, constraints: Iterable[Any]) -> None:
+        """Apply ``constraints``, each as the owner of the limits it adds.
+
+        Cash comes first, so budgets can count it, and the integer constraints last,
+        once ``LongOnly`` and ``PositionBounds`` have declared their bounds (the order
+        of ``Constraint._stage``).
+        """
+        for item in sorted(constraints, key=lambda item: item._stage):
+            self.applied.append(item)
+            with self.owned_by(item):
+                item._apply(self)
+
+    def limit(
+        self,
+        expression: mf.Expression,
+        domain: Any,
+        side: Side,
+        *,
+        labels: Labels | None = None,
+        gradient: Gradient | None = None,
+    ) -> mf.Constraint:
+        """Add the constraint ``expression in domain`` as a limit of the current owner.
+
+        Use this, not ``model.constraint``, for every row whose right-hand side is a
+        limit the user set, so the result can report its shadow price.
+        """
+        if self.owner is None:
+            msg = "internal error: a limit was added outside Problem.owned_by"
+            raise RuntimeError(msg)
+        constraint = self.model.constraint(expression, domain)
+        self.limits.append(Limit(self.owner, constraint, side, labels, gradient))
+        return constraint
 
     def cached(self, key: str, build: Callable[[], Any]) -> Any:
         """Return the building block ``key``, creating it with ``build`` on first use."""
@@ -217,10 +349,16 @@ class Problem:
             raise ValueError(msg)
         self.cash = self.model.variable(self.name("cash"), 1, mf.Domain.unbounded())
         self.cash_rate = rate
+
+        # The cash bounds constrain no weight: a zero gradient in the weights.
+        def no_gradient(w: NDArray[np.float64]) -> NDArray[np.float64]:
+            """One zero row: the cash bound does not depend on the weights."""
+            return np.zeros((1, w.size))
+
         if lower is not None:
-            self.model.constraint(self.cash, mf.Domain.greaterThan(lower))
+            self.limit(self.cash, mf.Domain.greaterThan(lower), "lower", gradient=no_gradient)
         if upper is not None:
-            self.model.constraint(self.cash, mf.Domain.lessThan(upper))
+            self.limit(self.cash, mf.Domain.lessThan(upper), "upper", gradient=no_gradient)
 
     def claim_budget(self, kind: str) -> None:
         """Record a budget constraint of ``kind``; ``SelfFinancing`` cannot be mixed with ``Budget``.
@@ -727,7 +865,13 @@ class Problem:
 
     def cap_volatility(self, limit: float | mf.Parameter) -> None:
         """Add ``volatility <= limit``: ``(limit, risk_vector) in Q``; ``limit`` may be a parameter."""
-        self.cap_norm(self.risk_vector(), limit)
+        risk_model = self.risk_model
+
+        def gradient(w: NDArray[np.float64]) -> NDArray[np.float64]:
+            """``Sigma w / sigma(w)``, the volatility's gradient (under the nominal covariance)."""
+            return (risk_model.covariance() @ w / risk_model.volatility(w))[None, :]
+
+        self.cap_norm(self.risk_vector(), limit, gradient)
 
     def active_risk_vector(self, benchmark: NDArray[np.float64]) -> mf.Expression:
         """Affine expression whose norm is the tracking error against ``benchmark`` (aligned weights)."""
@@ -747,9 +891,15 @@ class Problem:
 
     def cap_tracking_error(self, benchmark: NDArray[np.float64], limit: float) -> None:
         """Add ``sigma(w - w_bm) <= limit``: ``(limit, active_risk_vector) in Q``."""
-        self.cap_norm(self.active_risk_vector(benchmark), limit)
+        risk_model = self.risk_model
 
-    def cap_norm(self, expr: mf.Expression, limit: float | mf.Parameter) -> None:
+        def gradient(w: NDArray[np.float64]) -> NDArray[np.float64]:
+            """``Sigma (w - w_bm) / sigma(w - w_bm)``, the tracking error's gradient."""
+            return (risk_model.covariance() @ (w - benchmark) / risk_model.tracking_error(w, benchmark))[None, :]
+
+        self.cap_norm(self.active_risk_vector(benchmark), limit, gradient)
+
+    def cap_norm(self, expr: mf.Expression, limit: float | mf.Parameter, gradient: Gradient | None = None) -> None:
         """Add ``||expr|| <= limit``: ``(limit, expr) in Q``; ``limit`` may be a parameter.
 
         In a homogenised problem the bound is ``limit * z`` (see :meth:`homogenise`).
@@ -760,7 +910,7 @@ class Problem:
             bound = mf.Expr.mul(float(limit), self.scale)
         else:
             bound = mf.Expr.constTerm(limit)
-        self.model.constraint(mf.Expr.vstack([bound, expr]), mf.Domain.inQCone())
+        self.limit(mf.Expr.vstack([bound, expr]), mf.Domain.inQCone(), "cone", gradient=gradient)
 
     def cvar(
         self, returns: NDArray[np.float64], probabilities: NDArray[np.float64], confidence: float

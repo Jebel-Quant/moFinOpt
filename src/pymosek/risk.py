@@ -426,7 +426,9 @@ class _ExposureBounds(Constraint):
             raise ValueError(msg)
         y = self.model._factor_exposure(problem)
         for factor, bound in self.bounds.items():
-            bounded(problem, y.index(self.model.factors.index(factor)), bound)
+            j = self.model.factors.index(factor)
+            # y_j = B[:, j]' w: linear in the weights.
+            bounded(problem, y.index(j), bound, label=factor, gradient=self.model._b[:, j])
 
 
 class RobustFactorRiskModel(RiskModel):
@@ -1014,7 +1016,7 @@ class _MaxAbsoluteTrackingError(_MaxTrackingError):
         """Cap the bound; refuse a limit made by a different model."""
         self._check_model(problem)
         bound = cast("ScenarioRiskModel", self.model)._absolute_tracking_error(problem, self.benchmark)
-        problem.model.constraint(bound, mf.Domain.lessThan(float(self.limit)))
+        problem.limit(bound, mf.Domain.lessThan(float(self.limit)), "upper")
 
 
 class _MaxDownsideTrackingError(_MaxTrackingError):
@@ -1026,7 +1028,7 @@ class _MaxDownsideTrackingError(_MaxTrackingError):
         """Cap the bound; refuse a limit made by a different model."""
         self._check_model(problem)
         bound = cast("ScenarioRiskModel", self.model)._downside_tracking_error(problem, self.benchmark)
-        problem.model.constraint(bound, mf.Domain.lessThan(float(self.limit)))
+        problem.limit(bound, mf.Domain.lessThan(float(self.limit)), "upper")
 
 
 class _MaxDrawdown(_MaxVolatility):
@@ -1038,7 +1040,7 @@ class _MaxDrawdown(_MaxVolatility):
         """Cap the drawdown bound; refuse a limit made by a different model."""
         self._check_model(problem)
         drawdown = cast("ScenarioRiskModel", self.model)._drawdown(problem)
-        problem.model.constraint(drawdown, mf.Domain.lessThan(float(self.limit)))
+        problem.limit(drawdown, mf.Domain.lessThan(float(self.limit)), "upper")
 
 
 class _MaxMAD(_MaxVolatility):
@@ -1050,7 +1052,7 @@ class _MaxMAD(_MaxVolatility):
         """Cap the MAD bound; refuse a limit made by a different model."""
         self._check_model(problem)
         mad = cast("ScenarioRiskModel", self.model)._mad(problem)
-        problem.model.constraint(mad, mf.Domain.lessThan(float(self.limit)))
+        problem.limit(mad, mf.Domain.lessThan(float(self.limit)), "upper")
 
 
 class _MaxAlphaShortfall(_MaxVolatility):
@@ -1071,7 +1073,7 @@ class _MaxAlphaShortfall(_MaxVolatility):
         """Cap the alpha-shortfall bound; refuse a limit made by a different model."""
         self._check_model(problem)
         bound = cast("ScenarioRiskModel", self.model)._alpha_shortfall(problem, self.alpha)
-        problem.model.constraint(bound, mf.Domain.lessThan(float(self.limit)))
+        problem.limit(bound, mf.Domain.lessThan(float(self.limit)), "upper")
 
 
 class _MaxHuber(_MaxVolatility):
@@ -1092,7 +1094,7 @@ class _MaxHuber(_MaxVolatility):
         """Cap the Huber bound; refuse a limit made by a different model."""
         self._check_model(problem)
         bound = cast("ScenarioRiskModel", self.model)._huber(problem, self.threshold)
-        problem.model.constraint(bound, mf.Domain.lessThan(float(self.limit)))
+        problem.limit(bound, mf.Domain.lessThan(float(self.limit)), "upper")
 
 
 def _evar(losses: NDArray[np.float64], p: NDArray[np.float64], confidence: float) -> float:
@@ -1152,7 +1154,7 @@ class _MaxEVaR(_MaxVolatility):
         """Cap the EVaR bound; refuse a limit made by a different model."""
         self._check_model(problem)
         evar = cast("ScenarioRiskModel | GaussianMixture", self.model)._evar(problem, self.confidence)
-        problem.model.constraint(evar, mf.Domain.lessThan(self.limit))
+        problem.limit(evar, mf.Domain.lessThan(self.limit), "upper")
 
 
 class _MaxCVaR(_MaxVolatility):
@@ -1181,7 +1183,7 @@ class _MaxCVaR(_MaxVolatility):
         """Cap the CVaR bound; refuse a limit made by a different model."""
         self._check_model(problem)
         cvar = cast("ScenarioRiskModel", self.model)._cvar(problem, self.confidence)
-        problem.model.constraint(cvar, mf.Domain.lessThan(self.limit))
+        problem.limit(cvar, mf.Domain.lessThan(self.limit), "upper")
 
 
 class _MaxSemiDeviation(_MaxVolatility):
@@ -1206,7 +1208,7 @@ class _MaxSemiDeviation(_MaxVolatility):
         """Cap the downside deviation; refuse a limit made by a different model."""
         self._check_model(problem)
         bound = cast("ScenarioRiskModel", self.model)._semi_deviation(problem, self.target)
-        problem.model.constraint(bound, mf.Domain.lessThan(self.limit))
+        problem.limit(bound, mf.Domain.lessThan(self.limit), "upper")
 
 
 class GaussianMixture(RiskModel):

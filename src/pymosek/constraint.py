@@ -80,8 +80,11 @@ class LongOnly(Constraint):
 
     def _apply(self, problem: Problem) -> None:
         """Add ``w >= 0``."""
-        problem.model.constraint(problem.weights, mf.Domain.greaterThan(0.0))
         n = len(problem.assets)
+        identity = np.eye(n)
+        problem.limit(
+            problem.weights, mf.Domain.greaterThan(0.0), "lower", labels=problem.assets, gradient=lambda _: identity
+        )
         problem.declare_bounds(np.zeros(n), np.full(n, np.inf))
 
 
@@ -106,7 +109,8 @@ class Budget(Constraint):
         """Add ``sum(w) (+ cash) = total``."""
         problem.claim_budget("budget")
         problem.budget_total = float(self.total)
-        problem.constrain(problem.total_weight(), "==", float(self.total))
+        ones = np.ones((1, len(problem.assets)))
+        problem.constrain(problem.total_weight(), "==", float(self.total), gradient=lambda _: ones)
 
 
 @dataclass(frozen=True)
@@ -218,7 +222,7 @@ class SelfFinancing(Constraint):
         problem.claim_budget("self-financing")
         costs = cast("tuple[_Cost, ...]", self.costs)
         spent = mf.Expr.add([problem.total_weight(), *(cost._cost(problem) for cost in costs)])
-        problem.model.constraint(spent, mf.Domain.equalsTo(float(self.total)))
+        problem.limit(spent, mf.Domain.equalsTo(float(self.total)), "equal")
         problem.financing_costs = costs
         problem.financing_total = float(self.total)
 
@@ -330,7 +334,7 @@ class MaxConcentration(Constraint):
     def _apply(self, problem: Problem) -> None:
         """Add ``s <= limit`` with ``s >= ||w - target||^2``."""
         s = problem.squared_norm(problem.offset(self.target, "MaxConcentration.target"))
-        problem.model.constraint(s, mf.Domain.lessThan(self.limit))
+        problem.limit(s, mf.Domain.lessThan(self.limit), "upper")
 
 
 @dataclass(frozen=True, eq=False, repr=False)
@@ -365,7 +369,10 @@ class MinReturn(Constraint):
         """Add ``mu' w (+ rate * cash) - shortfall >= target``."""
         mu = problem.align(self.expected_returns, "MinReturn.expected_returns")
         wc_return = _worst_case_return(problem, mu, self.uncertainty)
-        problem.constrain(wc_return, ">=", float(self.target))
+        # Without uncertainty the return is linear in the weights, with gradient mu.
+        rows = mu[None, :]
+        gradient = None if self.uncertainty is not None else (lambda _: rows)
+        problem.constrain(wc_return, ">=", float(self.target), gradient=gradient)
 
 
 @dataclass(frozen=True, eq=False)
@@ -397,7 +404,7 @@ class BetaBounds(Constraint):
     def _apply(self, problem: Problem) -> None:
         """Add ``lower <= beta' w <= upper``."""
         beta = problem.align(self.beta, "BetaBounds.beta")
-        bounded(problem, mf.Expr.dot(beta, problem.weights), (self.lower, self.upper))
+        bounded(problem, mf.Expr.dot(beta, problem.weights), (self.lower, self.upper), gradient=beta)
 
 
 @dataclass(frozen=True)
@@ -419,7 +426,7 @@ class MaxTurnover(Constraint):
 
     def _apply(self, problem: Problem) -> None:
         """Add ``sum(u) <= limit`` with ``u >= |w - initial_weights|``."""
-        problem.model.constraint(mf.Expr.sum(problem.trade_size("MaxTurnover")), mf.Domain.lessThan(self.limit))
+        problem.limit(mf.Expr.sum(problem.trade_size("MaxTurnover")), mf.Domain.lessThan(self.limit), "upper")
 
 
 @dataclass(frozen=True)
@@ -482,7 +489,7 @@ class Collateral(Constraint):
         u = problem.model.variable(len(problem.assets), mf.Domain.unbounded())
         problem.model.constraint(mf.Expr.add(u, w), mf.Domain.greaterThan(0.0))
         problem.model.constraint(mf.Expr.add(u, mf.Expr.mul(float(self.ratio), w)), mf.Domain.greaterThan(0.0))
-        problem.model.constraint(mf.Expr.sum(u), mf.Domain.lessThan(0.0))
+        problem.limit(mf.Expr.sum(u), mf.Domain.lessThan(0.0), "upper")
 
 
 @dataclass(frozen=True, eq=False)
@@ -520,10 +527,11 @@ class PositionBounds(Constraint):
         if np.any(lower > upper):
             msg = "PositionBounds: a lower bound exceeds its upper bound"
             raise ValueError(msg)
+        identity = np.eye(len(problem.assets))
         if self.lower is not None:
-            problem.constrain(problem.weights, ">=", lower)
+            problem.constrain(problem.weights, ">=", lower, labels=problem.assets, gradient=lambda _: identity)
         if self.upper is not None:
-            problem.constrain(problem.weights, "<=", upper)
+            problem.constrain(problem.weights, "<=", upper, labels=problem.assets, gradient=lambda _: identity)
         problem.declare_bounds(lower, upper)
 
 
@@ -582,7 +590,9 @@ class GroupLimits(Constraint):
         membership = self._membership(problem)
         for group, bound in self.bounds.items():
             members = [i for i, member in enumerate(membership) if not _is_missing(member) and member == group]
-            bounded(problem, mf.Expr.sum(problem.weights.pick(members)), bound)
+            indicator = np.zeros(len(problem.assets))
+            indicator[members] = 1.0
+            bounded(problem, mf.Expr.sum(problem.weights.pick(members)), bound, label=group, gradient=indicator)
 
 
 @dataclass(frozen=True)

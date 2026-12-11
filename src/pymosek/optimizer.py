@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Hashable, Iterable
+from collections.abc import Callable, Hashable, Iterable, Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, cast
 
 import mosek
 import mosek.fusion as mf
 import numpy as np
 from numpy.typing import NDArray
 
-from pymosek._problem import Problem, Vector, align, labelled
-from pymosek.constraint import Cash, Constraint, _homogeneous
+from pymosek._problem import Gradient, Limit, Problem, Vector, align, labelled
+from pymosek.constraint import Cash, Constraint, Custom, _homogeneous
 from pymosek.errors import LicenseError, OptimizationError
 from pymosek.objective import MaximizeSharpe, MeanVariance, Objective, Penalized
 from pymosek.risk import FactorRiskModel, RiskModel, RobustFactorRiskModel
@@ -38,6 +38,15 @@ _INFEASIBLE = frozenset(
 
 #: Below this relative size the scale ``z`` of a homogenised problem counts as zero.
 _SCALE_TOLERANCE = 1e-7
+
+#: A certificate entry counts if it is at least this fraction of the largest one.
+_CERTIFICATE_SHARE = 1e-6
+
+#: ``(period, position in Problem.applied)``: one applied constraint of one period.
+_Key = tuple[int, int]
+
+#: Called once a continuous solve proved infeasibility: the reason and the conflicting constraints.
+_Diagnose = Callable[[], tuple[str, tuple[Constraint, ...]]]
 
 _LICENSE_HELP = "point MOSEKLM_LICENSE_FILE at your mosek.lic, or place the file at ~/mosek/mosek.lic"
 
@@ -82,6 +91,24 @@ class PortfolioResult:
             (``constraint.MaxPositions``, ``constraint.MinPosition``); ``None`` otherwise.
         sharpe_ratio: ``(mu - risk_free)' w / volatility`` for ``objective.MaximizeSharpe``;
             ``None`` otherwise.
+        shadow_prices: What each limit costs: the gain in the optimal objective per unit
+            of relaxing it, ``{constraint: price}`` keyed by the constraint's repr (a
+            repeated repr gets `` (2)``, `` (3)``, ...). A limit is relaxed by raising
+            an upper bound and lowering a lower one; for an equality (a budget) the price
+            is per unit increase of its total and may be negative. The gain is in the
+            objective's own units (volatility for ``MinimizeRisk``, ``mu'w - (gamma/2)
+            w' Sigma w`` for ``MeanVariance``) and zero for a limit that does not bind.
+            The price is a float for a single limit, or ``{label: float}`` for one per
+            asset, group or factor (``LongOnly``, ``PositionBounds``, ``GroupLimits``,
+            ``exposure_bounds``). ``frontier``'s swept volatility cap appears as
+            ``"frontier max_volatility"``, a plan's ``terminal_weights`` in its last
+            period. Constraints without a limit of their own (``Cash`` without bounds,
+            ``Custom``) have no entry. ``None`` for problems with integer variables,
+            which have no duals, for ``risk_budgeting``, and for
+            ``objective.MaximizeSharpe``, whose rows are rescaled by the homogenisation.
+        attribution: For a plain ``MeanVariance`` objective, how each constraint moved
+            the portfolio away from the unconstrained optimum; see :class:`Attribution`.
+            ``None`` otherwise.
 
     """
 
@@ -97,6 +124,51 @@ class PortfolioResult:
     status: str = "optimal"
     mip_gap: float | None = None
     sharpe_ratio: float | None = None
+    shadow_prices: dict[str, float | dict[Hashable, float]] | None = None
+    attribution: Attribution | None = None
+
+
+@dataclass(frozen=True)
+class Attribution:
+    """How each constraint moved a ``MeanVariance`` portfolio (MOSEK Modeling Cookbook, section 8.5.2).
+
+    Without constraints, ``mu'w - (gamma/2) w' Sigma w`` is maximised by
+    ``w_hat = Sigma^-1 mu / gamma``. With them, the optimality conditions give
+    ``w* = w_hat - Sigma^-1 sum_k y_k grad g_k(w*) / gamma``, where ``g_k(w) <= b_k``
+    (or ``>=``, ``=``) are the limits and ``y_k = d(objective) / d(b_k)`` their duals.
+    Each constraint's term is its contribution: ``unconstrained`` plus every
+    contribution plus ``residual`` is the optimal portfolio, and a limit that does not
+    bind contributes zero. ``residual`` is what the solver's tolerances leave over: at
+    MOSEK's default interior-point tolerances it is of order ``1e-5`` (the weights are
+    only that accurate), and it shrinks as they are tightened.
+
+    Reported only when every constraint is a function of the weights alone that the
+    library can differentiate: ``LongOnly``, the budgets (``Budget``,
+    ``FullyInvested``, ``CashNeutral``), ``Cash``, ``PositionBounds``, ``GroupLimits``,
+    ``BetaBounds``, ``MinReturn`` without uncertainty, ``max_volatility``,
+    ``max_tracking_error`` and ``exposure_bounds``; for the plain ``MeanVariance``
+    objective (no penalties, no uncertainty) of a single-period problem whose risk model
+    has a positive definite covariance and is not a ``RobustFactorRiskModel``.
+
+    Attributes:
+        unconstrained: ``w_hat`` as ``{asset: weight}``.
+        contributions: ``{constraint: {asset: weight}}``, keyed like
+            ``PortfolioResult.shadow_prices``.
+        residual: ``w* - unconstrained - sum(contributions)`` as ``{asset: weight}``.
+
+    """
+
+    unconstrained: dict[Hashable, float]
+    contributions: dict[str, dict[Hashable, float]]
+    residual: dict[Hashable, float]
+
+
+#: The owner of ``frontier``'s swept volatility cap, as shadow prices name it.
+_FRONTIER_CAP = "frontier max_volatility"
+
+#: Constraints whose limits are differentiable functions of the weights: their
+#: ``Limit.gradient`` is set. ``Custom`` adds rows the library cannot see.
+_UNATTRIBUTABLE = (Custom,)
 
 
 @dataclass(frozen=True)
@@ -175,7 +247,9 @@ def optimize(
     with mf.Model("pymosek") as model:
         problem = _build(model, risk_model, objective, constraints, initial_weights)
         options.apply(model)
-        solution = _solved_weights(model, problem, options=options)
+        check = _rebuilt(risk_model, objective, initial_weights, options)
+        diagnose = _diagnosis(model, [problem], lambda keys: check([problem.applied[i] for _, i in keys]))
+        solution = _solved_weights(model, problem, options=options, diagnose=diagnose)
         return _result(risk_model, objective, solution, problem)
 
 
@@ -247,7 +321,11 @@ def frontier(
         results = []
         for value in values:
             parameter.setValue(value)
-            solution = _solved_weights(model, problem, f" at {name}={value:g}", options)
+            check = _rebuilt(risk_model, objective, initial_weights, options, (name, value))
+            diagnose = _diagnosis(
+                model, [problem], lambda keys, check=check: check([problem.applied[i] for _, i in keys])
+            )
+            solution = _solved_weights(model, problem, f" at {name}={value:g}", options, diagnose)
             results.append(_result(risk_model, objective, solution, problem))
         return results
 
@@ -448,11 +526,9 @@ def _build(
     if isinstance(objective, MaximizeSharpe):
         _homogenise(problem, objective, constraints)
     if "max_volatility" in problem.parameters:
-        problem.cap_volatility(problem.parameters["max_volatility"])
-    # The cash position must exist before any budget constraint counts it, and the integer
-    # constraints come last, once LongOnly and PositionBounds have declared their bounds.
-    for item in sorted(constraints, key=lambda item: item._stage):
-        item._apply(problem)
+        with problem.owned_by(_FRONTIER_CAP):
+            problem.cap_volatility(problem.parameters["max_volatility"])
+    problem.apply(constraints)
     objective._apply(problem)
     return problem
 
@@ -510,13 +586,124 @@ class _Solution:
 _DEFAULT_OPTIONS = _SolverOptions()
 
 
+def _rebuilt(
+    risk_model: RiskModel,
+    objective: Objective,
+    initial_weights: Vector | None,
+    options: _SolverOptions,
+    sweep: tuple[str, float] | None = None,
+) -> Callable[[list[Constraint]], bool]:
+    """A test whether the problem with only the given constraints is still infeasible.
+
+    It builds and solves a fresh model (with ``frontier``'s swept value fixed, if any).
+    A subset that can't even be built (``SelfFinancing`` without its ``Cash``, say)
+    does not count as infeasible.
+    """
+
+    def infeasible(constraints: list[Constraint]) -> bool:
+        """Solve with only ``constraints``; True if MOSEK proves them infeasible."""
+        with mf.Model("pymosek-diagnosis") as model:
+            parameters = {}
+            if sweep is not None:
+                parameters[sweep[0]] = model.parameter(sweep[0])
+                parameters[sweep[0]].setValue(sweep[1])
+            try:
+                _build(model, risk_model, objective, constraints, initial_weights, parameters)
+            except (TypeError, ValueError):
+                return False
+            options.apply(model)
+            _solve(model)
+            return model.getProblemStatus() in _INFEASIBLE
+
+    return infeasible
+
+
+def _certificate_owners(model: mf.Model, problems: Sequence[Problem]) -> list[tuple[int, object]]:
+    """``(period, owner)`` of every limit with a material entry in MOSEK's infeasibility certificate.
+
+    The certificate is a combination of the constraints that proves they can't all
+    hold (Farkas' lemma; MOSEK Modeling Cookbook, sections 2.3 and 8.2); the limits it
+    uses are the candidates. Only limit rows count: the rows that define helper
+    variables can always be satisfied on their own.
+    """
+    if model.getDualSolutionStatus() != mf.SolutionStatus.Certificate:
+        return []
+    model.acceptedSolutionStatus(mf.AccSolutionStatus.Certificate)
+    sizes = [
+        (t, limit.owner, float(np.max(np.abs(limit.constraint.dual()), initial=0.0)))
+        for t, problem in enumerate(problems)
+        for limit in problem.limits
+    ]
+    largest = max((size for *_, size in sizes), default=0.0)
+    owners: list[tuple[int, object]] = []
+    for t, owner, size in sizes:
+        if size > _CERTIFICATE_SHARE * largest and not any(t == u and owner is other for u, other in owners):
+            owners.append((t, owner))
+    return owners
+
+
+def _irreducible(keys: list[_Key], candidates: list[_Key], infeasible: Callable[[list[_Key]], bool]) -> list[_Key]:
+    """Shrink ``candidates`` to a conflicting set from which no constraint can be dropped.
+
+    A deletion filter: drop each constraint in turn and keep it out if the rest stays
+    infeasible. If the candidates are not infeasible on their own (the certificate also
+    used rows the library cannot see, a ``Custom`` constraint's), start from ``keys``.
+    """
+    chosen = candidates
+    if not infeasible(chosen):
+        chosen = keys
+        if not infeasible(chosen):
+            return []
+    for key in list(chosen):
+        rest = [other for other in chosen if other != key]
+        if infeasible(rest):
+            chosen = rest
+    return chosen
+
+
+def _diagnosis(model: mf.Model, problems: Sequence[Problem], infeasible: Callable[[list[_Key]], bool]) -> _Diagnose:
+    """Explain an infeasible ``model``: which constraints (of which period) conflict.
+
+    Returns a function, called only once the solve has failed, that gives the reason
+    for the error message and the conflicting constraints.
+    """
+
+    def diagnose() -> tuple[str, tuple[Constraint, ...]]:
+        """Name the conflicting constraints, from the certificate and re-solves without each."""
+        owners = _certificate_owners(model, problems)
+        keys = [(t, i) for t, problem in enumerate(problems) for i in range(len(problem.applied))]
+        candidates = [(t, i) for t, owner in owners for i, item in enumerate(problems[t].applied) if item is owner]
+        internal = list(dict.fromkeys(owner for _, owner in owners if isinstance(owner, str)))
+        chosen = _irreducible(keys, candidates, infeasible)
+        period = len(problems) > 1
+        names = [f"{f'period {t}: ' if period else ''}{problems[t].applied[i]!r}" for t, i in chosen]
+        # By identity: constraints with dict or array fields are not hashable. A plan may
+        # name the same constraint object in several periods; report it once.
+        unique = {id(problems[t].applied[i]): problems[t].applied[i] for t, i in chosen}
+        conflicting = tuple(unique.values())
+        if not names and not internal:
+            return _STATUS_MESSAGES[mf.ProblemStatus.PrimalInfeasible], ()
+        parts = names + [f"the {name}" for name in internal]
+        listed = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
+        verb = "cannot be met" if len(parts) == 1 else "conflict"
+        return f"the constraints are infeasible: {listed} {verb}", conflicting
+
+    return diagnose
+
+
 def _solved_weights(
-    model: mf.Model, problem: Problem, where: str = "", options: _SolverOptions = _DEFAULT_OPTIONS
+    model: mf.Model,
+    problem: Problem,
+    where: str = "",
+    options: _SolverOptions = _DEFAULT_OPTIONS,
+    diagnose: _Diagnose | None = None,
 ) -> _Solution:
     """Solve ``model`` and return its solution, or raise :class:`OptimizationError`.
 
     A problem with integer variables that stops (at a time limit, say) with a feasible
-    but unproven solution is accepted only with ``options.accept_feasible``.
+    but unproven solution is accepted only with ``options.accept_feasible``. When a
+    continuous problem is proven infeasible, ``diagnose`` names the conflicting
+    constraints.
     """
     _solve(model)
     integer = model.getTask().getnumintvar() > 0
@@ -540,10 +727,15 @@ def _solved_weights(
         reason = problem.infeasible_reason
     if status == mf.ProblemStatus.Unknown and options.time_limit is not None:
         reason = f"the solver found no solution within time_limit={options.time_limit:g}s; raise time_limit"
+    conflicting: tuple[Constraint, ...] = ()
+    # A homogenised (Sharpe) problem sets its own reason: there, "infeasible" may also
+    # mean that no portfolio beats the risk-free rate, so no conflict is named.
+    if status in _INFEASIBLE and not integer and diagnose is not None and problem.infeasible_reason is None:
+        reason, conflicting = diagnose()
     if status in _INFEASIBLE and problem.hints():
         reason = "; ".join((reason, *problem.hints()))
     msg = f"No optimal portfolio{where}: {reason}."
-    raise OptimizationError(msg)
+    raise OptimizationError(msg, conflicting)
 
 
 def _result(
@@ -582,4 +774,79 @@ def _result(
         status=solution.status,
         mip_gap=solution.mip_gap,
         sharpe_ratio=sharpe_ratio,
+        shadow_prices=_shadow_prices(problem, solution) if objective is not None and problem.scale is None else None,
+        attribution=_attribution(risk_model, objective, solution, problem),
     )
+
+
+def _owner_keys(limits: list[Limit]) -> dict[int, str]:
+    """A unique name per owner of ``limits`` (by ``id``): its repr, numbered if repeated."""
+    keys: dict[int, str] = {}
+    seen: dict[str, int] = {}
+    for limit in limits:
+        if id(limit.owner) in keys:
+            continue
+        name = limit.owner if isinstance(limit.owner, str) else repr(limit.owner)
+        seen[name] = seen.get(name, 0) + 1
+        keys[id(limit.owner)] = name if seen[name] == 1 else f"{name} ({seen[name]})"
+    return keys
+
+
+def _shadow_prices(problem: Problem, solution: _Solution) -> dict[str, float | dict[Hashable, float]] | None:
+    """Each owner's gain per unit relaxation, summed over its rows by label; ``None`` with integers."""
+    if solution.mip_gap is not None or problem.maximizes is None:
+        return None
+    keys = _owner_keys(problem.limits)
+    scalars: dict[str, float] = {}
+    labelled_prices: dict[str, dict[Hashable, float]] = {}
+    for limit in problem.limits:
+        key = keys[id(limit.owner)]
+        gain = limit.improvement(problem.maximizes)
+        if limit.labels is None:
+            scalars[key] = scalars.get(key, 0.0) + float(gain.sum())
+        else:
+            prices = labelled_prices.setdefault(key, {})
+            for label, value in zip(limit.labels, gain, strict=True):
+                prices[label] = prices.get(label, 0.0) + float(value)
+    return {
+        key: labelled_prices[key] if key in labelled_prices else scalars[key] for key in dict.fromkeys(keys.values())
+    }
+
+
+def _attribution(
+    risk_model: RiskModel, objective: Objective | None, solution: _Solution, problem: Problem
+) -> Attribution | None:
+    """The :class:`Attribution` of a plain ``MeanVariance`` portfolio, or ``None`` where it does not apply."""
+    if (
+        type(objective) is not MeanVariance
+        or objective.uncertainty is not None
+        or solution.mip_gap is not None
+        or problem.suffix
+        or isinstance(risk_model, RobustFactorRiskModel)
+        or any(isinstance(item, _UNATTRIBUTABLE) for item in problem.applied)
+        or any(limit.gradient is None for limit in problem.limits)
+    ):
+        return None
+    covariance = risk_model.covariance()
+    try:
+        np.linalg.cholesky(covariance)
+    except np.linalg.LinAlgError:
+        return None
+    swept = problem.parameters.get("risk_aversion")
+    gamma = float(objective.risk_aversion) if swept is None else float(np.asarray(swept.getValue()).ravel()[0])
+    mu = align(objective.expected_returns, risk_model.assets, "expected_returns")
+    w = solution.weights
+    keys = _owner_keys(problem.limits)
+    pulls: dict[str, NDArray[np.float64]] = {}
+    for limit in problem.limits:
+        gradient = cast("Gradient", limit.gradient)(w)
+        key = keys[id(limit.owner)]
+        pulls[key] = pulls.get(key, np.zeros_like(w)) + gradient.T @ limit.sensitivity()
+    unconstrained = np.asarray(np.linalg.solve(covariance, mu), dtype=np.float64) / gamma
+    moves = {
+        key: -np.asarray(np.linalg.solve(covariance, pull), dtype=np.float64) / gamma for key, pull in pulls.items()
+    }
+    residual = w - unconstrained - sum(moves.values(), np.zeros_like(w))
+    assets = risk_model.assets
+    contributions = {key: labelled(move, assets) for key, move in moves.items()}
+    return Attribution(labelled(unconstrained, assets), contributions, labelled(residual, assets))

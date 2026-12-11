@@ -14,6 +14,8 @@ from pymosek import constraint, objective, optimize, risk, uncertainty
 
 ::: pymosek.optimizer.PortfolioResult
 
+::: pymosek.optimizer.Attribution
+
 ## Multi-period planning
 
 ::: pymosek.multiperiod

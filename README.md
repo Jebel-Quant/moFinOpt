@@ -107,9 +107,23 @@ reports `turnover`; with `constraint.Cash`, the `cash` position; with
 `constraint.SelfFinancing`, the `trading_cost` paid; with `objective.MaximizeSharpe`,
 the `sharpe_ratio`. If no optimal portfolio exists,
 `optimize` raises `OptimizationError` and says why (for example, infeasible
-constraints, or a missing risk limit). A missing or expired MOSEK license raises
+constraints, or a missing risk limit). For infeasible constraints it names the ones
+that conflict, a set from which none can be dropped, and lists them in the error's
+`conflicting` attribute: MOSEK's infeasibility certificate proposes them, and
+re-solving without each one confirms it. A missing or expired MOSEK license raises
 `LicenseError`, a subclass of `OptimizationError`, which says where MOSEK looks for
 `mosek.lic`.
+
+#### What the constraints cost
+
+Every continuous result carries `shadow_prices`: for each limit, how much the
+optimal objective would gain per unit of relaxing it (raising an upper limit,
+lowering a lower one), keyed by the constraint's repr. A limit that does not bind
+costs nothing; `LongOnly`, `PositionBounds`, `GroupLimits` and `exposure_bounds`
+are priced per asset, group or factor. For a plain `MeanVariance` objective,
+`attribution` goes one step further (MOSEK Modeling Cookbook, section 8.5.2): it
+splits the optimal weights into the unconstrained optimum `Sigma^-1 mu / gamma`
+and one move per constraint. Both are `None` for problems with integer variables.
 
 #### Solver settings
 

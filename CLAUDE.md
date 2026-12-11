@@ -217,6 +217,9 @@ docs/             # MkDocs sources; docs/index.md includes README.md
                   #   and figures/*.dat (TikZ `plot file`: pgfplots is not in TeX Live basic); the test reruns it
                   #   and compares (±1 in the last digit, 5e-4 for figures) and checks every number is quoted;
                   #   rerun build_numbers.py after changing an example; `make introduction` builds the PDF
+                  #   both books: `make books` compiles introduction + companion with tectonic beside their sources
+                  #   (gitignored there); the BOOK build does the same in .github/actions/rhiza-setup (rhiza's book job
+                  #   compiles only docs/paper), so the site publishes them; mkdocs.yml's nav and the README link them
 examples/         # compare_factor_formulations.py: size + timing of both factor formulations (needs a license)
                   # frontier_timing.py: optimize per point vs one frontier() call (needs a license)
                   # min_variance.py: model-agnostic min-variance, incl. a user-defined RiskModel subclass

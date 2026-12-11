@@ -2,16 +2,17 @@
 
 A Pythonic interface to the MOSEK optimization solver.
 
-[![Release](https://img.shields.io/github/v/release/Jebel-Quant/moFinOpt?sort=semver)](https://github.com/Jebel-Quant/moFinOpt/releases)
+[![PyPI](https://img.shields.io/pypi/v/mofinopt?logo=pypi&logoColor=white)](https://pypi.org/project/mofinopt/)
 
-[![rhiza v1.14.2](https://img.shields.io/badge/rhiza-v1.14.2-blue)](https://github.com/jebel-quant/rhiza/releases/tag/v1.14.2)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Python versions](https://img.shields.io/badge/Python-3.11%20%E2%80%A2%203.12%20%E2%80%A2%203.13%20%E2%80%A2%203.14-blue?logo=python)](https://www.python.org/)
 [![CI](https://github.com/Jebel-Quant/moFinOpt/actions/workflows/rhiza_ci.yml/badge.svg?event=push)](https://github.com/Jebel-Quant/moFinOpt/actions/workflows/rhiza_ci.yml)
+[![Coverage](https://jebel-quant.github.io/moFinOpt/coverage-badge.svg)](https://jebel-quant.github.io/moFinOpt/reports/html-coverage/)
 [![Code style: ruff](https://img.shields.io/badge/code%20style-ruff-000000.svg?logo=ruff)](https://github.com/astral-sh/ruff)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
 [![CodeFactor](https://www.codefactor.io/repository/github/Jebel-Quant/moFinOpt/badge)](https://www.codefactor.io/repository/github/Jebel-Quant/moFinOpt)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Jebel-Quant/moFinOpt/badge)](https://scorecard.dev/viewer/?uri=github.com/Jebel-Quant/moFinOpt)
+[![Rhiza](https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fjebel-quant%2FmoFinOpt%2Fmain%2F.rhiza%2Ftemplate.yml&query=%24.ref&label=rhiza)](https://github.com/jebel-quant/rhiza)
 
 ## Installation
 
@@ -337,6 +338,15 @@ with the conic background in the
 [Modeling Cookbook](https://docs.mosek.com/modeling-cookbook/index.html).
 `docs/guide.md` (the "MOSEK guide" page of the docs site) maps each cookbook chapter to
 the moFinOpt feature that implements it, and lists the chapters not covered yet.
+
+Two books come with the [docs site](https://jebel-quant.github.io/moFinOpt/):
+
+- [*Optimising Portfolios*](https://jebel-quant.github.io/moFinOpt/introduction/introduction.pdf)
+  (PDF, about 55 pages): an introduction to portfolio optimisation through moFinOpt, for
+  readers who know Python and some statistics but not optimisation.
+- [*Cookbook companion*](https://jebel-quant.github.io/moFinOpt/companion/companion.pdf)
+  (PDF): MOSEK's Portfolio Cookbook chapter by chapter, each model in MOSEK Fusion and in
+  moFinOpt side by side.
 
 ## Development
 

@@ -23,7 +23,7 @@ with app.setup:
     import pandas as pd
     import plotly.graph_objects as go
 
-    from pymosek import constraint, objective, optimize, risk
+    from pymosek import constraint, estimate, objective, optimize, risk
 
     # Cookbook, section 2.4: expected returns and covariance of eight US stocks.
     ASSETS = [f"S{i}" for i in range(1, 9)]
@@ -48,17 +48,20 @@ def intro():
     """Introduce the notebook."""
     mo.md(
         r"""
-        # Portfolio Cookbook, chapter 4: limiting estimation error with constraints
+        # Portfolio Cookbook, chapter 4: shrinking the mean and limiting estimation error with constraints
 
         Chapter 4 of the
         [MOSEK Portfolio Optimization Cookbook](https://docs.mosek.com/portfolio-cookbook/estimationerror.html)
         deals with the error in $\hat\mu$ and $\hat\Sigma$. Most of the chapter is
-        about estimators: Black-Litterman, James-Stein and Jorion shrinkage of the
-        mean, Ledoit-Wolf shrinkage, de-noising, and resampling and clustering
-        methods. pyMosek takes $\mu$ and $\Sigma$ as given, so for those you shrink
-        the inputs yourself and pass the result to `risk.SampleCovariance`.
+        about estimators. `pymosek.estimate` has those for the mean (section 4.1:
+        `james_stein`, `jorion`, `black_litterman` with `implied_returns`) and for the
+        covariance (section 4.2: `ledoit_wolf`, `oas`, `nonlinear_shrinkage`,
+        `denoise`); the covariance estimators are compared in the
+        `covariance_estimation` notebook. The resampling and clustering methods of
+        section 4.4 are not covered.
 
-        This notebook covers the one section that changes the optimization problem,
+        This notebook first repeats the cookbook's James-Stein step (section 4.5), then
+        covers the section that changes the optimization problem,
         **4.3 Using constraints**. Problem (4.8) bounds a norm of the weights:
 
         $$
@@ -75,6 +78,76 @@ def intro():
         All problems use $\delta = 2$ and the cookbook's section 2.4 data.
         """
     )
+
+
+@app.cell
+def mean_intro():
+    """Shrinking the mean (sections 4.1 and 4.5)."""
+    mo.md(
+        r"""
+        ## Shrinking the mean: James-Stein does nothing here
+
+        Section 4.5 applies the James-Stein estimator to the weekly returns of the eight
+        stocks, with the Ledoit-Wolf covariance and the mean of means as the target:
+
+        $$
+        \mu_\mathrm{JS} = b + (1 - \alpha)(\hat\mu - b), \qquad
+        \alpha = \frac{\tilde N - 3}{T\,(\hat\mu - b)^\top \Sigma^{-1} (\hat\mu - b)}, \qquad
+        \tilde N = \frac{\operatorname{tr}\Sigma}{\lambda_\max(\Sigma)} .
+        $$
+
+        It finds no improvement over the sample mean, because the effective dimension
+        $\tilde N$ is too low: one eigenvalue dominates. The cookbook prints the
+        eigenvalues, so the first check uses them directly. The cookbook's price data
+        isn't shipped here, so the second check draws five years of weekly returns from
+        the section 2.4 $\mu$ and $\Sigma$ (seeded) and runs `estimate.james_stein`,
+        which returns the sample mean with `shrinkage` 0. Jorion's estimator
+        (`estimate.jorion`) doesn't depend on $\tilde N$, so it does shrink.
+        """
+    )
+
+
+@app.cell
+def mean_shrinkage():
+    """James-Stein leaves the sample mean unchanged; Jorion shrinks it."""
+    # Section 4.5's eigenvalues of the Ledoit-Wolf covariance, as printed.
+    _printed = 1e-3 * np.array([0.3699, 0.4618, 0.4764, 0.5965, 0.6909, 0.9363, 1.0879, 4.4732])
+    printed_n_eff = _printed.sum() / _printed.max()
+    assert printed_n_eff < 3.0, printed_n_eff  # N_eff - 3 < 0: alpha = 0, no shrinkage
+
+    _weeks = 260
+    _rng = np.random.default_rng(0)
+    weekly = _rng.multivariate_normal(np.array(list(MU.values())) / 52, SIGMA / 52, size=_weeks)
+    _covariance = estimate.ledoit_wolf(weekly, assets=ASSETS)
+    js = estimate.james_stein(weekly, covariance=_covariance, assets=ASSETS)
+    jorion = estimate.jorion(weekly, assets=ASSETS)
+    _sample_mean = weekly.mean(axis=0)
+    assert js.effective_dimension is not None
+    assert js.effective_dimension < 3.0
+    assert js.shrinkage == 0.0
+    assert np.allclose(js.vector, _sample_mean, rtol=1e-12, atol=0.0)
+    assert jorion.shrinkage is not None
+    assert 0.0 < jorion.shrinkage < 1.0
+    mean_table = pd.DataFrame(
+        {
+            "sample mean": 52 * _sample_mean,
+            "James-Stein": 52 * js.vector,
+            "Jorion": 52 * jorion.vector,
+            "section 2.4 mu": list(MU.values()),
+        },
+        index=ASSETS,
+    )
+    mo.vstack(
+        [
+            mo.md(
+                f"Printed eigenvalues: $\\tilde N$ = {printed_n_eff:.2f}. Simulated returns: "
+                f"$\\tilde N$ = {js.effective_dimension:.2f}, James-Stein shrinkage {js.shrinkage:g}, "
+                f"Jorion shrinkage {jorion.shrinkage:.2f}. Annualised (x 52):"
+            ),
+            mean_table.round(3),
+        ]
+    )
+    return
 
 
 @app.cell

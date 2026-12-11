@@ -157,17 +157,14 @@ table { font-family: 'Inter', Arial, sans-serif; font-size: 28px; color: var(--i
 #outlook .card-release p { color: var(--navy); }
 #outlook .release-code { font-family: 'JetBrains Mono', 'Courier New', monospace; font-size: 28px; }
 
-#dreams .dream-row { display: flex; align-items: center; gap: 24px; margin-top: 40px; }
-#dreams .dream-card { flex: 1; background: var(--navy); border-radius: 24px; padding: 40px; display: flex; flex-direction: column; gap: 12px; color: var(--paper); }
+#dreams .dream-row { display: flex; align-items: center; gap: 16px; margin-top: 40px; }
+#dreams .dream-card { flex: 1; background: var(--navy); border-radius: 24px; padding: 32px; display: flex; flex-direction: column; gap: 12px; color: var(--paper); }
 #dreams .dream-card p { color: var(--body-dark); }
 #dreams .dream-card .dream-step { font-size: 24px; font-weight: 600; letter-spacing: 3px; text-transform: uppercase; color: var(--accent); }
 #dreams .dream-core { background: var(--paper); color: var(--navy); }
 #dreams .dream-core p { color: var(--body); }
-#dreams .dream-arrow { width: 80px; color: var(--navy); border-width: 6px; }
+#dreams .dream-arrow { width: 56px; color: var(--navy); border-width: 6px; }
 #dreams .dream-platform { align-self: center; margin-top: 24px; font-family: 'Space Grotesk', Georgia, sans-serif; font-size: 48px; font-weight: 700; color: var(--navy); border: 6px solid var(--navy); border-radius: 999px; padding: 20px 56px; }
-#dreams .dream-row { gap: 16px; }
-#dreams .dream-card { padding: 32px; }
-#dreams .dream-arrow { width: 56px; }
 .cla-card { background: var(--navy); border-radius: 16px; padding: 32px; display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .cla-card .cla-title { font-family: 'Space Grotesk', Georgia, sans-serif; font-size: 32px; font-weight: 700; color: var(--paper); }
 .cla-card .cla-body { font-size: 24px; color: var(--body-dark); }

@@ -82,9 +82,11 @@ src/pymosek/      # the package (src layout)
                   #   and re-solves with the value as a Fusion parameter (Problem.parameters).
                   #   Both take time_limit= (s, optimizerMaxTime), mip_gap= (mioTolRelGap) and accept_feasible=;
                   #   results carry status ("optimal" | "feasible") and mip_gap (None without integer variables).
-                  #   risk_budgeting(risk_model, budgets=None): long-only risk parity / budgeting (ch. 9.3.2,
+                  #   risk_budgeting(risk_model, budgets=None, *, signs=None): risk parity / budgeting (ch. 9.3.2,
                   #   Problem.log_weights exp cones); its own function, since constraints break the budgets;
-                  #   _polish adds Newton steps so contributions match to machine precision
+                  #   signs=+1/-1 per asset solves in that orthant (Problem.log_abs_weights, gross exposure 1),
+                  #   signs="auto" lets binaries pick it (9.3.3, position_indicator, big-M sqrt(1/(kappa lambda_min)),
+                  #   first asset long); _polish adds Newton steps (on s*w) so contributions match to machine precision
   _problem.py     # internal Fusion context: weights, current holdings, cash, cached gross/trade_size/trade_parts/
                   #   risk_vector/volatility/variance, absolute/squared_norm/power_of_abs helpers, label alignment
   errors.py       # OptimizationError; LicenseError (subclass) when MOSEK can't check out a license

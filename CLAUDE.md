@@ -53,8 +53,12 @@ src/pymosek/      # the package (src layout)
   estimate.py     # T x n returns -> risk model, numpy only: sample, ledoit_wolf (identity / constant_correlation /
                   #   single_factor targets, 1/T as in the papers) and oas return ShrunkCovariance (a SampleCovariance
                   #   with .shrinkage, .target); pca_factor_model(returns, k) -> FactorRiskModel (ch. 4.2.1, 5.2.2)
-                  #   nearest_psd(matrix, correlation=False) -> array: eigenvalue clipping, or Higham's
-                  #   alternating projections (Dykstra) for the nearest correlation matrix
+                  #   nearest_psd(matrix, correlation=False, min_eigenvalue=0) -> array: eigenvalue clipping (at the
+                  #   floor), or Higham's alternating projections (Dykstra) for the nearest correlation matrix, the PSD
+                  #   step clipping at the floor (< 1 there); condition_regularized(returns, max_condition) ->
+                  #   ConditionedCovariance (.max_condition, .eigenvalue_bounds): ML covariance with cond <= kappa
+                  #   (Won et al. 2013), sample eigenvalues clipped to [u, kappa u], u exact per piece; numpy only,
+                  #   tests compare with Fusion SDPs (Modeling Cookbook 6.2.2/6.2.3/6.3.1); graphical lasso left out (#114)
                   #   ewma(returns, halflife) and iewma(returns, vol_hl, cor_hl, clip=4.2) -> SampleCovariance:
                   #   weights beta^(T-1-t) normalised to sum 1, not demeaned (RiskMetrics; Johansson et al. 2023);
                   #   iewma standardises by the previous period's EWMA vols. cm_iewma(returns, halflife_pairs, window=10) ->

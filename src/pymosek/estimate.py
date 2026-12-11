@@ -25,13 +25,16 @@ weight recent periods more, so the estimate follows changing volatility;
 maximum likelihood.
 
 ``nearest_psd(matrix)`` repairs a covariance or correlation matrix that is not positive
-semi-definite, for example one assembled from pairwise estimates.
+semi-definite, for example one assembled from pairwise estimates; ``min_eigenvalue=``
+also keeps it well conditioned. ``condition_regularized(returns, max_condition)`` is the
+maximum-likelihood covariance with a bounded condition number.
 ``nonlinear_shrinkage`` and ``denoise`` clean each eigenvalue rather than shrinking towards
 one target (section 4.2.2).
 """
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Hashable, Iterable
 from typing import TYPE_CHECKING, cast
 
@@ -615,13 +618,34 @@ _MAX_ITERATIONS = 10_000
 _TOLERANCE = 1e-14
 
 
-def _psd_part(matrix: NDArray[np.float64]) -> NDArray[np.float64]:
-    """Nearest PSD matrix to a symmetric ``matrix``: clip its negative eigenvalues to zero."""
+def _psd_part(matrix: NDArray[np.float64], floor: float = 0.0) -> NDArray[np.float64]:
+    """Nearest matrix to a symmetric ``matrix`` with eigenvalues at least ``floor``: clip them there."""
     eigenvalues, eigenvectors = np.linalg.eigh(matrix)
-    return (eigenvectors * np.clip(eigenvalues, 0.0, None)) @ eigenvectors.T
+    return (eigenvectors * np.clip(eigenvalues, floor, None)) @ eigenvectors.T
 
 
-def nearest_psd(matrix: ArrayLike, *, correlation: bool = False) -> NDArray[np.float64]:
+def _check_min_eigenvalue(min_eigenvalue: float, correlation: bool) -> float:
+    """Check the eigenvalue floor of :func:`nearest_psd`.
+
+    Raises:
+        ValueError: If it is negative or not finite, or at least 1 for a correlation
+            matrix, whose eigenvalues average 1 (a floor of 1 forces the identity).
+
+    """
+    floor = float(min_eigenvalue)
+    if not np.isfinite(floor) or floor < 0.0:
+        msg = f"nearest_psd: min_eigenvalue must be finite and non-negative, got {min_eigenvalue!r}"
+        raise ValueError(msg)
+    if correlation and floor >= 1.0:
+        msg = (
+            f"nearest_psd: min_eigenvalue must be below 1 for a correlation matrix, got {min_eigenvalue!r} "
+            "(its eigenvalues average 1, so a floor of 1 leaves only the identity)"
+        )
+        raise ValueError(msg)
+    return floor
+
+
+def nearest_psd(matrix: ArrayLike, *, correlation: bool = False, min_eigenvalue: float = 0.0) -> NDArray[np.float64]:
     """The nearest positive semi-definite matrix, in the Frobenius norm.
 
     A covariance assembled from pairwise or missing-data estimates is often not
@@ -634,6 +658,13 @@ def nearest_psd(matrix: ArrayLike, *, correlation: bool = False) -> NDArray[np.f
       by Higham's alternating projections with Dykstra's correction (N. J. Higham,
       *Computing the nearest correlation matrix*, IMA J. Numer. Anal. 22(3), 2002).
       To repair a covariance this way, convert it to correlations first and scale back.
+
+    ``min_eigenvalue`` asks for more than PSD: every eigenvalue at least that floor, so
+    the result is well conditioned and can be inverted safely (MOSEK Modeling Cookbook,
+    section 6.3.1, with ``X >= gamma I``). Without a unit diagonal, the eigenvalues are
+    clipped at the floor instead of at zero; with one, the alternating projections
+    project onto that set. A correlation matrix's eigenvalues average 1, so the floor
+    must be below 1 there.
 
     A matrix that already qualifies comes back unchanged (as a symmetric copy).
 
@@ -648,12 +679,14 @@ def nearest_psd(matrix: ArrayLike, *, correlation: bool = False) -> NDArray[np.f
     Args:
         matrix: A square matrix of finite values.
         correlation: Also require a unit diagonal.
+        min_eigenvalue: The smallest eigenvalue allowed; the default 0 asks for PSD only.
 
     Returns:
-        The repaired matrix, symmetric and positive semi-definite.
+        The repaired matrix, symmetric, with every eigenvalue at least ``min_eigenvalue``.
 
     Raises:
-        ValueError: If ``matrix`` is not a finite square matrix, or the alternating
+        ValueError: If ``matrix`` is not a finite square matrix, ``min_eigenvalue`` is
+            negative (or at least 1 with ``correlation=True``), or the alternating
             projections do not converge.
 
     """
@@ -664,16 +697,17 @@ def nearest_psd(matrix: ArrayLike, *, correlation: bool = False) -> NDArray[np.f
     if not np.all(np.isfinite(a)):
         msg = "nearest_psd: matrix contains NaN or infinite values"
         raise ValueError(msg)
+    floor = _check_min_eigenvalue(min_eigenvalue, correlation)
     a = (a + a.T) / 2
-    is_psd = float(np.linalg.eigvalsh(a)[0]) >= 0.0
+    is_psd = float(np.linalg.eigvalsh(a)[0]) >= floor
     if not correlation:
-        return a if is_psd else _psd_part(a)
+        return a if is_psd else _psd_part(a, floor)
     if is_psd and np.all(np.diag(a) == 1.0):
         return a
     y, correction = a, np.zeros_like(a)
     for _ in range(_MAX_ITERATIONS):
         r = y - correction
-        x = _psd_part(r)
+        x = _psd_part(r, floor)
         correction = x - r
         y_next = x.copy()
         np.fill_diagonal(y_next, 1.0)
@@ -681,8 +715,9 @@ def nearest_psd(matrix: ArrayLike, *, correlation: bool = False) -> NDArray[np.f
         done = np.linalg.norm(y_next - y) <= _TOLERANCE * size and np.linalg.norm(y_next - x) <= _TOLERANCE * size
         y = y_next
         if done:
-            # x is PSD and its diagonal is within the tolerance of one; rescaling it
-            # gives an exact unit diagonal and keeps it PSD.
+            # x is PSD (eigenvalues at least the floor) and its diagonal is within the
+            # tolerance of one; rescaling it gives an exact unit diagonal and keeps it PSD,
+            # moving its eigenvalues by no more than that tolerance.
             scale = np.sqrt(np.diag(x))
             return x / np.outer(scale, scale)
     msg = f"nearest_psd: the alternating projections did not converge in {_MAX_ITERATIONS} iterations"
@@ -801,3 +836,131 @@ def denoise(returns: ArrayLike, assets: Iterable[Hashable] | None = None) -> Sam
     scale = np.sqrt(np.diag(cleaned))
     cleaned = cleaned / np.outer(scale, scale)
     return SampleCovariance(cleaned * np.outer(volatility, volatility), assets=names)
+
+
+class ConditionedCovariance(SampleCovariance):
+    """A covariance whose condition number is at most ``max_condition``.
+
+    Made by :func:`condition_regularized`. It is a :class:`~pymosek.risk.SampleCovariance`
+    with the bound and the eigenvalue interval it was clipped to attached.
+    """
+
+    def __init__(
+        self,
+        covariance: ArrayLike,
+        max_condition: float,
+        eigenvalue_bounds: tuple[float, float],
+        assets: Iterable[Hashable] | None = None,
+    ) -> None:
+        """Store the covariance and how it was made."""
+        super().__init__(covariance, assets)
+        self._max_condition = float(max_condition)
+        self._eigenvalue_bounds = (float(eigenvalue_bounds[0]), float(eigenvalue_bounds[1]))
+
+    @property
+    def max_condition(self) -> float:
+        """The bound ``kappa`` on ``lambda_max / lambda_min``."""
+        return self._max_condition
+
+    @property
+    def eigenvalue_bounds(self) -> tuple[float, float]:
+        """The interval ``(u, kappa u)`` the sample eigenvalues were clipped to."""
+        return self._eigenvalue_bounds
+
+
+def _negative_log_likelihood(lower: float, eigenvalues: NDArray[np.float64], kappa: float) -> float:
+    """``sum log l_i + d_i / l_i`` with ``l = clip(d, lower, kappa * lower)``, up to constants."""
+    clipped = np.clip(eigenvalues, lower, kappa * lower)
+    return float(np.sum(np.log(clipped) + eigenvalues / clipped))
+
+
+def _condition_lower_bound(eigenvalues: NDArray[np.float64], kappa: float) -> float:
+    """The lower eigenvalue bound ``u`` that maximises the likelihood under ``cond <= kappa``.
+
+    For a fixed ``u`` the best eigenvalues are the sample ones clipped to
+    ``[u, kappa u]``. Between consecutive breakpoints (the sample eigenvalues ``d_i``
+    and ``d_i / kappa``), the same eigenvalues are clipped from below (set ``A``) and
+    from above (set ``B``), and the objective is
+    ``(|A| + |B|) log u + (sum_A d + sum_B d / kappa) / u`` plus a constant, minimised
+    at ``u = (sum_A d + sum_B d / kappa) / (|A| + |B|)``. The objective is convex in
+    ``1 / u`` on each piece and continuously differentiable across them, so the best
+    of the pieces' minimisers is the global one (Won, Lim, Kim and Rajaratnam, 2013).
+
+    The caller has already returned when every eigenvalue fits a common interval, so on
+    every piece some eigenvalue is clipped (``|A| + |B| > 0``), and some eigenvalue is
+    positive, so every piece's minimiser is positive.
+    """
+    positive = eigenvalues[eigenvalues > 0.0]
+    breakpoints = np.unique(np.concatenate([positive, positive / kappa]))
+    edges = np.concatenate([[0.0], breakpoints, [np.inf]])
+    best_value, best_lower = np.inf, 0.0
+    for low, high in itertools.pairwise(edges):
+        inside = high / 2 if low == 0.0 else (2 * low if np.isinf(high) else (low + high) / 2)
+        below = eigenvalues < inside
+        above = eigenvalues > kappa * inside
+        count = int(below.sum() + above.sum())
+        lower = (eigenvalues[below].sum() + eigenvalues[above].sum() / kappa) / count
+        lower = min(max(lower, low), high)
+        value = _negative_log_likelihood(lower, eigenvalues, kappa)
+        if value < best_value:
+            best_value, best_lower = value, lower
+    return best_lower
+
+
+def condition_regularized(
+    returns: ArrayLike, max_condition: float, assets: Iterable[Hashable] | None = None
+) -> ConditionedCovariance:
+    """The maximum-likelihood covariance whose condition number is at most ``max_condition``.
+
+    Maximises the Gaussian log-likelihood ``-log det S - tr(S^-1 C)`` of the sample
+    covariance ``C`` (as :func:`sample`: demeaned, divided by ``T - 1``) subject to
+    ``lambda_max(S) <= max_condition * lambda_min(S)`` (Won, Lim, Kim and Rajaratnam,
+    *Condition-number-regularized covariance estimation*, JRSS B 75(3), 2013). The
+    solution keeps the sample eigenvectors and clips the sample eigenvalues to an
+    interval ``[u, max_condition * u]``; ``u`` has a closed form on each piece between
+    breakpoints, so the estimate is exact and needs no solver. It is invertible even
+    when ``n >= T``, and a sample covariance that already meets the bound comes back
+    unchanged. ``max_condition = 1`` gives ``trace(C) / n`` times the identity.
+
+    The MOSEK Modeling Cookbook writes the constraint as a pair of LMIs
+    ``mu I <= S^-1 <= max_condition * mu I`` (section 6.2.2) with the log-determinant
+    of section 6.2.3; the tests solve that SDP with MOSEK and compare.
+
+    >>> import numpy as np
+    >>> from pymosek import estimate
+    >>> returns = np.random.default_rng(0).normal(0.0, 0.02, size=(30, 10))
+    >>> model = estimate.condition_regularized(returns, max_condition=10.0)
+    >>> eigenvalues = np.linalg.eigvalsh(model.covariance())
+    >>> bool(eigenvalues[-1] <= 10.0 * eigenvalues[0] * (1 + 1e-12))
+    True
+
+    Args:
+        returns: A ``T x n`` array of returns.
+        max_condition: The bound ``kappa >= 1`` on the condition number.
+        assets: Column labels, as for :func:`sample`.
+
+    Returns:
+        A :class:`ConditionedCovariance`.
+
+    Raises:
+        ValueError: As :func:`sample`, if ``max_condition`` is not a finite number of
+            at least 1, or if every sample variance is zero.
+
+    """
+    x, names = _returns(returns, assets)
+    kappa = float(max_condition)
+    if not np.isfinite(kappa) or kappa < 1.0:
+        msg = f"condition_regularized: max_condition must be finite and at least 1, got {max_condition!r}"
+        raise ValueError(msg)
+    s = _sample(x, ddof=1)
+    eigenvalues, eigenvectors = np.linalg.eigh(s)  # ascending
+    eigenvalues = np.clip(eigenvalues, 0.0, None)  # round-off can make a zero eigenvalue negative
+    if eigenvalues[-1] <= 0.0:
+        msg = "condition_regularized: the returns have zero variance in every direction"
+        raise ValueError(msg)
+    if eigenvalues[0] > 0.0 and eigenvalues[-1] <= kappa * eigenvalues[0]:
+        return ConditionedCovariance(s, kappa, (eigenvalues[0], kappa * eigenvalues[0]), assets=names)
+    lower = _condition_lower_bound(eigenvalues, kappa)
+    clipped = np.clip(eigenvalues, lower, kappa * lower)
+    estimate = np.asarray((eigenvectors * clipped) @ eigenvectors.T, dtype=np.float64)
+    return ConditionedCovariance((estimate + estimate.T) / 2, kappa, (lower, kappa * lower), assets=names)

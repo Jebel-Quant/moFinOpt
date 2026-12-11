@@ -14,6 +14,10 @@ from pymosek import constraint, objective, optimize, risk, uncertainty
 
 ::: pymosek.optimizer.PortfolioResult
 
+## Multi-period planning
+
+::: pymosek.multiperiod
+
 ::: pymosek.errors.OptimizationError
 
 ::: pymosek.errors.LicenseError

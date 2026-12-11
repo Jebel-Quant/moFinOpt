@@ -98,6 +98,7 @@ from stock-specific bets within a 10% volatility limit:
 | `objective` | `MaximizeReturn(mu)`, `MinimizeRisk()`, `MeanVariance(mu, risk_aversion)` (variance penalty), `MeanVolatility(mu, risk_aversion)` (volatility penalty), `MinimizeActiveRisk(benchmark_weights)` (minimum ex-ante tracking error under the risk model), `MinimizeTrackingError(scenarios, benchmark, assets=None)` (least-squares index tracking over `T x n` return scenarios), `MinimizeCVaR(confidence=0.95)` and `MeanCVaR(mu, risk_aversion, confidence=0.95)`, `MinimizeEVaR(confidence=0.95)`, `MinimizeMAD()`, `MeanMAD(mu, risk_aversion)`, `MinimizeAlphaShortfall(alpha=0.05)`, `MeanAlphaShortfall(mu, risk_aversion, alpha=0.05)`, `MinimizeHuber(threshold)`, `MinimizeSemiDeviation(target=None)` and `MeanSemiDeviation(mu, risk_aversion, target=None)` (with a `ScenarioRiskModel`; `MinimizeEVaR` also takes a `GaussianMixture`), and `MaximizeExpectedUtility(risk_aversion=1)` (expected exponential utility, as its certainty equivalent, with a `GaussianMixture`). Penalties `L1Penalty(strength, target=None)` and `L2Penalty(strength, target=None)`, and the transaction costs `TradingCost(buy, sell=None)`, `FixedTradingCost(buy, sell=None)` (a fixed cost per traded asset; binary variables, so it needs `initial_weights` and finite bounds like `MaxTrades`) and `MarketImpact(coefficient, exponent=1.5)`, are subtracted from a maximised objective (`MeanVariance(mu, 2) - TradingCost(0.001)`) or added to a minimised one (`MinimizeRisk() + L2Penalty(0.1)`). |
 | `constraint` | `LongOnly()`, `FullyInvested()`, `Budget(total)`, `CashNeutral()`, `MaxLeverage(limit, margins=None)`, `PositionBounds(lower, upper)`, `GroupLimits(groups, bounds)`, `MaxTopHoldings(count, limit)`, `MaxConcentration(limit)`, `MaxTurnover(limit)`, `MinReturn(mu, target, uncertainty=None)`, `BetaBounds(beta, lower=None, upper=None)` (bounds on the portfolio beta `β'w`), `MaxShort(limit)` (total short), `MaxPositions(count)` (at most `count` holdings) and `MinPosition(size)` (each holding zero or at least `size`), and on trades `MaxTrades(count)` (at most `count` assets traded) and `MinTrade(size)` (each trade zero or at least `size`, needs `initial_weights`), which add binary variables and need finite bounds on every weight from `LongOnly`/`PositionBounds`, `Collateral(ratio)` (shorts at most `ratio` times longs, `0 <= ratio <= 1`), `Cash(rate, lower=0, upper=None)` for a risk-free position that budget constraints count and return objectives earn interest on, `SelfFinancing(costs, total=1)`, which replaces `FullyInvested` to pay `TradingCost`/`FixedTradingCost`/`MarketImpact` out of the portfolio (needs `Cash`), and `Custom(function)` to add your own MOSEK Fusion constraints |
 | `uncertainty` | Sets of expected returns for robust optimisation: `Box(radius)` (each `mu_i` within `radius_i`, worst-case return `mu' w - radius' \|w\|`) and `Ellipsoid(covariance, radius=1, assets=None)` (worst case `mu' w - radius * sqrt(w' Q w)`). Pass one as `uncertainty=` to `MaximizeReturn`, `MeanVariance`, `MeanVolatility` or `constraint.MinReturn`, and the worst-case return replaces `mu' w`; a zero radius is the nominal problem. |
+| `multiperiod` | `Period(risk_model, objective, constraints=())` and `optimize(periods, initial_weights=None, terminal_weights=None)`, which plans one portfolio per period with trading costs between periods and returns a `Plan` of `PortfolioResult`s (`plan.first` is the trade to make now) |
 
 `optimize` returns a `PortfolioResult` with `weights` (a `{asset: weight}` dict),
 `expected_return`, `volatility`, `gross_leverage`, `net_exposure` and, for factor
@@ -200,6 +201,26 @@ Each short position still contributes its full budget:
 
 ```
 
+#### Multi-period planning
+`multiperiod.optimize(periods, initial_weights=...)` plans the portfolio over several
+periods at once (MOSEK Portfolio Cookbook, chapter 11). Each `multiperiod.Period`
+takes what `optimize` takes, for that period: a risk model, an objective and
+constraints. Costs and turnover limits measure each period's trade from the period
+before, so the plan doesn't buy what it will soon have to sell. Only the first
+period's trade is meant to be executed (`plan.first`). Here AAA's expected return of
+8% lasts one period and then drops to 2%. Trading costs of 1% make the plan buy less
+AAA than a single-period optimisation does (0.34 of the book, at 0.49 turnover):
+>>> from pymosek import multiperiod
+>>> fading = {**expected_returns, "AAA": 0.02}
+>>> def period(mu):
+...     return multiperiod.Period(risk_model, objective.MeanVariance(mu, 4.0) - objective.TradingCost(0.01), long_only)
+>>> plan = multiperiod.optimize([period(expected_returns), period(fading), period(fading)], initial_weights=current)
+>>> round(plan.first.weights["AAA"], 2), [round(p.turnover, 2) for p in plan.periods]
+(0.25, [0.3, 0.12, 0.0])
+With no trading costs the periods are independent, and each is the single-period
+optimum. `terminal_weights=` fixes the last period's portfolio (a benchmark, say,
+or all zeros to plan a liquidation). Costs can only be charged in the objective for
+now: `constraint.SelfFinancing` isn't supported across periods.
 #### Custom constraints (MOSEK Fusion)
 
 For a constraint pyMosek doesn't offer, `constraint.Custom(function)` hands you the

@@ -92,6 +92,10 @@ src/pymosek/      # the package (src layout)
                   #   signs=+1/-1 per asset solves in that orthant (Problem.log_abs_weights, gross exposure 1),
                   #   signs="auto" lets binaries pick it (9.3.3, position_indicator, big-M sqrt(1/(kappa lambda_min)),
                   #   first asset long); _polish adds Newton steps (on s*w) so contributions match to machine precision
+  multiperiod.py  # Period(risk_model, objective, constraints) and optimize(periods, *, initial_weights, terminal_weights)
+                  #   -> Plan(periods=(PortfolioResult, ...), .first); one Fusion model, one Problem per period
+                  #   (Problem(previous=..., suffix="_t") names its variables per period, trades measure w_t - w_{t-1});
+                  #   cookbook ch. 11 eq. 11.5/11.6; SelfFinancing refused (costs only in the objective)
   _problem.py     # internal Fusion context: weights, current holdings, cash, cached gross/trade_size/trade_parts/
                   #   risk_vector/volatility/variance, absolute/squared_norm/power_of_abs helpers, label alignment
   errors.py       # OptimizationError; LicenseError (subclass) when MOSEK can't check out a license

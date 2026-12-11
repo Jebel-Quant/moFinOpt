@@ -331,7 +331,7 @@ class FactorRiskModel(RiskModel):
 
         def build() -> mf.Variable:
             """Create ``y`` and the linear constraint ``y = B' w``."""
-            y = problem.model.variable("factor_exposure", len(self._factors), mf.Domain.unbounded())
+            y = problem.model.variable(problem.name("factor_exposure"), len(self._factors), mf.Domain.unbounded())
             problem.model.constraint(
                 mf.Expr.sub(y, mf.Expr.mul(mf.Matrix.dense(self._b.T), problem.weights)),
                 mf.Domain.equalsTo(0.0),

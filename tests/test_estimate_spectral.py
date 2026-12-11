@@ -8,13 +8,13 @@ import numpy as np
 import pytest
 
 from pymosek import estimate, risk
-from pymosek.estimate import _clip_eigenvalues
+from pymosek.estimate._spectral import _clip_eigenvalues
 
 
 def _matlab_analytical_shrinkage(x: np.ndarray) -> np.ndarray:
     """Element-by-element transcription of Ledoit and Wolf's Matlab ``analytical_shrinkage``.
 
-    Written independently of ``estimate._analytical_shrinkage``, with loops in place of
+    Written independently of ``estimate._spectral._analytical_shrinkage``, with loops in place of
     the vectorised kernel sums, so that a slip in either shows up as a mismatch.
     """
     t_obs, p = x.shape

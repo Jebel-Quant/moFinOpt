@@ -777,21 +777,40 @@ def _solved_weights(
     if solution_status == mf.SolutionStatus.Optimal:
         return _Solution(_weight_levels(problem, where), "optimal", gap)
     if integer and solution_status == mf.SolutionStatus.Feasible:
-        if options.accept_feasible:
-            model.acceptedSolutionStatus(mf.AccSolutionStatus.Feasible)
-            return _Solution(np.asarray(problem.weights.level(), dtype=np.float64), "feasible", gap)
-        msg = (
-            f"No optimal portfolio{where}: the solver stopped before proving its best integer solution "
-            f"optimal (relative gap {gap:.3g}); raise time_limit, loosen mip_gap, or pass "
-            "accept_feasible=True to take that solution."
-        )
-        raise OptimizationError(msg)
-    status = model.getProblemStatus()
-    reason = _STATUS_MESSAGES.get(status, f"the solver stopped without an optimal solution ({status})")
-    if problem.infeasible_reason is not None and status in _INFEASIBLE:
-        reason = problem.infeasible_reason
+        return _feasible_solution(model, problem, where, options, cast("float", gap))
+    reason, conflicting = _failure(model, problem, options, integer=integer, diagnose=diagnose)
+    msg = f"No optimal portfolio{where}: {reason}."
+    raise OptimizationError(msg, conflicting)
+
+
+def _feasible_solution(model: mf.Model, problem: Problem, where: str, options: _SolverOptions, gap: float) -> _Solution:
+    """Accept an integer solution not proven optimal, if ``options.accept_feasible`` allows it."""
+    if options.accept_feasible:
+        model.acceptedSolutionStatus(mf.AccSolutionStatus.Feasible)
+        return _Solution(np.asarray(problem.weights.level(), dtype=np.float64), "feasible", gap)
+    msg = (
+        f"No optimal portfolio{where}: the solver stopped before proving its best integer solution "
+        f"optimal (relative gap {gap:.3g}); raise time_limit, loosen mip_gap, or pass "
+        "accept_feasible=True to take that solution."
+    )
+    raise OptimizationError(msg)
+
+
+def _status_reason(status: mf.ProblemStatus, problem: Problem, options: _SolverOptions) -> str:
+    """The reason to report for a solve that ended in ``status``, before any diagnosis."""
     if status == mf.ProblemStatus.Unknown and options.time_limit is not None:
-        reason = f"the solver found no solution within time_limit={options.time_limit:g}s; raise time_limit"
+        return f"the solver found no solution within time_limit={options.time_limit:g}s; raise time_limit"
+    if problem.infeasible_reason is not None and status in _INFEASIBLE:
+        return problem.infeasible_reason
+    return _STATUS_MESSAGES.get(status, f"the solver stopped without an optimal solution ({status})")
+
+
+def _failure(
+    model: mf.Model, problem: Problem, options: _SolverOptions, *, integer: bool, diagnose: _Diagnose | None
+) -> tuple[str, tuple[Constraint, ...]]:
+    """Why the solve found no solution, and the conflicting constraints when they can be named."""
+    status = model.getProblemStatus()
+    reason = _status_reason(status, problem, options)
     conflicting: tuple[Constraint, ...] = ()
     # A homogenised (Sharpe) problem sets its own reason: there, "infeasible" may also
     # mean that no portfolio beats the risk-free rate, so no conflict is named.
@@ -799,8 +818,7 @@ def _solved_weights(
         reason, conflicting = diagnose()
     if status in _INFEASIBLE and problem.hints():
         reason = "; ".join((reason, *problem.hints()))
-    msg = f"No optimal portfolio{where}: {reason}."
-    raise OptimizationError(msg, conflicting)
+    return reason, conflicting
 
 
 def _check_overpayment(problem: Problem, cash: float, trading_cost: float) -> None:
@@ -826,26 +844,39 @@ def _check_overpayment(problem: Problem, cash: float, trading_cost: float) -> No
     raise OptimizationError(msg)
 
 
+def _cash_and_costs(problem: Problem, w: NDArray[np.float64]) -> tuple[float | None, float | None]:
+    """The cash position and, when ``SelfFinancing`` pays costs, the exact trading cost."""
+    if not problem.financing_costs:
+        return problem.cash_level(), None
+    # The solver bounds each cost from above; where holding cash and overpaying cost
+    # it nothing (a zero cash rate, say), it may overpay. Charge the exact cost and
+    # return the rest to cash, so the budget identity holds exactly.
+    trading_cost = sum(cost._actual(problem, w) for cost in problem.financing_costs)
+    cash = problem.financing_total - float(w.sum()) - trading_cost
+    _check_overpayment(problem, cash, trading_cost)
+    return cash, trading_cost
+
+
+def _expected_return(
+    risk_model: RiskModel, objective: Objective | None, problem: Problem, w: NDArray[np.float64], cash: float | None
+) -> float | None:
+    """``mu'w`` plus the cash return, or ``None`` when the objective has no expected returns."""
+    if objective is None or objective.expected_returns is None:
+        return None
+    expected_return = float(align(objective.expected_returns, risk_model.assets, "expected_returns") @ w)
+    if cash is not None:
+        expected_return += problem.cash_rate * cash
+    return expected_return
+
+
 def _result(
     risk_model: RiskModel, objective: Objective | None, solution: _Solution, problem: Problem
 ) -> PortfolioResult:
     """Summarise the solved weights (and ``problem``'s cash) as a :class:`PortfolioResult`."""
     w = solution.weights
     initial = problem.initial
-    cash = problem.cash_level()
-    trading_cost = None
-    if problem.financing_costs:
-        # The solver bounds each cost from above; where holding cash and overpaying cost
-        # it nothing (a zero cash rate, say), it may overpay. Charge the exact cost and
-        # return the rest to cash, so the budget identity holds exactly.
-        trading_cost = sum(cost._actual(problem, w) for cost in problem.financing_costs)
-        cash = problem.financing_total - float(w.sum()) - trading_cost
-        _check_overpayment(problem, cash, trading_cost)
-    expected_return = None
-    if objective is not None and objective.expected_returns is not None:
-        expected_return = float(align(objective.expected_returns, risk_model.assets, "expected_returns") @ w)
-        if cash is not None:
-            expected_return += problem.cash_rate * cash
+    cash, trading_cost = _cash_and_costs(problem, w)
+    expected_return = _expected_return(risk_model, objective, problem, w, cash)
     volatility = risk_model.volatility(w)
     sharpe_ratio = None
     if isinstance(objective, MaximizeSharpe) and expected_return is not None:
@@ -902,11 +933,9 @@ def _shadow_prices(problem: Problem, solution: _Solution) -> dict[str, float | d
     }
 
 
-def _attribution(
-    risk_model: RiskModel, objective: Objective | None, solution: _Solution, problem: Problem
-) -> Attribution | None:
-    """The :class:`Attribution` of a plain ``MeanVariance`` portfolio, or ``None`` where it does not apply."""
-    if (
+def _attributable(risk_model: RiskModel, objective: Objective | None, solution: _Solution, problem: Problem) -> bool:
+    """Whether :func:`_attribution` applies: a plain continuous ``MeanVariance`` with every limit differentiable."""
+    return not (
         type(objective) is not MeanVariance
         or objective.uncertainty is not None
         or solution.mip_gap is not None
@@ -914,8 +943,27 @@ def _attribution(
         or isinstance(risk_model, RobustFactorRiskModel)
         or any(isinstance(item, _UNATTRIBUTABLE) for item in problem.applied)
         or any(limit.gradient is None for limit in problem.limits)
-    ):
+    )
+
+
+def _pulls(problem: Problem, w: NDArray[np.float64]) -> dict[str, NDArray[np.float64]]:
+    """Each owner's pull on the optimum: its limits' gradients weighted by their sensitivities."""
+    keys = _owner_keys(problem.limits)
+    pulls: dict[str, NDArray[np.float64]] = {}
+    for limit in problem.limits:
+        gradient = cast("Gradient", limit.gradient)(w)
+        key = keys[id(limit.owner)]
+        pulls[key] = pulls.get(key, np.zeros_like(w)) + gradient.T @ limit.sensitivity()
+    return pulls
+
+
+def _attribution(
+    risk_model: RiskModel, objective: Objective | None, solution: _Solution, problem: Problem
+) -> Attribution | None:
+    """The :class:`Attribution` of a plain ``MeanVariance`` portfolio, or ``None`` where it does not apply."""
+    if not _attributable(risk_model, objective, solution, problem):
         return None
+    objective = cast("MeanVariance", objective)
     covariance = risk_model.covariance()
     try:
         np.linalg.cholesky(covariance)
@@ -925,12 +973,7 @@ def _attribution(
     gamma = float(objective.risk_aversion) if swept is None else float(np.asarray(swept.getValue()).ravel()[0])
     mu = align(objective.expected_returns, risk_model.assets, "expected_returns")
     w = solution.weights
-    keys = _owner_keys(problem.limits)
-    pulls: dict[str, NDArray[np.float64]] = {}
-    for limit in problem.limits:
-        gradient = cast("Gradient", limit.gradient)(w)
-        key = keys[id(limit.owner)]
-        pulls[key] = pulls.get(key, np.zeros_like(w)) + gradient.T @ limit.sensitivity()
+    pulls = _pulls(problem, w)
     unconstrained = np.asarray(np.linalg.solve(covariance, mu), dtype=np.float64) / gamma
     moves = {
         key: -np.asarray(np.linalg.solve(covariance, pull), dtype=np.float64) / gamma for key, pull in pulls.items()

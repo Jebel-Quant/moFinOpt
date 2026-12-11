@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 
 from pymosek import estimate, risk
+from pymosek.estimate import _spectral
 
 #: The interior-point SDP solutions reach their objective to about 1e-8, which pins the
 #: matrices down only to about its square root: entries agree to 1e-4 (relative to the
@@ -211,9 +212,9 @@ class TestConditionRegularized:
         d = np.clip(_eigenvalues(s), 0.0, None)
         kappa = 8.0
         lower = estimate.condition_regularized(returns, kappa).eigenvalue_bounds[0]
-        best = estimate._negative_log_likelihood(lower, d, kappa)
+        best = _spectral._negative_log_likelihood(lower, d, kappa)
         for u in np.geomspace(d[d > 0].min() / kappa / 10, d.max() * 10, 20_001):
-            assert estimate._negative_log_likelihood(u, d, kappa) >= best - 1e-12 * abs(best)
+            assert _spectral._negative_log_likelihood(u, d, kappa) >= best - 1e-12 * abs(best)
 
     @pytest.mark.parametrize("value", [0.5, -1.0, np.inf, np.nan])
     def test_rejects_bad_bound(self, value: float) -> None:

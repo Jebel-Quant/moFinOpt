@@ -809,6 +809,18 @@ class GrossExposure(Constraint):
 
     def __post_init__(self) -> None:
         """Require ``value`` alone, or ``minimum`` with an optional ``maximum``; all finite and positive."""
+        self._check_given()
+        for name in ("value", "minimum", "maximum"):
+            limit = getattr(self, name)
+            if limit is not None and not (0 < limit < float("inf")):
+                msg = f"GrossExposure: {name} must be finite and positive, got {limit!r}"
+                raise ValueError(msg)
+        if self.minimum is not None and self.maximum is not None and self.minimum > self.maximum:
+            msg = f"GrossExposure: minimum {self.minimum} is above maximum {self.maximum}"
+            raise ValueError(msg)
+
+    def _check_given(self) -> None:
+        """Require ``value`` alone, or ``minimum`` with an optional ``maximum``."""
         if self.value is not None and (self.minimum is not None or self.maximum is not None):
             msg = "GrossExposure: give value, or minimum (and maximum), not both"
             raise ValueError(msg)
@@ -818,14 +830,6 @@ class GrossExposure(Constraint):
                 if self.maximum is not None
                 else "GrossExposure: give value or minimum"
             )
-            raise ValueError(msg)
-        for name in ("value", "minimum", "maximum"):
-            limit = getattr(self, name)
-            if limit is not None and not (0 < limit < float("inf")):
-                msg = f"GrossExposure: {name} must be finite and positive, got {limit!r}"
-                raise ValueError(msg)
-        if self.minimum is not None and self.maximum is not None and self.minimum > self.maximum:
-            msg = f"GrossExposure: minimum {self.minimum} is above maximum {self.maximum}"
             raise ValueError(msg)
 
     def _apply(self, problem: Problem) -> None:

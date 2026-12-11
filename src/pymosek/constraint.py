@@ -556,6 +556,65 @@ class MinPosition(Constraint):
         problem.model.constraint(mf.Expr.sub(short, mf.Expr.mul(size, short_on)), mf.Domain.greaterThan(0.0))
 
 
+@dataclass(frozen=True)
+class MaxTrades(Constraint):
+    """Trade at most ``count`` assets: every other weight stays at its current holding.
+
+    The trade-based counterpart of :class:`MaxPositions` (MOSEK Portfolio Cookbook,
+    section 6.4): it counts the assets with ``w_i != initial_weights_i``, so it needs
+    ``initial_weights=`` in ``optimize``. ``MaxTrades(0)`` keeps the current portfolio.
+    It adds one binary variable per asset and side, with the largest trades the
+    position bounds allow as big-M values, so every weight needs a finite lower and
+    upper bound (``LongOnly`` and ``PositionBounds``); ``optimize`` raises
+    ``ValueError`` if a bound or the holdings are missing.
+    """
+
+    count: int
+    _stage: ClassVar[int] = 2
+
+    def __post_init__(self) -> None:
+        """Require a non-negative whole number of trades."""
+        if isinstance(self.count, bool) or not isinstance(self.count, numbers.Integral) or self.count < 0:
+            msg = f"MaxTrades: count must be a whole number of at least 0, got {self.count!r}"
+            raise ValueError(msg)
+
+    def _apply(self, problem: Problem) -> None:
+        """Add ``sum(buy_on + sell_on) <= count``."""
+        _, _, buy_on, sell_on = problem.trade_indicator("MaxTrades")
+        problem.model.constraint(
+            mf.Expr.add(mf.Expr.sum(buy_on), mf.Expr.sum(sell_on)), mf.Domain.lessThan(float(self.count))
+        )
+
+
+@dataclass(frozen=True)
+class MinTrade(Constraint):
+    """Minimum ticket size: each trade is zero or at least ``size``, bought or sold.
+
+    The trade-based counterpart of :class:`MinPosition` (MOSEK Portfolio Cookbook,
+    section 6.5): ``|w_i - initial_weights_i|`` is 0 or at least ``size``, so tiny
+    trades that cost more to execute than they add are ruled out. It needs
+    ``initial_weights=`` and finite bounds on every weight like :class:`MaxTrades`,
+    and shares its binaries. An asset whose bounds leave less than ``size`` of room
+    above (below) its holding can't be bought (sold).
+    """
+
+    size: float
+    _stage: ClassVar[int] = 2
+
+    def __post_init__(self) -> None:
+        """Require a finite, positive size."""
+        if not (0 < self.size < float("inf")):
+            msg = f"MinTrade: size must be finite and positive, got {self.size!r}"
+            raise ValueError(msg)
+
+    def _apply(self, problem: Problem) -> None:
+        """Add ``buys >= size * buy_on`` and ``sells >= size * sell_on``."""
+        buys, sells, buy_on, sell_on = problem.trade_indicator("MinTrade")
+        size = float(self.size)
+        problem.model.constraint(mf.Expr.sub(buys, mf.Expr.mul(size, buy_on)), mf.Domain.greaterThan(0.0))
+        problem.model.constraint(mf.Expr.sub(sells, mf.Expr.mul(size, sell_on)), mf.Domain.greaterThan(0.0))
+
+
 class FusionContext:
     """The MOSEK Fusion model being built, as handed to a :class:`Custom` function.
 

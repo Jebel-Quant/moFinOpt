@@ -59,7 +59,9 @@ src/pymosek/      # the package (src layout)
                   #   GroupLimits, MaxTopHoldings, MaxConcentration, MaxTurnover, MinReturn (mu'w >= target),
                   #   MaxShort (total short), MaxPositions / MinPosition (mixed-integer cardinality and buy-in:
                   #   binaries from Problem.position_indicator, big-M = bounds declared by LongOnly/PositionBounds,
-                  #   so they run last via Constraint._stage),
+                  #   so they run last via Constraint._stage), MaxTrades / MinTrade (the same on trades: binaries
+                  #   from Problem.trade_indicator on the trade_parts split, big-M = bounds minus initial_weights;
+                  #   shared with fixed costs, #76),
                   #   Collateral (shorts <= ratio * longs, ratio in [0, 1]); Cash (risk-free position, applied
                   #   first: budgets count it via Problem.total_weight, objectives earn it via Problem.expected_return)
                   #   SelfFinancing (weights + cash + costs = total; needs Cash; result charges the exact cost and

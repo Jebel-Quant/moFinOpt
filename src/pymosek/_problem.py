@@ -255,6 +255,53 @@ class Problem:
 
         return self.cached("position_indicator", build)
 
+    def trade_indicator(self, who: str) -> tuple[mf.Variable, mf.Variable, mf.Variable, mf.Variable]:
+        """Binary indicators of a buy and a sell, with the trade parts they switch on.
+
+        Returns ``(buys, sells, buy_on, sell_on)``, where ``buys`` and ``sells`` are the
+        parts from :meth:`trade_parts` (``buys - sells = w - initial_weights``) and
+        ``0 <= buys <= max(upper - w0, 0) * buy_on``, ``0 <= sells <= max(w0 - lower, 0) *
+        sell_on``, ``buy_on + sell_on <= 1``, all elementwise. ``lower``/``upper`` are the
+        bounds declared by ``LongOnly`` and ``PositionBounds`` and ``w0`` the current
+        holdings, so the big-M values are the largest trades the bounds allow. An asset
+        is traded only if one of its indicators is 1 (MOSEK Portfolio Cookbook, sections
+        6.2, 6.4 and 6.5). Built once and shared by every trade-based integer model, and
+        tying it to :meth:`trade_parts` keeps variable trading costs on the same split.
+        ``who`` names the caller in the errors.
+
+        Raises:
+            ValueError: If ``optimize`` was not given ``initial_weights``, or some asset
+                has no finite lower or upper bound.
+
+        """
+
+        def build() -> tuple[mf.Variable, mf.Variable, mf.Variable, mf.Variable]:
+            """Create the binaries and their big-M links to the trade parts."""
+            initial = self.require_initial(who)
+            unbounded = [
+                asset
+                for asset, low, high in zip(self.assets, self.position_lower, self.position_upper, strict=True)
+                if not (np.isfinite(low) and np.isfinite(high))
+            ]
+            if unbounded:
+                msg = (
+                    f"{who} needs a finite lower and upper bound on every weight (its big-M values); "
+                    f"add LongOnly and/or PositionBounds. Unbounded: {unbounded}"
+                )
+                raise ValueError(msg)
+            n = len(self.assets)
+            buys, sells = self.trade_parts(who)
+            buy_on = self.model.variable("buy_on", n, mf.Domain.binary())
+            sell_on = self.model.variable("sell_on", n, mf.Domain.binary())
+            buy_cap = np.maximum(self.position_upper - initial, 0.0)
+            sell_cap = np.maximum(initial - self.position_lower, 0.0)
+            self.model.constraint(mf.Expr.sub(buys, mf.Expr.mulElm(buy_cap, buy_on)), mf.Domain.lessThan(0.0))
+            self.model.constraint(mf.Expr.sub(sells, mf.Expr.mulElm(sell_cap, sell_on)), mf.Domain.lessThan(0.0))
+            self.model.constraint(mf.Expr.add(buy_on, sell_on), mf.Domain.lessThan(1.0))
+            return buys, sells, buy_on, sell_on
+
+        return self.cached("trade_indicator", build)
+
     def short_part(self) -> mf.Variable:
         """Variable ``t`` with ``t >= max(-w, 0)`` elementwise (so ``sum(t)`` bounds the total short)."""
 

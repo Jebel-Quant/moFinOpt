@@ -102,19 +102,32 @@ def labelled(values: NDArray[np.float64], labels: Labels) -> dict[Hashable, floa
 class Problem:
     """A Fusion model under construction, plus lazily created shared building blocks."""
 
-    def __init__(self, model: mf.Model, risk_model: RiskModel, initial_weights: Vector | None = None) -> None:
+    def __init__(
+        self,
+        model: mf.Model,
+        risk_model: RiskModel,
+        initial_weights: Vector | None = None,
+        *,
+        previous: Problem | None = None,
+        suffix: str = "",
+    ) -> None:
         """Create the weight variable for ``risk_model``'s assets inside ``model``.
 
         ``initial_weights`` are the current holdings, aligned onto the assets; trade-based
-        constraints and penalties measure ``w - initial_weights``.
+        constraints and penalties measure ``w - initial_weights``. In a multi-period
+        plan, ``previous`` is the period before, sharing ``model``: trades are then
+        measured from its weights, which are variables too. ``suffix`` tells the named
+        Fusion variables of each period apart.
         """
         self.model = model
+        self.previous = previous
+        self.suffix = suffix
         self.risk_model = risk_model
         self.assets = risk_model.assets
         self.initial: NDArray[np.float64] | None = None
         if initial_weights is not None:
             self.initial = self.align(initial_weights, "initial_weights")
-        self.weights = model.variable("w", len(self.assets), mf.Domain.unbounded())
+        self.weights = model.variable(self.name("w"), len(self.assets), mf.Domain.unbounded())
         #: Fusion parameters swept by ``frontier``, by name (``"risk_aversion"``, ``"max_volatility"``).
         self.parameters: dict[str, mf.Parameter] = {}
         #: The cash position, if ``constraint.Cash`` allows one, and the rate it earns.
@@ -130,6 +143,10 @@ class Problem:
         self.position_lower = np.full(len(self.assets), -np.inf)
         self.position_upper = np.full(len(self.assets), np.inf)
         self._cache: dict[str, Any] = {}
+
+    def name(self, base: str) -> str:
+        """The Fusion name for the variable ``base`` of this period (``base`` itself outside a plan)."""
+        return base + self.suffix
 
     def declare_bounds(self, lower: NDArray[np.float64], upper: NDArray[np.float64]) -> None:
         """Record per-asset bounds ``lower <= w <= upper``, keeping the tightest seen so far."""
@@ -151,7 +168,7 @@ class Problem:
         if self.cash is not None:
             msg = "constraint.Cash: give at most one cash position"
             raise ValueError(msg)
-        self.cash = self.model.variable("cash", 1, mf.Domain.unbounded())
+        self.cash = self.model.variable(self.name("cash"), 1, mf.Domain.unbounded())
         self.cash_rate = rate
         if lower is not None:
             self.model.constraint(self.cash, mf.Domain.greaterThan(lower))
@@ -204,7 +221,7 @@ class Problem:
 
         def build() -> mf.Variable:
             """Create ``z`` and its two linear bounds."""
-            z = self.model.variable("gross", len(self.assets), mf.Domain.greaterThan(0.0))
+            z = self.model.variable(self.name("gross"), len(self.assets), mf.Domain.greaterThan(0.0))
             self.model.constraint(mf.Expr.sub(z, self.weights), mf.Domain.greaterThan(0.0))
             self.model.constraint(mf.Expr.add(z, self.weights), mf.Domain.greaterThan(0.0))
             return z
@@ -241,10 +258,10 @@ class Problem:
                 )
                 raise ValueError(msg)
             n = len(self.assets)
-            long_on = self.model.variable("long_on", n, mf.Domain.binary())
-            short_on = self.model.variable("short_on", n, mf.Domain.binary())
-            long = self.model.variable("long_part", n, mf.Domain.greaterThan(0.0))
-            short = self.model.variable("short_part", n, mf.Domain.greaterThan(0.0))
+            long_on = self.model.variable(self.name("long_on"), n, mf.Domain.binary())
+            short_on = self.model.variable(self.name("short_on"), n, mf.Domain.binary())
+            long = self.model.variable(self.name("long_part"), n, mf.Domain.greaterThan(0.0))
+            short = self.model.variable(self.name("short_part"), n, mf.Domain.greaterThan(0.0))
             self.model.constraint(mf.Expr.sub(self.weights, mf.Expr.sub(long, short)), mf.Domain.equalsTo(0.0))
             long_cap = np.maximum(self.position_upper, 0.0)
             short_cap = np.maximum(-self.position_lower, 0.0)
@@ -267,6 +284,9 @@ class Problem:
         is traded only if one of its indicators is 1 (MOSEK Portfolio Cookbook, sections
         6.2, 6.4 and 6.5). Built once and shared by every trade-based integer model, and
         tying it to :meth:`trade_parts` keeps variable trading costs on the same split.
+        The big-M values are the largest trades the declared bounds allow: from the
+        current holdings, or in a later period of a plan from anywhere within the
+        previous period's bounds.
         ``who`` names the caller in the errors.
 
         Raises:
@@ -277,11 +297,15 @@ class Problem:
 
         def build() -> tuple[mf.Variable, mf.Variable, mf.Variable, mf.Variable]:
             """Create the binaries and their big-M links to the trade parts."""
-            initial = self.require_initial(who)
+            if self.previous is None:
+                start_low = start_high = self.require_initial(who)
+            else:
+                # In a plan the trade starts from the previous period's weights, which lie
+                # within that period's declared bounds.
+                start_low, start_high = self.previous.position_lower, self.previous.position_upper
+            bounds = (self.position_lower, self.position_upper, start_low, start_high)
             unbounded = [
-                asset
-                for asset, low, high in zip(self.assets, self.position_lower, self.position_upper, strict=True)
-                if not (np.isfinite(low) and np.isfinite(high))
+                asset for asset, *limits in zip(self.assets, *bounds, strict=True) if not np.all(np.isfinite(limits))
             ]
             if unbounded:
                 msg = (
@@ -291,10 +315,10 @@ class Problem:
                 raise ValueError(msg)
             n = len(self.assets)
             buys, sells = self.trade_parts(who)
-            buy_on = self.model.variable("buy_on", n, mf.Domain.binary())
-            sell_on = self.model.variable("sell_on", n, mf.Domain.binary())
-            buy_cap = np.maximum(self.position_upper - initial, 0.0)
-            sell_cap = np.maximum(initial - self.position_lower, 0.0)
+            buy_on = self.model.variable(self.name("buy_on"), n, mf.Domain.binary())
+            sell_on = self.model.variable(self.name("sell_on"), n, mf.Domain.binary())
+            buy_cap = np.maximum(self.position_upper - start_low, 0.0)
+            sell_cap = np.maximum(start_high - self.position_lower, 0.0)
             self.model.constraint(mf.Expr.sub(buys, mf.Expr.mulElm(buy_cap, buy_on)), mf.Domain.lessThan(0.0))
             self.model.constraint(mf.Expr.sub(sells, mf.Expr.mulElm(sell_cap, sell_on)), mf.Domain.lessThan(0.0))
             self.model.constraint(mf.Expr.add(buy_on, sell_on), mf.Domain.lessThan(1.0))
@@ -316,7 +340,7 @@ class Problem:
 
         def build() -> mf.Variable:
             """Create ``t >= 0`` and ``t >= -w``."""
-            t = self.model.variable("short", len(self.assets), mf.Domain.greaterThan(0.0))
+            t = self.model.variable(self.name("short"), len(self.assets), mf.Domain.greaterThan(0.0))
             self.model.constraint(mf.Expr.add(t, self.weights), mf.Domain.greaterThan(0.0))
             return t
 
@@ -348,7 +372,13 @@ class Problem:
         return self.initial
 
     def trades(self, who: str) -> mf.Expression:
-        """The trade ``w - initial_weights``; ``who`` names the caller in the error (see :meth:`require_initial`)."""
+        """The trade ``w - initial_weights``; ``who`` names the caller in the error (see :meth:`require_initial`).
+
+        In a later period of a multi-period plan the trade is ``w - w_previous``, the
+        change from the period before.
+        """
+        if self.previous is not None:
+            return mf.Expr.sub(self.weights, self.previous.weights)
         return mf.Expr.sub(self.weights, self.require_initial(who))
 
     def trade_size(self, who: str) -> mf.Variable:
@@ -366,8 +396,8 @@ class Problem:
         def build() -> tuple[mf.Variable, mf.Variable]:
             """Create the two parts and tie them to the trade."""
             n = len(self.assets)
-            buys = self.model.variable("buys", n, mf.Domain.greaterThan(0.0))
-            sells = self.model.variable("sells", n, mf.Domain.greaterThan(0.0))
+            buys = self.model.variable(self.name("buys"), n, mf.Domain.greaterThan(0.0))
+            sells = self.model.variable(self.name("sells"), n, mf.Domain.greaterThan(0.0))
             self.model.constraint(mf.Expr.sub(mf.Expr.sub(buys, sells), self.trades(who)), mf.Domain.equalsTo(0.0))
             return buys, sells
 
@@ -407,7 +437,7 @@ class Problem:
 
         def build() -> mf.Variable:
             """Create ``t`` and its quadratic cone."""
-            t = self.model.variable("volatility", 1, mf.Domain.greaterThan(0.0))
+            t = self.model.variable(self.name("volatility"), 1, mf.Domain.greaterThan(0.0))
             self.model.constraint(mf.Expr.vstack(t, self.risk_vector()), mf.Domain.inQCone())
             return t
 
@@ -418,7 +448,7 @@ class Problem:
 
         def build() -> mf.Variable:
             """Create ``v`` and its rotated quadratic cone."""
-            v = self.model.variable("variance", 1, mf.Domain.greaterThan(0.0))
+            v = self.model.variable(self.name("variance"), 1, mf.Domain.greaterThan(0.0))
             self.model.constraint(
                 mf.Expr.vstack([v, mf.Expr.constTerm(0.5), self.risk_vector()]),
                 mf.Domain.inRotatedQCone(),

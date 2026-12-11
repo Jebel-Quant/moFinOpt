@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
 #: The shrinkage targets ``ledoit_wolf`` accepts.
 from pymosek.estimate._covariance import _returns
+from pymosek.estimate._mean import MeanEstimate
 
 
 def _decay(halflife: float, who: str, name: str = "halflife") -> float:
@@ -366,3 +367,32 @@ def cm_iewma(
     inverse = np.linalg.inv(sum(w * f for w, f in zip(weights, final, strict=True)))
     sigma = inverse.T @ inverse
     return CombinedCovariance((sigma + sigma.T) / 2, weights, pairs, assets=names)
+
+
+def ewma_mean(returns: ArrayLike, halflife: float, assets: Iterable[Hashable] | None = None) -> MeanEstimate:
+    """Exponentially weighted mean return: ``sum_t w_t r_t`` with the weights of :func:`ewma`.
+
+    The weights ``beta^(T-1-t)``, ``beta = 2^(-1/halflife)``, add up to one, so recent
+    periods count more and the most recent counts most; an infinite half-life gives
+    the sample mean.
+
+    >>> from pymosek import estimate
+    >>> mu = estimate.ewma_mean([[0.01, 0.02], [0.03, 0.00]], halflife=1, assets=["a", "b"])
+    >>> {k: round(v, 4) for k, v in mu.items()}
+    {'a': 0.0233, 'b': 0.0067}
+
+    Args:
+        returns: ``T x n`` returns, oldest first.
+        halflife: Periods after which a return's weight has halved; positive, may be infinite.
+        assets: Labels for the columns; see the module docstring.
+
+    Returns:
+        The estimate as a :class:`MeanEstimate`.
+
+    Raises:
+        ValueError: If the returns are invalid or the half-life is not positive.
+
+    """
+    x, names = _returns(returns, assets)
+    weights = _ewma_weights(x.shape[0], _decay(halflife, "ewma_mean"))
+    return MeanEstimate(weights @ x, names)

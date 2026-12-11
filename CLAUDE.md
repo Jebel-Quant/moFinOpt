@@ -34,6 +34,11 @@ src/pymosek/      # the package (src layout)
                   #   (default: dense factor of covariance(); built-in models override it, factor models via B'(w - bm));
                   #   ScenarioRiskModel adds the linear ones (7.4.3): absolute_tracking_error / downside_tracking_error
                   #   (+ max_*), LPs via Problem.absolute_/downside_tracking_error, cached per benchmark, not demeaned;
+                  #   RobustFactorRiskModel (ch. 10.3, 10.3.4: loadings beta0 + ||B_i||_G <= rho_i, specific variances
+                  #   at their upper ends, factor covariance Q0 + zeta N): _risk_vector is (phi, sqrt(d) w), phi an
+                  #   unnamed variable bounding the worst-case factor volatility via Problem.worst_case_factor_norm
+                  #   (eq. 10.13 rescaled by phi); covariance() is the nominal one; variance(w) solves the S-lemma dual
+                  #   by bisection; worst_case_exposures(w) attains it; risk_budgeting refuses it
                   #   ScenarioRiskModel (T x n scenarios + probabilities; covariance = weighted scenario covariance)
                   #   adds cvar(w, confidence) and max_cvar(limit, confidence) via Problem.cvar (Rockafellar-Uryasev
                   #   LP, one set of variables per confidence level; ch. 8.2.2), semi_deviation(w, target=None) and
@@ -87,7 +92,7 @@ src/pymosek/      # the package (src layout)
   uncertainty.py  # expected-return uncertainty sets (ch. 10.2-10.3.2): Box(radius) -> radius'|w| via Problem.gross,
                   #   Ellipsoid(Q, radius, assets=None) -> radius * ||G'w|| via Problem.norm. Passed as uncertainty=
                   #   to MaximizeReturn / MeanVariance / MeanVolatility / MinReturn, which subtract the shortfall
-                  #   (_worst_case_return); results still report the nominal mu'w. Robust factor model (10.13) deferred
+                  #   (_worst_case_return); results still report the nominal mu'w. Robust factor model: risk.RobustFactorRiskModel
   optimizer.py    # optimize(risk_model, objective, constraints, *, initial_weights=None) -> PortfolioResult;
                   #   OptimizationError on failure. frontier(..., risk_aversions= | max_volatilities=) builds once
                   #   and re-solves with the value as a Fusion parameter (Problem.parameters).

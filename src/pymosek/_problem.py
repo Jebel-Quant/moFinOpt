@@ -428,8 +428,45 @@ class Problem:
         self.model.constraint(mf.Expr.vstack(t, expr), mf.Domain.inQCone())
         return t
 
+    def worst_case_factor_norm(
+        self,
+        exposure: mf.Expression,
+        radius: mf.Expression,
+        transform: NDArray[np.float64],
+        eigenvalues: NDArray[np.float64],
+    ) -> mf.Variable:
+        """Variable ``phi >= max ||Q^(1/2) (y + delta)||`` over ``||delta||_G <= radius``, with ``y = exposure``.
+
+        The worst-case factor volatility of a robust factor model (MOSEK Portfolio
+        Cookbook, section 10.3, Goldfarb and Iyengar 2003): ``eigenvalues`` are those of
+        ``H = G^(-1/2) Q G^(-1/2) = V diag(lambda) V'`` and ``transform`` is
+        ``diag(sqrt(lambda)) V' G^(1/2)``, so ``w = transform @ y``. Eq. 10.13 bounds the
+        worst-case *variance* ``t1`` with ``s <= 1/lambda_max``, ``(s, tau, radius) in Qr``
+        and ``(1 - s lambda_i, u_i, w_i) in Qr``; scaling ``s = sigma/phi``, ``tau =
+        phi tau'``, ``u = phi u'`` and ``t1 = phi^2`` makes it homogeneous in ``phi``:
+
+        - ``tau' + sum(u') <= phi`` and ``lambda_max sigma <= phi``;
+        - ``sigma tau' >= radius^2`` and ``(phi - lambda_i sigma) u'_i >= w_i^2``.
+        """
+        k = len(eigenvalues)
+        phi = self.model.variable(1, mf.Domain.greaterThan(0.0))
+        sigma = self.model.variable(1, mf.Domain.greaterThan(0.0))
+        tau = self.model.variable(1, mf.Domain.greaterThan(0.0))
+        u = self.model.variable(k, mf.Domain.greaterThan(0.0))
+        w = mf.Expr.mul(mf.Matrix.dense(transform), exposure)
+        self.model.constraint(mf.Expr.sub(phi, mf.Expr.add(tau, mf.Expr.sum(u))), mf.Domain.greaterThan(0.0))
+        self.model.constraint(
+            mf.Expr.sub(phi, mf.Expr.mul(float(np.max(eigenvalues)), sigma)), mf.Domain.greaterThan(0.0)
+        )
+        self.model.constraint(mf.Expr.vstack([mf.Expr.mul(0.5, sigma), tau, radius]), mf.Domain.inRotatedQCone())
+        slack = mf.Expr.mul(
+            0.5, mf.Expr.sub(mf.Var.repeat(phi, k), mf.Expr.mulElm(eigenvalues, mf.Var.repeat(sigma, k)))
+        )
+        self.model.constraint(mf.Expr.hstack([slack, u, w]), mf.Domain.inRotatedQCone())
+        return phi
+
     def risk_vector(self) -> mf.Expression:
-        """Affine expression whose Euclidean norm is the portfolio volatility."""
+        """Expression whose Euclidean norm is the portfolio volatility (see ``RiskModel._risk_vector``)."""
         return self.cached("risk_vector", lambda: self.risk_model._risk_vector(self))
 
     def volatility(self) -> mf.Variable:

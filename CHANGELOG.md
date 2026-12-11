@@ -5,6 +5,11 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com),
 and entries are generated from [Conventional Commits](https://www.conventionalcommits.org).
 
+## [0.4.1] - 2026-12-11
+
+### Maintenance
+- Drop the Private :: Do Not Upload classifier so releases publish to PyPI (#167)
+
 ## [0.4.0] - 2026-12-11
 
 ### New Features

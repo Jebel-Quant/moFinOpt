@@ -372,3 +372,26 @@ class Problem:
         """Add ``||expr|| <= limit``: ``(limit, expr) in Q``; ``limit`` may be a parameter."""
         bound = limit if isinstance(limit, mf.Parameter) else mf.Expr.constTerm(limit)
         self.model.constraint(mf.Expr.vstack([bound, expr]), mf.Domain.inQCone())
+
+    def cvar(
+        self, returns: NDArray[np.float64], probabilities: NDArray[np.float64], confidence: float
+    ) -> mf.Expression:
+        """Scalar expression bounding the conditional value at risk of the loss ``-R w`` from above.
+
+        Rockafellar and Uryasev's linear form (MOSEK Portfolio Cookbook, eq. 8.14):
+        ``t + p' u / (1 - confidence)`` with ``u >= 0`` and ``u >= -R w - t``. Minimised
+        over ``t`` and ``u`` it equals the CVaR; as an upper bound it caps the CVaR. One
+        set of variables per confidence level, shared by objectives and limits.
+        """
+
+        def build() -> mf.Expression:
+            """Create ``t``, the excess losses ``u`` and their linear constraints."""
+            t = self.model.variable(1)
+            u = self.model.variable(returns.shape[0], mf.Domain.greaterThan(0.0))
+            losses = mf.Expr.neg(self.scenario_returns(returns))
+            excess = mf.Expr.sub(losses, mf.Expr.repeat(t, returns.shape[0], 0))
+            self.model.constraint(mf.Expr.sub(u, excess), mf.Domain.greaterThan(0.0))
+            tail = mf.Expr.mul(1.0 / (1.0 - confidence), mf.Expr.dot(probabilities, u))
+            return mf.Expr.add(t, tail)
+
+        return self.cached(f"cvar:{confidence!r}", build)

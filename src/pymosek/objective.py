@@ -327,6 +327,78 @@ class MinimizeTrackingError(Objective):
         return problem.squared_norm(residual)
 
 
+def _scenario_cvar(problem: Problem, confidence: float, who: str) -> mf.Expression:
+    """The CVaR bound of ``problem``'s scenario risk model; refuse any other risk model."""
+    # Imported here: risk imports constraint, which imports this module.
+    from pymosek.risk import ScenarioRiskModel
+
+    model = problem.risk_model
+    if not isinstance(model, ScenarioRiskModel):
+        msg = f"{who} needs a risk.ScenarioRiskModel, got {type(model).__name__}"
+        raise TypeError(msg)
+    return model._cvar(problem, confidence)
+
+
+def _check_confidence(who: str, confidence: float) -> None:
+    """Require a confidence level strictly between 0 and 1."""
+    if not 0 < confidence < 1:
+        msg = f"{who}: confidence must be between 0 and 1, got {confidence!r}"
+        raise ValueError(msg)
+
+
+@dataclass(frozen=True)
+class MinimizeCVaR(Objective):
+    """Minimise the conditional value at risk (MOSEK Portfolio Cookbook, eq. 8.14).
+
+    The CVaR at ``confidence`` is the expected loss in the worst ``1 - confidence`` of
+    the scenarios of a ``risk.ScenarioRiskModel``, which ``optimize`` must be given.
+    The problem is linear (Rockafellar and Uryasev). Penalties added with ``+`` are in
+    units of return.
+    """
+
+    confidence: float = 0.95
+
+    def __post_init__(self) -> None:
+        """Require a confidence level in (0, 1)."""
+        _check_confidence("MinimizeCVaR", self.confidence)
+
+    def _maximizes(self) -> bool:
+        """CVaR is minimised."""
+        return False
+
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return the Rockafellar-Uryasev bound, which the minimisation makes exact."""
+        return _scenario_cvar(problem, self.confidence, "MinimizeCVaR")
+
+
+@dataclass(frozen=True, eq=False)
+class MeanCVaR(Objective):
+    """Maximise ``mu' w - risk_aversion * CVaR`` (MOSEK Portfolio Cookbook, eq. 8.37).
+
+    Needs a ``risk.ScenarioRiskModel``. ``expected_returns`` is a mapping from asset
+    to expected return or an array in asset order; ``model.expected_returns()`` gives
+    the scenario means. As with :class:`MeanVolatility`, both terms scale linearly
+    with the weights, so pair it with a budget or leverage limit.
+    """
+
+    expected_returns: Vector
+    risk_aversion: float = 1.0
+    confidence: float = 0.95
+
+    def __post_init__(self) -> None:
+        """Require a finite, non-negative risk aversion and a confidence level in (0, 1)."""
+        if not (self.risk_aversion >= 0 and math.isfinite(self.risk_aversion)):
+            msg = "MeanCVaR: risk_aversion must be finite and non-negative"
+            raise ValueError(msg)
+        _check_confidence("MeanCVaR", self.confidence)
+
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return ``mu' w - delta * cvar_bound``; maximising makes the bound exact."""
+        mu = problem.align(self.expected_returns, "expected_returns")
+        cvar = _scenario_cvar(problem, self.confidence, "MeanCVaR")
+        return mf.Expr.sub(problem.expected_return(mu), mf.Expr.mul(float(self.risk_aversion), cvar))
+
+
 @dataclass(frozen=True, eq=False)
 class MeanVariance(Objective):
     """Maximise ``mu' w - (risk_aversion / 2) * variance``."""

@@ -4,7 +4,8 @@ A risk model knows how risky a portfolio is. It also owns the risk-related limit
 which it hands out as constraints for :func:`pymosek.optimize`:
 
 - ``model.max_volatility(0.10)``: expected standard deviation at most 10%;
-- ``factor_model.exposure_bounds({"market": (0, 0)})``: factor exposure limits.
+- ``factor_model.exposure_bounds({"market": (0, 0)})``: factor exposure limits;
+- ``scenario_model.max_cvar(0.05)``: conditional value at risk at most 5%.
 
 Matrices are plain arrays; name their rows with ``assets=`` (and ``factors=``), or
 leave them out to get ``0 .. n-1``. Per-asset vectors are a mapping from asset to
@@ -324,3 +325,143 @@ class _ExposureBounds(Constraint):
         y = self.model._factor_exposure(problem)
         for factor, bound in self.bounds.items():
             bounded(problem, y.index(self.model.factors.index(factor)), bound)
+
+
+def _confidence(name: str, confidence: float) -> float:
+    """Require a confidence level strictly between 0 and 1."""
+    if not 0 < confidence < 1:
+        msg = f"{name}: confidence must be between 0 and 1, got {confidence!r}"
+        raise ValueError(msg)
+    return float(confidence)
+
+
+class ScenarioRiskModel(RiskModel):
+    """Risk from return scenarios: ``T`` joint outcomes of the ``n`` asset returns.
+
+    The scenarios are the rows of a ``T x n`` array, each with a probability (equal if
+    ``probabilities`` is omitted): a historical sample, a bootstrap or a Monte Carlo
+    simulation. Like every risk model it has a covariance, here the
+    probability-weighted scenario covariance, so ``objective.MinimizeRisk`` and
+    :meth:`max_volatility` work as usual. It also knows the conditional value at risk
+    (MOSEK Portfolio Cookbook, section 8.2.2): :meth:`cvar` evaluates it,
+    :meth:`max_cvar` limits it, and ``objective.MinimizeCVaR`` and
+    ``objective.MeanCVaR`` optimise it.
+
+    Args:
+        scenarios: The ``T x n`` scenario returns, one row per scenario and one column
+            per asset; finite.
+        probabilities: ``T`` non-negative scenario probabilities adding up to one;
+            ``1/T`` each if omitted.
+        assets: Labels for the columns, e.g. tickers; ``0 .. n-1`` if omitted.
+
+    >>> from pymosek import risk
+    >>> model = risk.ScenarioRiskModel([[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02], [0.04, 0.01]])
+    >>> round(model.cvar([0.5, 0.5], confidence=0.75), 4)
+    0.015
+
+    """
+
+    def __init__(
+        self,
+        scenarios: ArrayLike,
+        probabilities: ArrayLike | None = None,
+        assets: Iterable[Hashable] | None = None,
+    ) -> None:
+        """Validate the scenarios and probabilities."""
+        r = np.asarray(scenarios, dtype=np.float64)
+        if r.ndim != 2 or 0 in r.shape:
+            msg = f"ScenarioRiskModel: scenarios must be a non-empty T x n matrix, got shape {r.shape}"
+            raise ValueError(msg)
+        if not np.isfinite(r).all():
+            msg = "ScenarioRiskModel: scenarios must be finite"
+            raise ValueError(msg)
+        t = r.shape[0]
+        if probabilities is None:
+            p = np.full(t, 1.0 / t)
+        else:
+            p = np.asarray(probabilities, dtype=np.float64)
+            if p.shape != (t,):
+                msg = f"ScenarioRiskModel: probabilities must have one entry per scenario ({t}), got shape {p.shape}"
+                raise ValueError(msg)
+            if not (np.isfinite(p).all() and (p >= 0).all() and abs(p.sum() - 1.0) <= 1e-9):
+                msg = "ScenarioRiskModel: probabilities must be non-negative and add up to one"
+                raise ValueError(msg)
+        super().__init__(labels(assets, r.shape[1], "asset"))
+        self._scenarios = r
+        self._probabilities = p
+        self._centred = np.sqrt(p)[:, None] * (r - p @ r)
+
+    @property
+    def scenarios(self) -> NDArray[np.float64]:
+        """The ``T x n`` scenario returns (a copy), columns in :attr:`assets` order."""
+        return self._scenarios.copy()
+
+    @property
+    def probabilities(self) -> NDArray[np.float64]:
+        """The scenario probabilities (a copy)."""
+        return self._probabilities.copy()
+
+    def expected_returns(self) -> dict[Hashable, float]:
+        """The probability-weighted mean return of each asset, ``p' R``."""
+        return labelled(self._probabilities @ self._scenarios, self._assets)
+
+    def covariance(self) -> NDArray[np.float64]:
+        """The probability-weighted scenario covariance, ``sum_s p_s (r_s - m)(r_s - m)'``."""
+        return self._centred.T @ self._centred
+
+    def cvar(self, weights: Vector, confidence: float = 0.95) -> float:
+        """Conditional value at risk: the expected loss ``-r' w`` in the worst ``1 - confidence`` of outcomes.
+
+        Losses are negative returns, so a positive CVaR is a loss. The tail holds
+        exactly ``1 - confidence`` of probability: a scenario straddling the cut counts
+        in part (Rockafellar and Uryasev's definition for discrete distributions).
+        """
+        level = _confidence("cvar", confidence)
+        losses = -(self._scenarios @ self._weights(weights))
+        order = np.argsort(-losses, kind="stable")
+        p = self._probabilities[order]
+        before = np.cumsum(p) - p
+        tail = 1.0 - level
+        taken = np.clip(tail - before, 0.0, p)
+        return float(taken @ losses[order] / tail)
+
+    def max_cvar(self, limit: float, confidence: float = 0.95) -> Constraint:
+        """Constraint: the portfolio's CVaR (see :meth:`cvar`) is at most ``limit`` (Cookbook, eq. 8.15)."""
+        return _MaxCVaR(self, limit, confidence)
+
+    def _cvar(self, problem: Problem, confidence: float) -> mf.Expression:
+        """Upper bound on the CVaR at ``confidence`` (Rockafellar-Uryasev), built once per level."""
+        return problem.cvar(self._scenarios, self._probabilities, confidence)
+
+    def _risk_vector(self, problem: Problem) -> mf.Expression:
+        """``diag(sqrt(p)) (R - m) w``, whose norm is the scenario volatility."""
+        return mf.Expr.mul(mf.Matrix.dense(self._centred), problem.weights)
+
+
+class _MaxCVaR(_MaxVolatility):
+    """``CVaR <= limit`` at a confidence level, bound to the scenario model that created it."""
+
+    _name = "max_cvar"
+
+    def __init__(self, model: ScenarioRiskModel, limit: float, confidence: float) -> None:
+        """Require a finite limit and a confidence level in (0, 1).
+
+        A CVaR can be negative (a portfolio that gains even in its worst outcomes),
+        so the limit need not be positive.
+        """
+        if not np.isfinite(limit):
+            msg = "max_cvar: limit must be finite"
+            raise ValueError(msg)
+        self.model = model
+        self.limit = float(limit)
+        self.confidence = _confidence("max_cvar", confidence)
+
+    def __repr__(self) -> str:
+        """Read like the call that made it."""
+        return f"ScenarioRiskModel.max_cvar({self.limit!r}, confidence={self.confidence!r})"
+
+    def _apply(self, problem: Problem) -> None:
+        """Cap the CVaR bound; refuse a limit made by a different model."""
+        self._check_model(problem)
+        cvar = cast("ScenarioRiskModel", self.model)._cvar(problem, self.confidence)
+        problem.model.constraint(cvar, mf.Domain.lessThan(self.limit))

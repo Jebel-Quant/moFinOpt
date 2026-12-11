@@ -1,0 +1,162 @@
+\chapter{Reading the solution}\label{ch:solution}
+
+An optimiser that returns only weights is a black box: it says \emph{what} to
+hold but not \emph{why}. This chapter is about the rest of the answer. Every
+convex problem comes with a second, \emph{dual} problem, and its solution
+explains the first: how much each constraint costs, how far each one pushed
+the portfolio, and, when no portfolio is feasible, which rules are to blame.
+
+\section{Duality and shadow prices}
+
+Return to the two-asset problem of Chapter~\ref{ch:nutshell}. At the optimum
+the volatility limit was active. Suppose we relaxed it from 10\,\% to 10.1\,\%:
+the expected return would rise a little. The rate of that rise, the
+improvement in the objective per unit of relaxation, is the \emph{shadow
+price} of the constraint. It is the most an investor should be willing to
+``pay'' in objective for one more unit of the resource the constraint limits.
+
+Shadow prices are not computed by re-solving. They come out of the solver for
+free, as the solution of the dual problem. Here is the idea. Take a problem
+\[
+  \text{maximise } f(\w) \quad\text{subject to } g_k(\w) \le b_k,\ k=1,\dots,m,
+\]
+and attach a price $\lambda_k \ge 0$ to each constraint. The \emph{Lagrangian}
+\[
+  L(\w, \boldsymbol\lambda) = f(\w) - \sum_k \lambda_k \bigl(g_k(\w) - b_k\bigr)
+\]
+lets the portfolio break any constraint, but charges $\lambda_k$ for every
+unit by which it does, and pays $\lambda_k$ for every unit of slack. For any
+prices, the best value of $L$ over all $\w$ is at least the optimum of the
+original problem, because every feasible $\w$ pays nothing or earns a bonus.
+The dual problem looks for the prices that make this bound as tight as
+possible. For convex problems the bound is exact: at the best prices, the
+optimum of the Lagrangian equals the optimum of the original problem, and the
+best prices are the shadow prices.
+
+\begin{idea}{Complementary slackness}
+At the optimum, each constraint is either active or has a price of zero (or
+both). A constraint with slack has nothing to gain from being relaxed, so its
+price is zero; a constraint with a positive price must hold with equality.
+Together with the condition that the gradient of the Lagrangian vanishes, the
+optimal portfolio balances the gradient of the objective, the marginal gain of
+each asset, against the prices of the active constraints. This is the
+Karush--Kuhn--Tucker (KKT) condition, and it is what an interior-point solver
+satisfies to within its tolerance.
+\end{idea}
+
+\section{Shadow prices in moFinOpt}
+
+Every result has a \code{shadow\_prices} dictionary, with one entry per
+constraint (by its description), holding either one number or one number per
+asset or group. The sign convention is always the same: the gain in the
+objective per unit by which the limit is relaxed.
+
+\example{ch08_shadow}
+
+The mean-variance portfolio is limited to 10\,\% in energy, so S5, the energy
+stock with the highest expected return, is held at \pct{\shadowSFive}. The
+energy limit is active, and its price is \shadowEnergy{} per unit of weight:
+raising the limit by one percentage point would raise the objective by about
+$\shadowEnergy/100$. The listing checks this by re-solving with the limit at
+10.1\,\% and computing the gain per unit, which comes out as
+\shadowEnergyFD. Shadow prices are derivatives, so they describe small
+changes; for large ones the price itself changes, typically falling as the
+constraint gets looser.
+
+The other prices tell the same story for the other constraints. The no-short
+constraint has a price per asset: \shadowLongSOne{} for S1 and
+\shadowLongSFour{} for S4, the two stocks the optimiser would most like to sell
+short, and zero for the stocks it holds. The budget has a price of
+\shadowBudget: one more unit of capital would add that much to the objective.
+
+Shadow prices answer practical questions directly. Is the sector limit worth
+negotiating with the client? Which of twenty constraints is costing the most?
+Is the turnover limit binding this month? The prices are the answer, and they
+come with every solve. Two cases have no prices: problems with integer
+variables, which have no dual in this sense, and the Sharpe ratio objective of
+Chapter~\ref{ch:parity}, whose constraints are transformed before solving.
+
+\section{Attribution: where did the weights come from?}
+
+Prices say how much each constraint costs in units of the objective. For the
+mean-variance objective one can also ask how much each constraint moved the
+\emph{weights}. Without any constraints the mean-variance optimum has a closed
+form, $\hat\w = \frac{1}{\gamma}\Sigma^{-1}\muv$. Each active constraint pushes
+the portfolio away from $\hat\w$, by an amount determined by its shadow
+prices, and the optimal weights are the sum of the unconstrained portfolio and
+one move per constraint.
+
+\example{ch08_attribution}
+
+The unconstrained optimum is not even fully invested, its weights add up to
+\attrFreeTotal{}, and it is short in several stocks, for example
+\attrFreeSOne{} in S1. The \code{LongOnly} move cancels those shorts and the
+\code{FullyInvested} move scales the rest to a full budget. The residual, the
+part of the weights no constraint explains, is below $10^{-4}$, a numerical
+leftover of the solver's tolerances. Attribution is a good tool for explaining a portfolio to someone
+who did not build it: ``we would like to be short S1 because its expected
+return is low for its risk, and the long-only rule stopped us''.
+
+\section{When there is no feasible portfolio}
+
+Sooner or later, a combination of rules has no solution: a return target that
+cannot be reached within the risk limit, sector floors that add up to more
+than the budget, a turnover limit too tight to reach any portfolio inside the
+new bounds. A solver that says only ``infeasible'' is not much help when there
+are thirty constraints.
+
+Duality helps here too. When a convex problem is infeasible, the solver
+returns a \emph{certificate}: a set of non-negative multipliers for the
+constraints such that the weighted sum of the constraints is a plain
+contradiction, such as $0 \ge 1$. This is Farkas' lemma, the dual counterpart
+of infeasibility. Only constraints with a positive multiplier take part in the
+contradiction, so the certificate points at the culprits. moFinOpt reads the
+certificate, maps it back to your constraints, and then reduces the list to a
+minimal one: it drops each candidate in turn and re-solves, keeping only those
+whose removal makes the problem feasible.
+
+\example{ch08_infeasible}
+
+Of the \infeasibleRules{} rules, the error names \infeasibleCount{}: the return
+target of 35\,\% and the volatility limit of 22\,\% cannot both hold. The
+position and sector limits are innocent. The error message gives the
+conflicting rules, and \code{error.conflicting} gives them as objects, so a
+program can react, for example by relaxing the return target until the
+problem is feasible.
+
+\section{Status, gaps and time limits}
+
+For convex problems, \code{status} is always \code{"optimal"}:
+\code{optimize} raises \code{OptimizationError} for anything else, rather than
+return a portfolio it cannot vouch for. It also checks the reported solution
+against the constraints and re-solves when the solver's answer violates them
+by more than a small tolerance.
+
+Problems with integer variables can be stopped early. Three arguments of
+\code{optimize} and \code{frontier} control this:
+\begin{description}
+  \item[\code{time\_limit}] the maximum solver time, in seconds;
+  \item[\code{mip\_gap}] the relative optimality gap at which branch and bound
+    may stop (the default proves optimality to a tight tolerance);
+  \item[\code{accept\_feasible}] whether to return the best portfolio found
+    when the time limit stops the search before the gap is reached. The result
+    then has \code{status="feasible"} and its \code{mip\_gap}, the proven bound
+    on how much better the true optimum could be.
+\end{description}
+A feasible answer with a gap of 0.5\,\% is often good enough in practice:
+estimation error in the inputs is far larger than that.
+
+\section{Summary}
+
+\begin{itemize}
+  \item Every convex problem has a dual whose solution prices the
+    constraints. A shadow price is the gain in the objective per unit of
+    relaxation; inactive constraints have price zero.
+  \item \code{result.shadow\_prices} reports them for every constraint;
+    \code{result.attribution} splits mean-variance weights into one move per
+    constraint.
+  \item Infeasible problems come with a certificate; moFinOpt turns it into the
+    minimal list of conflicting rules in \code{OptimizationError.conflicting}.
+  \item Integer problems can stop early with \code{time\_limit},
+    \code{mip\_gap} and \code{accept\_feasible}, and report their gap.
+\end{itemize}

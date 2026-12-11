@@ -1,0 +1,136 @@
+\chapter{Factor models}\label{ch:factors}
+
+A covariance matrix of $n$ assets has $n(n+1)/2$ entries: 36 for our eight
+stocks, about 125\,000 for five hundred, over five million for a global
+universe of three thousand. Estimating that many numbers reliably needs far
+more data than anyone has, and optimising with a dense matrix of that size is
+slow. Factor models solve both problems at once, and they also describe risk in
+terms that a portfolio manager can act on.
+
+\section{Common and specific risk}
+
+A factor model explains every asset's return by a few common \emph{factors},
+such as the market, an industry or a style like value or momentum, plus a
+part that is specific to the asset:
+\[
+  R_i = \mu_i + \sum_{j=1}^{k} B_{ij} f_j + \varepsilon_i .
+\]
+Here $f_1,\dots,f_k$ are the factor returns, with covariance matrix $F$; the
+\emph{loading} or \emph{exposure} $B_{ij}$ says how strongly asset $i$ reacts to
+factor $j$; and the specific returns $\varepsilon_i$ are uncorrelated with the
+factors and with each other, with variances $d_i$. The covariance of the
+assets then has the structure
+\[
+  \Sigma = B F B\T + D, \qquad D = \operatorname{diag}(d_1,\dots,d_n),
+\]
+which needs only $nk + k(k+1)/2 + n$ numbers. With three thousand assets and
+fifty factors that is about 150\,000 instead of 4.5 million.
+
+The portfolio's \emph{factor exposures} are $\mathbf{y} = B\T\w$, one number
+per factor, and its variance splits into a factor part and a specific part:
+\[
+  \w\T\Sigma\w = \mathbf{y}\T F \mathbf{y} + \sum_i d_i w_i^2 .
+\]
+The specific part shrinks quickly as the portfolio spreads over many assets,
+since it is a sum of squares of small weights; the factor part does not,
+because it depends on the total exposure. This is the precise form of the
+observation in Chapter~\ref{ch:why} that diversification removes specific risk
+but not common risk.
+
+\begin{idea}{Structure makes problems smaller}
+A factor model is an example of a general principle: exploit structure. The
+optimiser never needs the dense $n\times n$ matrix. It introduces the $k$
+exposures $\mathbf{y} = B\T\w$ as extra variables with $k$ linear constraints,
+and then the risk involves only $\mathbf{y}$, through the small matrix $F$, and
+the weights, through the diagonal $D$. For large universes this is many times
+faster and uses far less memory, and it gives exactly the same answer as the
+dense formulation.
+\end{idea}
+
+\section{A one-factor model}
+
+The simplest factor model has a single factor, the market. For our stocks, the
+Cookbook~\cite{cookbook} regresses each one on the S\&P\,500; the data module
+stores the loadings already multiplied by the market's volatility, so that the
+factor has variance one, and the specific volatilities.
+\code{risk.\allowbreak FactorRiskModel} takes the loadings, the factor covariance and the
+specific variances.
+
+\example{ch06_factor}
+
+Unconstrained apart from the usual budget, the mean-variance portfolio under
+this model has a total volatility of \pct{\factorFreeTotal}, of which a
+market volatility of \pct{\factorFreeMarket} and a specific volatility of
+\pct{\factorFreeSpecific} (they add up in squares: the two parts are
+uncorrelated). Most of its risk is a bet on the market. The second solve caps
+the market part at 18\,\% with \code{model.\allowbreak max\_factor\_volatility(0.18)}. The
+optimiser lowers the market risk exactly to its limit, \pct{\factorCapMarket},
+lets the specific risk rise slightly to \pct{\factorCapSpecific}, so that the
+total volatility falls to \pct{\factorCapTotal}, and gives up a lot of expected
+return: \pct{\factorCapReturn} instead of \pct{\factorFreeReturn}. With a
+long-only, fully invested portfolio of stocks that all move with the market,
+there is little room to reduce market risk except by holding the least
+sensitive stocks.
+
+Factor models have more limits than a covariance matrix. Besides
+\code{max\_volatility}, a \code{FactorRiskModel} offers
+\code{max\_factor\_volatility} and \code{max\_specific\_volatility}, and
+\code{exposure\_bounds(\{factor: (lower, upper)\})} for bounds on individual
+exposures $y_j$. These are the levers portfolio managers use: ``no more than
+0.2 net exposure to the value factor'', ``beta to the market between 0.9 and
+1.1''.
+
+\section{A market-neutral long-short portfolio}
+
+To escape the market's grip one must go short. A \emph{market-neutral}
+portfolio has zero exposure to the market factor, so its return does not
+depend on where the market goes; a \emph{cash-neutral} portfolio holds as much
+in long positions as in short ones, so its weights add up to zero and it
+needs no capital beyond margin. Such a portfolio needs a limit on
+\emph{leverage}, the sum of the absolute weights: without one, any profitable
+long-short combination could be scaled up indefinitely, and the problem would
+be unbounded.
+
+\example{ch06_neutral}
+
+The optimal portfolio has a market exposure of zero (up to the solver's
+tolerance, about $10^{-9}$), uses its full volatility budget of
+\pct{\neutralVol}, and
+expects \pct{\neutralReturn} a year. Its gross leverage of \neutralGross{} is
+below the limit of 2: here the volatility limit is the binding constraint and
+the leverage limit is inactive. Note that \code{MaxLeverage} is a limit on a
+sum of absolute values, which the optimiser handles with the auxiliary
+variables of Chapter~\ref{ch:measures}: it splits each weight into a long and a
+short part, both non-negative, and limits their sum.
+
+\section{Where factor models come from}
+
+There are three kinds of factor model.
+\begin{description}
+  \item[Macroeconomic models] use observed series, such as the market index,
+    interest rates or oil prices, as factors and estimate each asset's
+    loadings by regression, as the Cookbook does for the market.
+  \item[Fundamental models] use asset characteristics as loadings, such as
+    industry membership, size or book-to-price, and estimate the factor returns
+    by cross-sectional regressions each period. Commercial risk models are of
+    this kind.
+  \item[Statistical models] find both factors and loadings from the return
+    history alone, usually with principal component analysis.
+    \code{estimate.\allowbreak pca\_factor\_model(returns, factors=k)} builds one from a
+    $T\times n$ array of returns: the first $k$ principal components become the
+    factors, and what they leave unexplained becomes the specific variance.
+\end{description}
+For optimisation all three look the same: a \code{FactorRiskModel} with
+loadings, a factor covariance and specific variances.
+
+\section{Summary}
+
+\begin{itemize}
+  \item A factor model writes the covariance as $BFB\T + D$: few parameters,
+    fast optimisation, and an interpretable split into factor and specific
+    risk.
+  \item Factor exposures $\mathbf{y} = B\T\w$ are new variables; limits on
+    exposures and on factor or specific volatility are methods of the model.
+  \item Long-short portfolios need a leverage limit, or the problem becomes
+    unbounded.
+\end{itemize}

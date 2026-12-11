@@ -1,0 +1,203 @@
+\chapter{The constraints of practice}\label{ch:practice}
+
+A textbook portfolio has a budget and perhaps a no-short rule. A real one has a
+mandate: limits per position and per sector, a cap on how much may be traded,
+costs for every trade, cash that earns interest, and sometimes rules about the
+\emph{number} of positions. This chapter goes through them, and ends with the
+rules that make a problem no longer convex and what that costs.
+
+\section{Bounds, groups and turnover}
+
+Most rules in a mandate are linear and therefore cheap:
+\begin{description}
+  \item[Position bounds] $\ell_i \le w_i \le u_i$: \code{PositionBounds(lower,
+    upper)}, with a number for all assets or a dictionary per asset.
+  \item[Group limits] $L_g \le \sum_{i\in g} w_i \le U_g$ for sectors, countries
+    or asset classes: \code{GroupLimits(groups, bounds)}, with
+    \code{groups} mapping each asset to its group.
+  \item[Turnover] $\sum_i |w_i - w_i^0| \le \tau$, where $\w^0$ are the current
+    holdings passed as \code{initial\_weights}: \code{MaxTurnover(tau)}. It is
+    a sum of absolute values, handled like leverage: the optimiser splits each
+    trade into a purchase and a sale, both non-negative.
+\end{description}
+
+\example{ch07_rules}
+
+The portfolio starts from equal weights. Without the extra rules the
+optimiser would turn over \rulesLooseTurnover{} of the portfolio's value
+(counting purchases and sales) and put \pct{\rulesLooseLargest} into one stock.
+With them, no position exceeds \pct{\rulesTightLargest}, energy stays below
+30\,\%, tech holds \pct{\rulesTightTech}, just above its floor of 20\,\%, and
+turnover is exactly at its limit of \rulesTightTurnover. The expected return
+falls from \pct{\rulesLooseReturn} to \pct{\rulesTightReturn}, and the
+volatility from \pct{\rulesLooseVol} to \pct{\rulesTightVol}.
+
+Every additional constraint can only make the optimal objective worse, or
+leave it unchanged: the feasible set shrinks. Whether the loss is worth it is
+not a question the optimiser can answer, but Chapter~\ref{ch:solution} shows
+how to measure exactly what each rule costs.
+
+\section{Transaction costs}
+
+Trading costs money: commissions and the bid-ask spread, roughly proportional
+to the amount traded, and \emph{market impact}, the price moving against a
+large order, which grows faster than proportionally. A common model for the
+cost of trading an amount $x_i = |w_i - w_i^0|$ of asset $i$ is
+\[
+  c_i(x_i) = a_i\, x_i + b_i\, x_i^{3/2},
+\]
+a proportional fee plus an impact term. Both parts are convex: the marginal
+cost of trading grows with the size of the trade. That is not only realistic,
+it is what keeps the problem convex.
+
+In moFinOpt costs are \emph{penalties} that you subtract from (or, for a
+minimised objective, add to) the objective: \code{objective.\allowbreak TradingCost(a)}
+and \code{objective.\allowbreak MarketImpact(b)}, with the exponent $3/2$ by default.
+
+\example{ch07_costs}
+
+\begin{table}[ht]
+  \centering
+  \begin{tabular}{lccccc}
+    \toprule
+    Cost multiplier & 0 & 2 & 4 & 8 & 16 \\
+    \midrule
+    Turnover & \costZero & \costTwo & \costFour & \costEight & \costSixteen \\
+    \bottomrule
+  \end{tabular}
+  \caption{Turnover from equal weights as the trading costs grow.}
+  \label{tab:costs}
+\end{table}
+
+Table~\ref{tab:costs} shows how the optimiser trades less as costs grow. Two
+effects are at work. The proportional fee creates a \emph{no-trade zone}: a
+position is changed only if the marginal gain in the objective exceeds the
+fee, so small improvements are not worth making. The market-impact term makes
+large trades disproportionately expensive, so the optimiser prefers to move
+partway towards the target. At sixteen times the base cost the optimiser
+hardly trades at all: the current portfolio is almost optimal once the cost
+of leaving it is counted.
+
+For costs that do not fit this shape there are \code{TradingCost} with tiers
+(a list of breakpoints and rates, as long as the rates increase), and
+\code{FixedTradingCost}, a fixed charge for every trade however small. A fixed
+charge is not convex; it needs the integer variables discussed at the end of
+this chapter.
+
+\section{Cash, and paying for costs}
+
+Cash is a risk-free asset. \code{constraint.\allowbreak Cash(rate)} adds a cash position
+that earns \code{rate} and has no risk, and budget constraints then count it:
+weights plus cash add up to one. With cash available, a risk-averse investor
+holds part of the portfolio in cash instead of in low-return stocks.
+
+A cost penalty in the objective is a way of \emph{discouraging} trades. It does
+not say who pays. \code{constraint.\allowbreak SelfFinancing(costs)} says it: the costs
+are paid from the portfolio, so that after trading
+\[
+  \textstyle\sum_i w_i + \text{cash} + \text{costs} = 1 .
+\]
+
+\example{ch07_cash}
+
+With a high risk aversion ($\gamma=12$) and cash at 3\,\%, the investor keeps
+\pct{\cashInvested} in stocks and \pct{\cashCash} in cash, and the trades cost
+\pct{\cashCosts} of the portfolio: the three add up to one, as the last line of
+output confirms. Paying costs from the portfolio is a nonlinear constraint
+(the cost depends on the trades), but it is convex when written as ``weights
+plus cash plus costs is \emph{at most} one''; at the optimum nobody throws
+money away, so it holds with equality.
+
+\section{Integer decisions}
+
+Some rules are about yes-or-no decisions.
+\begin{itemize}
+  \item \textbf{Cardinality}: hold at most $K$ assets (\code{MaxPositions}),
+    or trade at most $K$ of them (\code{MaxTrades}).
+  \item \textbf{Buy-in thresholds}: a position that is held must be at least
+    some minimum size (\code{MinPosition}), or a trade must be at least some
+    minimum amount (\code{MinTrade}).
+  \item \textbf{Round lots}: shares are traded in whole lots of, say, 100
+    (\code{RoundLots}).
+  \item \textbf{Fixed costs}: a fee per trade, whatever its size
+    (\code{FixedTradingCost}).
+\end{itemize}
+None of these is convex. The set of portfolios with at most four positions is
+the union of 70 pieces, one per choice of four stocks out of eight, and the
+segment between two such portfolios generally has more than four positions.
+
+The standard way to model such rules introduces a \emph{binary} variable
+$z_i \in \{0,1\}$ per asset, meaning ``asset $i$ is held'', and links it to the
+weight:
+\[
+  m_i z_i \le w_i \le u_i z_i, \qquad \textstyle\sum_i z_i \le K .
+\]
+If $z_i = 0$, the weight is forced to zero; if $z_i = 1$, it lies between the
+minimum size $m_i$ and the upper bound $u_i$. The upper bound $u_i$ must be a
+finite number, and so must the lower bound for short positions: that is why
+moFinOpt requires a finite lower and upper bound on every weight (from
+\code{LongOnly} and \code{PositionBounds}) before it accepts these rules, and
+tells you so if they are missing. The bounds should be as tight as the mandate
+allows: the closer they are, the better the relaxations below.
+
+\begin{idea}{Branch and bound}
+A problem with binary variables is solved by \emph{branch and bound}. First
+relax the problem: allow every $z_i$ to take any value between 0 and 1. The
+relaxation is convex, and its optimum bounds the best integer solution, since
+it optimises over a larger set. If some $z_i$ is fractional, \emph{branch}:
+solve two subproblems, one with $z_i=0$ and one with $z_i=1$. Each subproblem
+is again relaxed, bounded and branched. A subproblem whose bound is worse than
+the best integer solution found so far is discarded without exploring it:
+that is the \emph{bound}. The search ends when every branch has been either
+solved or discarded. The relative difference between the best integer
+solution and the best bound is the \emph{optimality gap}; a gap of zero proves
+optimality. In the worst case the number of subproblems grows exponentially
+with the number of binary variables, but good bounds and heuristics usually
+keep the search small.
+\end{idea}
+
+\example{ch07_integer}
+
+The continuous problem, a minimum-variance portfolio with at least 20\,\%
+expected return, holds \intSmoothHeld{} stocks at a volatility of
+\pct{\intSmoothVol}. Allowing at most four, each at least 10\,\%, the optimiser
+picks the best four and reaches \pct{\intSparseVol}: \intSparseHeld{} stocks
+and a cost of less than half a percentage point of volatility. The result's
+\code{status} is \code{"optimal"} and its \code{mip\_gap} is zero: the solver
+has proven that no other choice of four stocks is better. For eight assets
+that is instant; for five hundred assets and a cardinality of fifty it can
+take a long time, and \code{optimize} accepts \code{time\_limit=} (seconds),
+\code{mip\_gap=} (stop at this relative gap) and \code{accept\_feasible=True}
+(return the best portfolio found when the limit is hit, with
+\code{status="feasible"} and its gap).
+
+\section{Round lots}
+
+Weights are fractions, but shares are bought in units, and often in lots of
+100. \code{RoundLots(prices, value, lot\_sizes)} makes every trade (or every
+holding) a whole number of lots: an integer variable $k_i$ per asset with
+$w_i - w_i^0 = k_i \cdot \text{lot}_i \cdot \text{price}_i / \text{value}$.
+Since the weights can then no longer add up to exactly one, the leftover goes
+to cash.
+
+\example{ch07_round_lots}
+
+In a portfolio worth 250\,000, every trade is now a multiple of 100 shares,
+the largest one \lotsLargestTrade{} shares, and the remainder,
+\pct{\lotsCash} of the portfolio, stays in cash. Rounding a continuous solution
+to lots by hand would also give whole lots, but not necessarily the best ones,
+and it could break other constraints; the integer model finds the best
+rounded portfolio that satisfies all of them.
+
+\section{Summary}
+
+\begin{itemize}
+  \item Bounds, group limits, turnover and leverage limits are linear (with
+    auxiliary variables for absolute values) and cost little.
+  \item Proportional and market-impact costs are convex penalties; they create
+    a no-trade zone and favour partial moves. \code{SelfFinancing} makes the
+    portfolio pay them.
+  \item Cardinality, buy-in thresholds, round lots and fixed costs need
+    integer variables. Branch and bound solves them with a proof of optimality
+    (gap zero) or a bound on how far from optimal the answer can be.
+\end{itemize}

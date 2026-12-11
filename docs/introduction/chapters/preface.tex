@@ -1,0 +1,60 @@
+\chapter{Preface}
+
+This book is about two things at once. It is an introduction to
+\emph{mathematical optimisation}: the craft of describing a decision as a
+problem of choosing numbers, so that a computer can find the best choice and
+prove that it is the best. And it is an introduction to \emph{moFinOpt}, a
+Python library that lets you state portfolio decisions in the language of
+finance (risk models, objectives, constraints) and hands them to the MOSEK
+solver.
+
+The two go together well. Portfolio construction is one of the oldest and
+cleanest applications of optimisation: Harry Markowitz posed it as one in 1952,
+and most ideas that make optimisation useful in practice show up in it
+naturally. Feasibility appears the first time a risk limit and a return target
+cannot both be met; duality appears as the price of a sector limit; integer
+variables appear the moment someone says ``no more than twenty names''; and
+estimation error appears as soon as one asks where the expected returns came
+from.
+
+\section*{Who this book is for}
+
+You know Python, and you are comfortable with vectors, matrices, means,
+variances and correlations. You do not need to know anything about
+optimisation. We will build every concept from a small example first, usually a
+picture with two assets, before using it on a real problem.
+
+\section*{How to read it}
+
+Chapters~\ref{ch:why}--\ref{ch:first} lay the foundations: why optimise at all,
+what an optimisation problem is, and how to write one with moFinOpt.
+Chapters~\ref{ch:frontier}--\ref{ch:practice} build up the models used in
+practice: trade-offs and the efficient frontier, risk measures other than
+variance, factor models, and the many rules a real portfolio must obey.
+Chapter~\ref{ch:solution} explains how to read what the solver gives back,
+including prices on constraints and diagnoses of impossible problems.
+Chapter~\ref{ch:estimation} is the most important one for practitioners: the
+inputs to an optimiser are estimates, and the optimiser is very good at
+exploiting their errors. The last three chapters cover portfolios built from
+risk alone, planning over several periods, and investing against a benchmark.
+
+Each chapter has boxes like this one:
+
+\begin{idea}{The optimisation idea}
+A shaded box states the optimisation concept a chapter is really about, in
+general terms, so that you can carry it over to problems that have nothing to
+do with portfolios.
+\end{idea}
+
+\section*{The code}
+
+Every listing in this book is a complete Python file in the folder
+\code{docs/introduction/examples} of the moFinOpt repository, shown from its
+first import to its last print. The files share one small data module,
+\code{intro\_data.py}, described in Chapter~\ref{ch:why}. Every number quoted in
+the text was produced by running those files, and the repository's test suite
+runs them again and checks that the text still agrees with the code. If you
+change the data and rebuild, the book changes with it.
+
+To run the examples you need moFinOpt and a MOSEK licence; Appendix~\ref{app:install}
+explains how to get both (academic licences are free).

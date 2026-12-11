@@ -1,0 +1,126 @@
+\chapter{Risk parity, Sharpe and diversification}\label{ch:parity}
+
+Chapter~\ref{ch:estimation} showed that expected returns are the least
+reliable input. One response is to build portfolios that do not need them at
+all. This chapter covers three such ideas and one that uses expected returns
+in a different way, the Sharpe ratio, and with them two more optimisation
+techniques: a change of variables that makes a ratio tractable, and a
+logarithmic barrier that turns a system of equations into an optimisation
+problem.
+
+\section{Risk contributions}
+
+How much of a portfolio's risk comes from each asset? Because the volatility
+$\sigma(\w)$ is homogeneous of degree one (doubling all weights doubles it),
+Euler's theorem splits it exactly into one contribution per asset:
+\[
+  \sigma(\w) = \sum_i w_i \frac{\partial\sigma}{\partial w_i}
+            = \sum_i \frac{w_i (\Sigma\w)_i}{\sigma(\w)} .
+\]
+The contribution of asset $i$ is its weight times its marginal risk. It is not
+proportional to the weight: an asset that is volatile, or correlated with the
+rest of the portfolio, contributes more than its weight suggests. In the
+mean-variance portfolio of Chapter~\ref{ch:first}, S6 contributes a little more
+than its two thirds of the weight. \code{model.\allowbreak risk\_contributions(w)} computes
+the split for any risk model.
+
+\section{Risk parity}
+
+A \emph{risk parity} portfolio chooses weights so that every asset contributes
+the same share of the risk. More generally, \emph{risk budgeting} prescribes
+the shares $b_i$, positive and summing to one:
+\[
+  \frac{w_i(\Sigma\w)_i}{\w\T\Sigma\w} = b_i \quad\text{for all } i .
+\]
+This is a system of $n$ nonlinear equations, not an optimisation problem.
+Surprisingly, it can be solved as one.
+
+\begin{idea}{Equations as optimality conditions}
+Consider the convex problem
+\[
+  \text{minimise}\ \ \tfrac12\w\T\Sigma\w - \sum_i b_i \log w_i ,
+\]
+whose logarithmic terms keep every weight positive. At its optimum the gradient
+vanishes: $(\Sigma\w)_i - b_i/w_i = 0$, that is $w_i(\Sigma\w)_i = b_i$ for
+every $i$. Summing over $i$ gives $\w\T\Sigma\w = 1$, so the shares are
+exactly $b_i$. Rescaling $\w$ to a full budget leaves the shares unchanged.
+The equations of risk parity are the optimality conditions of a convex
+problem, which therefore has a unique solution that the solver finds
+reliably. Recognising a set of equations as the optimality conditions of a
+convex problem is one of the most useful tricks in applied optimisation.
+\end{idea}
+
+moFinOpt solves this with \code{risk\_budgeting(model, budgets=None)}; without
+budgets every asset gets the same share.
+
+\example{ch10_parity}
+
+Every stock contributes 12.5\,\% of the risk, to the printed precision. The
+weights range from \pct{\paritySmallest} for S5, the most volatile stock, to
+\pct{\parityLargest} for S\parityLargestAsset, the least volatile one, and the
+portfolio's volatility is \pct{\parityVol}, between the minimum-variance and
+the equally weighted portfolio. Risk parity is \code{risk\_budgeting}'s own
+function rather than an objective: further constraints would break the
+equal shares it promises.
+
+\section{Maximum diversification}
+
+The \emph{diversification ratio} of a long-only portfolio is the weighted
+average of the assets' volatilities divided by the portfolio's volatility:
+\[
+  D(\w) = \frac{\sum_i w_i\sigma_i}{\sigma(\w)} .
+\]
+It is one for a single asset and grows the more the assets' risks cancel.
+\code{objective.\allowbreak MaximizeDiversification()} finds the portfolio with the
+largest ratio; with the eight stocks the best ratio is \divRatio, at a
+volatility of \pct{\divVol}. Like the next objective, it maximises a ratio.
+
+\section{The Sharpe ratio}
+
+If cash earns a risk-free rate $r_f$, the investor's best risky portfolio is
+the one with the highest \emph{Sharpe ratio}, the excess return per unit of
+volatility:
+\[
+  \text{maximise}\ \ \frac{\muv\T\w - r_f}{\sqrt{\w\T\Sigma\w}}
+  \quad\text{subject to}\ \ \one\T\w = 1,\ \w \ge 0 .
+\]
+Mixing that portfolio with cash gives the best attainable return for every
+level of risk: in the picture of Chapter~\ref{ch:frontier}, a straight line
+from the risk-free rate that touches the frontier at this \emph{tangency
+portfolio}. But a ratio of a linear function and a convex one is not concave,
+and the problem does not look convex.
+
+\begin{idea}{A change of variables}
+Substitute $\mathbf{y} = z\w$ with a new scalar $z > 0$, chosen so that the
+excess return of $\mathbf{y}$ is one: $\muv\T\mathbf{y} - r_f z = 1$. Then
+the Sharpe ratio is $1/\sqrt{\mathbf{y}\T\Sigma\mathbf{y}}$, and maximising it
+means minimising $\mathbf{y}\T\Sigma\mathbf{y}$ subject to linear
+constraints: the budget becomes $\one\T\mathbf{y} = z$, and $\w\ge0$ becomes
+$\mathbf{y}\ge0$. This is a convex problem. At its optimum the weights are
+$\w = \mathbf{y}/z$. The same substitution, due to Charnes and Cooper, turns
+many ratio objectives into convex problems, provided every constraint can be
+rewritten in terms of $\mathbf{y}$ and $z$; moFinOpt checks this for each
+constraint and refuses those it cannot transform.
+\end{idea}
+
+\example{ch10_sharpe}
+
+With a risk-free rate of 3\,\% the tangency portfolio has a Sharpe ratio of
+\sharpeRatio, an expected return of \pct{\sharpeReturn} and a volatility of
+\pct{\sharpeVol}. It is close to the mean-variance portfolio of
+Chapter~\ref{ch:first}, because a risk aversion of 4 happens to lie near the
+tangency point for this data, and it is just as concentrated. Because it
+depends on expected returns, the tangency portfolio inherits all the
+estimation error of Chapter~\ref{ch:estimation}; the risk-based portfolios of
+this chapter do not.
+
+\section{Summary}
+
+\begin{itemize}
+  \item Risk contributions split the volatility exactly into one part per
+    asset; they differ from the weights.
+  \item Risk parity and risk budgeting solve a system of equations, which are
+    the optimality conditions of a convex problem with logarithms.
+  \item The Sharpe and diversification ratios are not concave, but a change of
+    variables makes their maximisation convex.
+\end{itemize}

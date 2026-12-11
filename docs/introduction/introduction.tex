@@ -1,0 +1,104 @@
+% An introduction to portfolio optimisation with moFinOpt.
+%
+% Every listing is a file in examples/, shown between its "# start" and "# end"
+% lines. Every number in the text is a macro from numbers.tex and every figure
+% reads its data from figures/; build_numbers.py writes both by running the
+% examples, and tests/test_introduction.py checks that they are current.
+% Build with `make introduction` (see local.mk): plain pdflatex, no shell escape.
+\documentclass[11pt,a4paper,openany]{book}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage[dvipsnames]{xcolor}
+\usepackage{listings}
+\usepackage{tikz}
+\usepackage[colorlinks=true,linkcolor=black,urlcolor=NavyBlue,citecolor=black]{hyperref}
+
+\definecolor{code}{RGB}{24,72,168}
+\definecolor{codebg}{RGB}{243,246,253}
+\definecolor{note}{RGB}{90,90,90}
+
+\lstdefinestyle{example}{
+  language=Python,
+  basicstyle=\ttfamily\footnotesize\color{code},
+  commentstyle=\itshape\color{black!55},
+  stringstyle=\color{black!70},
+  keywordstyle=\bfseries,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  upquote=true,
+  frame=leftline,
+  framerule=2.5pt,
+  rulecolor=\color{code},
+  backgroundcolor=\color{codebg},
+  xleftmargin=10pt,
+  framexleftmargin=6pt,
+  aboveskip=4pt,
+  belowskip=10pt,
+  linerange=start-end,
+  rangeprefix=\#\ ,
+  includerangemarker=false,
+  breaklines=true,
+  breakatwhitespace=true,
+}
+
+% \example{file}: the lines between "# start" and "# end" of examples/file.py.
+\newcommand{\example}[1]{%
+  \par\smallskip\noindent{\sffamily\small\bfseries\color{code}Example}\hfill
+  {\ttfamily\scriptsize\color{black!50}\detokenize{examples/#1.py}}\par\nopagebreak
+  \lstinputlisting[style=example]{examples/#1.py}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\pct}[1]{#1\,\%}
+\newcommand{\w}{\mathbf{w}}
+\newcommand{\muv}{\boldsymbol{\mu}}
+\newcommand{\one}{\mathbf{1}}
+\newcommand{\T}{^{\top}}
+\emergencystretch=3em
+
+% A shaded aside for the optimisation ideas behind a chapter.
+\newsavebox{\ideabox}
+\newenvironment{idea}[1]{\par\medskip\noindent\setlength{\fboxsep}{8pt}%
+  \begin{lrbox}{\ideabox}\begin{minipage}{\dimexpr\linewidth-2\fboxsep\relax}
+  \setlength{\parskip}{4pt}{\sffamily\bfseries #1}\par}
+  {\end{minipage}\end{lrbox}\colorbox{black!6}{\usebox{\ideabox}}\par\medskip}
+
+\input{numbers}
+
+\title{\Huge Optimising Portfolios\\[8pt]
+  \Large An introduction to optimisation and to moFinOpt}
+\author{The moFinOpt authors}
+\date{}
+
+\begin{document}
+\frontmatter
+\maketitle
+\tableofcontents
+
+\input{chapters/preface}
+
+\mainmatter
+\input{chapters/ch01_why}
+\input{chapters/ch02_nutshell}
+\input{chapters/ch03_first_steps}
+\input{chapters/ch04_frontier}
+\input{chapters/ch05_measures}
+\input{chapters/ch06_factors}
+\input{chapters/ch07_practice}
+\input{chapters/ch08_solution}
+\input{chapters/ch09_estimation}
+\input{chapters/ch10_parity}
+\input{chapters/ch11_multiperiod}
+\input{chapters/ch12_benchmark}
+
+\appendix
+\input{chapters/appendix}
+
+\backmatter
+\input{chapters/bibliography}
+
+\end{document}

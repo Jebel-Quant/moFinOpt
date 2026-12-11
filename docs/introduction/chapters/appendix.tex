@@ -1,0 +1,134 @@
+\chapter{Installation and the MOSEK licence}\label{app:install}
+
+moFinOpt needs Python 3.11 or later. Install it from a clone of its
+repository with \code{uv}:
+\begin{lstlisting}[style=example,linerange={}]
+git clone https://github.com/Jebel-Quant/moFinOpt.git
+cd moFinOpt
+make install
+\end{lstlisting}
+This creates a virtual environment with moFinOpt, MOSEK's Python package and
+NumPy.
+
+MOSEK is a commercial solver and needs a licence file. Academic licences are
+free for students and staff of degree-granting institutions, and a free trial
+licence is available for everyone; both are requested on the MOSEK website,
+\url{https://www.mosek.com}. MOSEK looks for the licence in
+\code{\textasciitilde/mosek/mosek.lic}, or in the file named by the environment
+variable \code{MOSEKLM\_LICENSE\_FILE}. Without a licence, building a problem
+works but solving it raises \code{mofinopt.LicenseError}, a subclass of
+\code{OptimizationError}, with a message saying what is missing.
+
+To run an example of this book, run its file from the repository:
+\begin{lstlisting}[style=example,linerange={}]
+uv run python docs/introduction/examples/ch03_first_portfolio.py
+\end{lstlisting}
+To rebuild this book from its sources, with every number and figure
+recomputed, run \code{uv run python docs/introduction/build\_numbers.py} and
+then \code{make introduction}, which needs a \LaTeX{} installation with
+\code{pdflatex}.
+
+\chapter{API quick reference}\label{app:api}
+
+The tables list the parts of moFinOpt used in this book. Every object has a
+docstring with the details; \code{help(objective.MeanVariance)} shows it.
+
+\section*{Risk models (\code{risk})}
+\begin{center}\small
+\begin{tabular}{p{0.42\linewidth}p{0.52\linewidth}}
+  \toprule
+  \code{SampleCovariance(cov, assets=)} & a covariance matrix \\
+  \code{FactorRiskModel(B, F, d, assets=, factors=)} & $\Sigma = BFB\T + \operatorname{diag}(d)$ \\
+  \code{ScenarioRiskModel(R, probabilities=, assets=)} & $T\times n$ return scenarios \\
+  \code{RobustFactorRiskModel(..., exposure\_radius=)} & factor model with uncertain loadings \\
+  \midrule
+  \code{m.volatility(w)}, \code{m.risk\_contributions(w)} & evaluate a portfolio \\
+  \code{m.max\_volatility(limit)} & volatility limit \\
+  \code{m.tracking\_error(w, bm)}, \code{m.max\_tracking\_error(bm, limit)} & benchmark-relative risk \\
+  \code{f.max\_factor\_volatility}, \code{f.max\_specific\_volatility}, \code{f.exposure\_bounds} & factor model limits \\
+  \code{s.cvar}, \code{s.semi\_deviation}, \code{s.drawdown}, \code{s.average\_drawdown} & scenario measures (each with a \code{max\_} limit) \\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+\section*{Objectives (\code{objective})}
+\begin{center}\small
+\begin{tabular}{p{0.42\linewidth}p{0.52\linewidth}}
+  \toprule
+  \code{MaximizeReturn(mu, uncertainty=)} & $\max \muv\T\w$ \\
+  \code{MinimizeRisk()} & $\min \w\T\Sigma\w$ \\
+  \code{MeanVariance(mu, risk\_aversion, uncertainty=)} & $\max \muv\T\w - \frac{\gamma}{2}\w\T\Sigma\w$ \\
+  \code{MaximizeSharpe(mu, risk\_free)} & tangency portfolio \\
+  \code{MaximizeDiversification()} & largest diversification ratio \\
+  \code{MinimizeCVaR(confidence)}, \code{MinimizeSemiDeviation()} & scenario risk measures \\
+  \code{MinimizeMaxDrawdown()}, \code{MinimizeCDaR(...)} & drawdown measures \\
+  \code{MinimizeRobustCVaR(radius, confidence)} & CVaR under nearby distributions \\
+  \code{MinimizeActiveRisk(benchmark)} & smallest tracking error \\
+  \code{MinimizeTrackingError(R, r\_bm)} & tracking error on scenarios \\
+  \midrule
+  \code{TradingCost(rate)}, \code{MarketImpact(coef)} & cost penalties: \code{goal - cost} \\
+  \code{FixedTradingCost(fee)} & a fee per trade (integer) \\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+\section*{Constraints (\code{constraint})}
+\begin{center}\small
+\begin{tabular}{p{0.42\linewidth}p{0.52\linewidth}}
+  \toprule
+  \code{LongOnly()}, \code{FullyInvested()}, \code{Budget(total)} & basics \\
+  \code{PositionBounds(lower, upper)} & per-asset bounds \\
+  \code{GroupLimits(groups, bounds)} & sector and country limits \\
+  \code{CashNeutral()}, \code{MaxLeverage(limit)}, \code{MaxShort(limit)} & long-short books \\
+  \code{MaxTurnover(limit)} & trading limit \\
+  \code{MinReturn(mu, target, uncertainty=)} & return target \\
+  \code{Cash(rate)}, \code{SelfFinancing(costs)} & cash and paying costs \\
+  \code{MaxPositions(k)}, \code{MinPosition(size)} & cardinality, buy-in (integer) \\
+  \code{MaxTrades(k)}, \code{MinTrade(size)} & the same for trades (integer) \\
+  \code{RoundLots(prices, value, lot\_sizes)} & whole lots (integer) \\
+  \bottomrule
+\end{tabular}
+\end{center}
+For rules that none of these express, \code{constraint.Custom} is an escape
+hatch for advanced users who want to add their own conditions to the model.
+
+\section*{Solving and estimating}
+\begin{center}\small
+\begin{tabular}{p{0.42\linewidth}p{0.52\linewidth}}
+  \toprule
+  \code{optimize(model, goal, rules, initial\_weights=)} & one portfolio \\
+  \quad\code{time\_limit=}, \code{mip\_gap=}, \code{accept\_feasible=} & integer problems \\
+  \code{frontier(..., risk\_aversions= | max\_volatilities=)} & many portfolios, one model \\
+  \code{risk\_budgeting(model, budgets=)} & risk parity and budgeting \\
+  \code{multiperiod.optimize(periods, initial\_weights=)} & multi-period plan \\
+  \midrule
+  \code{estimate.sample}, \code{ledoit\_wolf}, \code{ewma} & covariance estimates \\
+  \code{estimate.pca\_factor\_model(returns, factors)} & statistical factor model \\
+  \code{estimate.james\_stein}, \code{implied\_returns}, \code{black\_litterman} & expected returns \\
+  \code{estimate.entropy\_pooling(R, views=)} & reweighted scenarios \\
+  \code{uncertainty.Box(radius)}, \code{uncertainty.Ellipsoid(Q, radius)} & uncertainty sets \\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+\chapter{Further reading}\label{app:reading}
+
+\begin{description}
+  \item[Optimisation.] Boyd and Vandenberghe~\cite{boyd2004} is the standard
+    introduction to convex optimisation, free online; chapters 1--5 cover
+    convexity, duality and the optimality conditions used in this book.
+  \item[Portfolio models.] The MOSEK Portfolio Optimization
+    Cookbook~\cite{cookbook} treats every model in this book, and many more,
+    with derivations and the data we used. Cornuéjols, Peña and
+    Tütüncü~\cite{cornuejols2018} cover optimisation methods in finance more
+    broadly.
+  \item[Origins.] Markowitz~\cite{markowitz1952} on mean-variance;
+    Rockafellar and Uryasev~\cite{rockafellar2000} on CVaR; Black and
+    Litterman~\cite{black1992} on views.
+  \item[Estimation.] Ledoit and Wolf~\cite{ledoit2004} on covariance
+    shrinkage; Michaud~\cite{michaud1989} on error maximisation; Meucci~\cite{meucci2008}
+    on entropy pooling.
+  \item[Risk-based portfolios and multi-period trading.] Maillard, Roncalli
+    and Teïletche~\cite{maillard2010} on equal risk contributions; Boyd et
+    al.~\cite{boyd2017} on multi-period trading by convex optimisation.
+\end{description}

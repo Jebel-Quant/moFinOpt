@@ -203,6 +203,14 @@ docs/             # MkDocs sources; docs/index.md includes README.md
                   #   "# end", ruff line length 92 so they fit), data in snippets/cookbook_data.py;
                   #   tests/test_companion.py runs every pair and compares weights/objectives; `make companion`
                   #   (local.mk) builds build/companion/companion.pdf with plain pdflatex
+  introduction/   # introduction.tex + chapters/*.tex: a ~55-page book introducing optimisation through moFinOpt
+                  #   (no cones, no Fusion: tests/test_introduction.py greps for them); listings are examples/ch*.py
+                  #   (between "# start" and "# end", ruff line length 88), data in examples/intro_data.py; each
+                  #   example leaves NUMBERS = {macro: (value, decimals)} and optional FIGURES = {file: rows};
+                  #   build_numbers.py runs them and writes numbers.tex (\newcommands; the text types no result)
+                  #   and figures/*.dat (TikZ `plot file`: pgfplots is not in TeX Live basic); the test reruns it
+                  #   and compares (±1 in the last digit, 5e-4 for figures) and checks every number is quoted;
+                  #   rerun build_numbers.py after changing an example; `make introduction` builds the PDF
 examples/         # compare_factor_formulations.py: size + timing of both factor formulations (needs a license)
                   # frontier_timing.py: optimize per point vs one frontier() call (needs a license)
                   # min_variance.py: model-agnostic min-variance, incl. a user-defined RiskModel subclass

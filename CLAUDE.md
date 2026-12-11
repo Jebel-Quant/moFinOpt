@@ -46,6 +46,9 @@ src/pymosek/      # the package (src layout)
                   #   with .shrinkage, .target); pca_factor_model(returns, k) -> FactorRiskModel (ch. 4.2.1, 5.2.2)
                   #   nearest_psd(matrix, correlation=False) -> array: eigenvalue clipping, or Higham's
                   #   alternating projections (Dykstra) for the nearest correlation matrix
+                  #   ewma(returns, halflife) and iewma(returns, vol_hl, cor_hl, clip=4.2) -> SampleCovariance:
+                  #   weights beta^(T-1-t) normalised to sum 1, not demeaned (RiskMetrics; Johansson et al. 2023);
+                  #   iewma standardises by the previous period's EWMA vols. CM-IEWMA not implemented
   objective.py    # MaximizeReturn, MinimizeRisk, MeanVariance, MeanVolatility (mu'w - delta * vol),
                   #   MinimizeTrackingError (||R w - r_bm||^2 over T x n scenarios, rotated cone; ch. 12);
                   #   MinimizeCVaR, MeanCVaR (mu'w - delta * CVaR), MinimizeSemiDeviation, MeanSemiDeviation,

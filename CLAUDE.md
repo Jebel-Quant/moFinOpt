@@ -155,7 +155,7 @@ docs/             # MkDocs sources; docs/index.md includes README.md
                   #   efficient_frontier (frontier, MinReturn, MeanVolatility), rebalancing_costs (costs,
                   #   short/turnover/factor limits, SelfFinancing) and covariance_estimation (estimate.*, rolling
                   #   out-of-sample min-variance on simulated factor returns); cookbook_*.py rework MOSEK's Portfolio
-                  #   Cookbook chapters 2-6 and 12 on its section 2.4 data (uncovered parts left out, see
+                  #   Cookbook chapters 2-6, 9 and 12 on its section 2.4 data (uncovered parts left out, see
                   #   docs/guide.md) and assert against its printed results; rhiza's MARIMO workflow runs them with
                   #   `uv run --script`, the book exports them to HTML
 examples/         # compare_factor_formulations.py: size + timing of both factor formulations (needs a license)

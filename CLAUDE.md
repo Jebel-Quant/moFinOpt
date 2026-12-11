@@ -176,7 +176,15 @@ src/mofinopt/      # the package (src layout)
                   #   -> Plan(periods=(PortfolioResult, ...), .first); one Fusion model, one Problem per period
                   #   (Problem(previous=..., suffix="_t") names its variables per period, trades measure w_t - w_{t-1});
                   #   cookbook ch. 11 eq. 11.5/11.6; SelfFinancing refused (costs only in the objective)
-  _problem.py     # internal Fusion context: weights, current holdings, cash, cached gross/trade_size/trade_parts/
+  _problem/       # a package (#171): Problem = ProblemCore + mixins. _core (labels/align helpers, Limit, ProblemCore:
+                  #   state, constrain/limit, cash, trades, gross/short parts, norm/squared_norm/dual_norm), _integer
+                  #   (IntegerMixin(ProblemCore): position/trade indicators, round lots), _risk (RiskMixin(IntegerMixin):
+                  #   max_affine, power_of_abs, risk vector, volatility, tracking error, log weights, mixture CGF/EVaR),
+                  #   _scenario (ScenarioMixin(ProblemCore): CVaR, shortfalls, drawdowns, Gini + sorting network, EVaR);
+                  #   __init__ defines class Problem(RiskMixin, ScenarioMixin) and re-exports the helpers, so imports
+                  #   stay `from mofinopt._problem import ...`. A mixin that calls another mixin inherits it (ty needs a
+                  #   real base, not `self: Problem`); the core never calls a mixin.
+                  #   internal Fusion context: weights, current holdings, cash, cached gross/trade_size/trade_parts/
                   #   risk_vector/volatility/variance, absolute/squared_norm/power_of_abs helpers, label alignment.
                   #   Problem.apply runs each constraint inside owned_by(item); a row whose right-hand side is a
                   #   user's limit goes through Problem.constrain(expr, relation, value, labels=, gradient=) (linear,
@@ -233,7 +241,7 @@ examples/         # compare_factor_formulations.py: size + timing of both factor
 ## High-level API rules
 
 - Users write `risk.X(...)`, `objective.X(...)` and `constraint.X(...)`. Only the modules are exported from `mofinopt`, not their individual names.
-- Cones live **only** in `_problem.py` and in each `RiskModel._risk_vector`. That's for the library's own code: users write Fusion only through `constraint.Custom`, whose `FusionContext` is the one public view of the model being built. A new risk model implements `covariance()` and `_risk_vector(problem)` and nothing else.
+- Cones live **only** in the `_problem` package and in each `RiskModel._risk_vector`. That's for the library's own code: users write Fusion only through `constraint.Custom`, whose `FusionContext` is the one public view of the model being built. A new risk model implements `covariance()` and `_risk_vector(problem)` and nothing else.
 - Constraint and objective names are CapWords but are called like functions. They're frozen dataclasses because the template's ruff enables N802. Validate arguments in `__post_init__`, so mistakes fail at the call site.
 - Risk-related limits are methods on the risk model, bound to it; `optimize` refuses a limit made by a different model.
 - No pandas in `src/`: it isn't a runtime dependency (it's in the `dev` group for the notebooks). Matrices are arrays, labelled by `assets=`/`factors=` (default `0..n-1`, stored as tuples). Per-asset vectors are a `Mapping` (anything with `keys()`, so a `pd.Series` works too), aligned by label with an exact asset match required, or a positional array. Use `_problem.align`. Results (`weights`, `factor_exposures`) are plain `{label: float}` dicts in model order.

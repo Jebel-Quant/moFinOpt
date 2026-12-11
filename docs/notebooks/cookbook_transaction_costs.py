@@ -235,6 +235,8 @@ def cardinality_intro():
 def cardinality(model):
     """MaxTrades from an equally weighted start and MaxPositions on minimum variance."""
     _equal = dict.fromkeys(ASSETS, 1 / len(ASSETS))
+    # A trade or position counts above 1e-5: MOSEK's integer tolerance lets a "zero" one
+    # reach about 1e-5 times the big-M bound (here 1), and on Linux one reached 1.4e-6.
     _bounds = [constraint.LongOnly(), constraint.PositionBounds(upper=1.0), constraint.FullyInvested()]
     _trades = {}
     for _k in range(len(ASSETS) + 1):
@@ -244,7 +246,7 @@ def cardinality(model):
             [*_bounds, model.max_volatility(0.25), constraint.MaxTrades(_k)],
             initial_weights=_equal,
         )
-        _traded = sum(abs(_w - _equal[_a]) > 1e-6 for _a, _w in _r.weights.items())
+        _traded = sum(abs(_w - _equal[_a]) > 1e-5 for _a, _w in _r.weights.items())
         assert _traded <= _k, (_k, _r.weights)
         assert _r.volatility <= 0.25 + 1e-6
         _trades[_k] = {"trades": _traded, "return": _r.expected_return, "risk": _r.volatility, **_r.weights}
@@ -255,7 +257,7 @@ def cardinality(model):
     _positions = {}
     for _k in range(1, len(ASSETS) + 1):
         _r = optimize(model, objective.MinimizeRisk(), [*_bounds, constraint.MaxPositions(_k)])
-        _held = sum(abs(_w) > 1e-6 for _w in _r.weights.values())
+        _held = sum(abs(_w) > 1e-5 for _w in _r.weights.values())
         assert _held <= _k, (_k, _r.weights)
         _positions[_k] = {"positions": _held, "risk": _r.volatility, **_r.weights}
     positions_table = pd.DataFrame(_positions).T.rename_axis("K")
@@ -312,7 +314,7 @@ def buy_in(model):
         _extra = [constraint.MinPosition(_size)] if _size else []
         _r = optimize(model, objective.MinimizeRisk(), [*_bounds, *_extra])
         for _w in _r.weights.values():
-            assert abs(_w) < 1e-6 or abs(_w) >= _size - 1e-6, (_size, _r.weights)
+            assert abs(_w) < 1e-5 or abs(_w) >= _size - 1e-5, (_size, _r.weights)
         _rows[_size] = {"risk": _r.volatility, **_r.weights}
     buy_in_table = pd.DataFrame(_rows).T.rename_axis("minimum position")
     mo.vstack(
@@ -400,8 +402,8 @@ def example(model):
     )
     for _p in costly:
         _w = np.array(list(_p.weights.values()))  # = the trade, since x0 = 0
-        _traded = np.abs(_w) > 1e-6
-        assert np.all(~_traded | (np.abs(_w) >= 0.05 - 1e-6)), _p.weights
+        _traded = np.abs(_w) > 1e-5
+        assert np.all(~_traded | (np.abs(_w) >= 0.05 - 1e-5)), _p.weights
         _bought, _sold = _traded & (_w > 0), _traded & (_w < 0)
         _cost = 0.01 * _w[_bought].sum() - 0.02 * _w[_sold].sum() + 0.005 * _bought.sum() + 0.01 * _sold.sum()
         assert abs(_p.trading_cost - _cost) < 1e-6, (_p.trading_cost, _cost)
@@ -427,7 +429,7 @@ def example(model):
             "delta": _deltas,
             "risk": [_p.volatility for _p in costly],
             "return": [_p.expected_return for _p in costly],
-            "trades": [sum(abs(_w) > 1e-6 for _w in _p.weights.values()) for _p in costly],
+            "trades": [sum(abs(_w) > 1e-5 for _w in _p.weights.values()) for _p in costly],
             "cost": [_p.trading_cost for _p in costly],
         }
     ).set_index("delta")

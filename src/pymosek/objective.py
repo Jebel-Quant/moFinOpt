@@ -687,6 +687,85 @@ class MinimizeMaxDrawdown(Objective):
 
 
 @dataclass(frozen=True)
+class MinimizeAverageDrawdown(Objective):
+    """Minimise the mean drawdown over the periods of the cumulative return path.
+
+    Reads the scenarios of a ``risk.ScenarioRiskModel`` as a path, like
+    ``MinimizeMaxDrawdown`` (see the model's ``average_drawdown``). Linear.
+    """
+
+    def _maximizes(self) -> bool:
+        """The drawdown is minimised."""
+        return False
+
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return the mean-drawdown bound, which the minimisation makes exact."""
+        return _scenario_model(problem, "MinimizeAverageDrawdown")._average_drawdown(problem)
+
+
+@dataclass(frozen=True)
+class MinimizeCDaR(Objective):
+    """Minimise the conditional drawdown at risk: the mean of the worst ``1 - confidence`` of the drawdowns.
+
+    Reads the scenarios of a ``risk.ScenarioRiskModel`` as a path (see the model's
+    ``cdar``). Linear (Rockafellar-Uryasev on the drawdowns).
+    """
+
+    confidence: float = 0.95
+
+    def __post_init__(self) -> None:
+        """Require a confidence level in (0, 1)."""
+        _check_confidence("MinimizeCDaR", self.confidence)
+
+    def _maximizes(self) -> bool:
+        """CDaR is minimised."""
+        return False
+
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return the CDaR bound, which the minimisation makes exact."""
+        return _scenario_model(problem, "MinimizeCDaR")._cdar(problem, self.confidence)
+
+
+@dataclass(frozen=True)
+class MinimizeUlcerIndex(Objective):
+    """Minimise the ulcer index: the root mean square of the drawdowns (one quadratic cone).
+
+    Reads the scenarios of a ``risk.ScenarioRiskModel`` as a path (see the model's
+    ``ulcer_index``).
+    """
+
+    def _maximizes(self) -> bool:
+        """The ulcer index is minimised."""
+        return False
+
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return the ulcer-index bound, which the minimisation makes exact."""
+        return _scenario_model(problem, "MinimizeUlcerIndex")._ulcer_index(problem)
+
+
+@dataclass(frozen=True)
+class MinimizeEDaR(Objective):
+    """Minimise the entropic drawdown at risk: the EVaR of the drawdowns (one exponential cone per period).
+
+    Reads the scenarios of a ``risk.ScenarioRiskModel`` as a path (see the model's ``edar``).
+    """
+
+    confidence: float = 0.95
+
+    def __post_init__(self) -> None:
+        """Require a confidence level in (0, 1)."""
+        _check_confidence("MinimizeEDaR", self.confidence)
+
+    def _maximizes(self) -> bool:
+        """EDaR is minimised."""
+        return False
+
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return the EDaR bound, which the minimisation makes exact."""
+        return _scenario_model(problem, "MinimizeEDaR")._edar(problem, self.confidence)
+
+
+@dataclass(frozen=True)
 class MinimizeAlphaShortfall(Objective):
     """Minimise the alpha-shortfall of the portfolio return (MOSEK Portfolio Cookbook, eq. 8.4).
 

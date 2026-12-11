@@ -77,7 +77,10 @@ class ScenarioRiskModel(RiskModel):
     ``max_*`` limit and an ``objective.Minimize*`` objective.
     Read as a time-ordered path, the scenarios also give the maximum drawdown
     (MOSEK Modeling Cookbook, section 2.2.7): :meth:`drawdown`, :meth:`max_drawdown`
-    and ``objective.MinimizeMaxDrawdown``.
+    and ``objective.MinimizeMaxDrawdown``. The rest of the drawdown family builds on the
+    same running maxima: :meth:`average_drawdown`, :meth:`cdar` (conditional drawdown at
+    risk), :meth:`ulcer_index` and :meth:`edar` (entropic drawdown at risk), each with a
+    ``max_*`` limit and an ``objective.Minimize*`` objective.
 
     Args:
         scenarios: The ``T x n`` scenario returns, one row per scenario and one column
@@ -149,13 +152,7 @@ class ScenarioRiskModel(RiskModel):
         in part (Rockafellar and Uryasev's definition for discrete distributions).
         """
         level = _confidence("cvar", confidence)
-        losses = -(self._scenarios @ self._weights(weights))
-        order = np.argsort(-losses, kind="stable")
-        p = self._probabilities[order]
-        before = np.cumsum(p) - p
-        tail = 1.0 - level
-        taken = np.clip(tail - before, 0.0, p)
-        return float(taken @ losses[order] / tail)
+        return _tail_mean(-(self._scenarios @ self._weights(weights)), self._probabilities, level)
 
     def max_cvar(self, limit: float, confidence: float = 0.95) -> Constraint:
         """Constraint: the portfolio's CVaR (see :meth:`cvar`) is at most ``limit`` (Cookbook, eq. 8.15)."""
@@ -344,12 +341,96 @@ class ScenarioRiskModel(RiskModel):
         >>> round(model.drawdown([1.0, 0.0]), 4)
         0.04
         """
-        path = np.concatenate([[0.0], np.cumsum(self._portfolio_returns(weights))])
-        return float(np.max(np.maximum.accumulate(path) - path))
+        return float(np.max(self._drawdowns(weights)))
 
     def max_drawdown(self, limit: float) -> Constraint:
         """Constraint: the portfolio's maximum drawdown (see :meth:`drawdown`) is at most ``limit`` (eq. 2.13)."""
         return _MaxDrawdown(self, limit)
+
+    def _drawdowns(self, weights: Vector) -> NDArray[np.float64]:
+        """The drawdown ``max_{j <= k} x_j - x_k`` of each period ``k = 1 .. T`` of the path (``x_0 = 0``)."""
+        path = np.concatenate([[0.0], np.cumsum(self._portfolio_returns(weights))])
+        return (np.maximum.accumulate(path) - path)[1:]
+
+    def average_drawdown(self, weights: Vector) -> float:
+        """Mean drawdown over the periods: the drawdowns of :meth:`drawdown`, averaged over ``k = 1 .. T``.
+
+        Like :meth:`drawdown`, it reads the rows as a path and ignores the probabilities.
+
+        >>> from pymosek import risk
+        >>> model = risk.ScenarioRiskModel([[0.02, 0.00], [-0.03, 0.01], [-0.01, 0.00], [0.04, 0.01]])
+        >>> round(model.average_drawdown([1.0, 0.0]), 4)
+        0.0175
+        """
+        return float(np.mean(self._drawdowns(weights)))
+
+    def max_average_drawdown(self, limit: float) -> Constraint:
+        """Constraint: the portfolio's mean drawdown (see :meth:`average_drawdown`) is at most ``limit``."""
+        return _MaxAverageDrawdown(self, limit)
+
+    def cdar(self, weights: Vector, confidence: float = 0.95) -> float:
+        """Conditional drawdown at risk: the mean of the worst ``1 - confidence`` of the periods' drawdowns.
+
+        The CVaR (see :meth:`cvar`) of the drawdowns of :meth:`drawdown`, each period
+        weighted ``1 / T`` (Chekhlov, Uryasev and Zabarankin 2005). It lies between
+        :meth:`average_drawdown` (``confidence -> 0``) and :meth:`drawdown` (``1 -
+        confidence <= 1 / T``).
+
+        >>> from pymosek import risk
+        >>> model = risk.ScenarioRiskModel([[0.02, 0.00], [-0.03, 0.01], [-0.01, 0.00], [0.04, 0.01]])
+        >>> round(model.cdar([1.0, 0.0], confidence=0.5), 4)
+        0.035
+        """
+        level = _confidence("cdar", confidence)
+        drawdowns = self._drawdowns(weights)
+        return _tail_mean(drawdowns, np.full(drawdowns.size, 1.0 / drawdowns.size), level)
+
+    def max_cdar(self, limit: float, confidence: float = 0.95) -> Constraint:
+        """Constraint: the portfolio's CDaR (see :meth:`cdar`) is at most ``limit``."""
+        return _MaxCDaR(self, limit, confidence)
+
+    def ulcer_index(self, weights: Vector) -> float:
+        """Ulcer index: the root mean square of the periods' drawdowns (see :meth:`average_drawdown`).
+
+        >>> from pymosek import risk
+        >>> model = risk.ScenarioRiskModel([[0.02, 0.00], [-0.03, 0.01], [-0.01, 0.00], [0.04, 0.01]])
+        >>> round(model.ulcer_index([1.0, 0.0]), 4)
+        0.025
+        """
+        return float(np.sqrt(np.mean(self._drawdowns(weights) ** 2)))
+
+    def max_ulcer_index(self, limit: float) -> Constraint:
+        """Constraint: the portfolio's ulcer index (see :meth:`ulcer_index`) is at most ``limit``."""
+        return _MaxUlcerIndex(self, limit)
+
+    def edar(self, weights: Vector, confidence: float = 0.95) -> float:
+        """Entropic drawdown at risk: the EVaR (see :meth:`evar`) of the periods' drawdowns, each weighted ``1 / T``.
+
+        It is never below :meth:`cdar` at the same confidence, nor above :meth:`drawdown`.
+        """
+        level = _confidence("edar", confidence)
+        drawdowns = self._drawdowns(weights)
+        return _evar(drawdowns, np.full(drawdowns.size, 1.0 / drawdowns.size), level)
+
+    def max_edar(self, limit: float, confidence: float = 0.95) -> Constraint:
+        """Constraint: the portfolio's EDaR (see :meth:`edar`) is at most ``limit``."""
+        return _MaxEDaR(self, limit, confidence)
+
+    def _average_drawdown(self, problem: Problem) -> mf.Expression:
+        """Upper bound on the mean drawdown, built once."""
+        return problem.average_drawdown(self._scenarios)
+
+    def _cdar(self, problem: Problem, confidence: float) -> mf.Expression:
+        """Upper bound on the CDaR at ``confidence``, built once per level."""
+        return problem.cdar(self._scenarios, confidence)
+
+    def _ulcer_index(self, problem: Problem) -> mf.Variable:
+        """Upper bound on the ulcer index, built once."""
+        return problem.ulcer_index(self._scenarios)
+
+    def _edar(self, problem: Problem, confidence: float) -> mf.Expression:
+        """Upper bound on the EDaR at ``confidence``, built once per level."""
+        return problem.edar(self._scenarios, confidence)
 
     def _drawdown(self, problem: Problem) -> mf.Variable:
         """Upper bound on the maximum drawdown, built once."""
@@ -452,6 +533,80 @@ class _MaxHuber(_MaxVolatility):
         self._check_model(problem)
         bound = cast("ScenarioRiskModel", self.model)._huber(problem, self.threshold)
         problem.limit(bound, mf.Domain.lessThan(float(self.limit)), "upper")
+
+
+class _MaxAverageDrawdown(_MaxVolatility):
+    """``mean drawdown <= limit``, bound to the scenario model that created it."""
+
+    _name = "max_average_drawdown"
+
+    def _apply(self, problem: Problem) -> None:
+        """Cap the mean-drawdown bound; refuse a limit made by a different model."""
+        self._check_model(problem)
+        bound = cast("ScenarioRiskModel", self.model)._average_drawdown(problem)
+        problem.limit(bound, mf.Domain.lessThan(float(self.limit)), "upper")
+
+
+class _MaxUlcerIndex(_MaxVolatility):
+    """``ulcer index <= limit``, bound to the scenario model that created it."""
+
+    _name = "max_ulcer_index"
+
+    def _apply(self, problem: Problem) -> None:
+        """Cap the ulcer-index bound; refuse a limit made by a different model."""
+        self._check_model(problem)
+        bound = cast("ScenarioRiskModel", self.model)._ulcer_index(problem)
+        problem.limit(bound, mf.Domain.lessThan(float(self.limit)), "upper")
+
+
+class _MaxDrawdownAtRisk(_MaxVolatility):
+    """``CDaR <= limit`` or ``EDaR <= limit`` at a confidence level, bound to the scenario model."""
+
+    def __init__(self, model: ScenarioRiskModel, limit: float, confidence: float) -> None:
+        """Require a positive limit (drawdowns are never negative) and a confidence level in (0, 1)."""
+        super().__init__(model, limit)
+        self.confidence = _confidence(self._name, confidence)
+
+    def __repr__(self) -> str:
+        """Read like the call that made it."""
+        return f"ScenarioRiskModel.{self._name}({self.limit!r}, confidence={self.confidence!r})"
+
+    #: The model's builder for the bound this limit caps.
+    _builder = "_cdar"
+
+    def _apply(self, problem: Problem) -> None:
+        """Cap the bound; refuse a limit made by a different model."""
+        self._check_model(problem)
+        bound = getattr(self.model, self._builder)(problem, self.confidence)
+        problem.limit(bound, mf.Domain.lessThan(float(self.limit)), "upper")
+
+
+class _MaxCDaR(_MaxDrawdownAtRisk):
+    """``CDaR <= limit`` at a confidence level."""
+
+    _name = "max_cdar"
+    _builder = "_cdar"
+
+
+class _MaxEDaR(_MaxDrawdownAtRisk):
+    """``EDaR <= limit`` at a confidence level."""
+
+    _name = "max_edar"
+    _builder = "_edar"
+
+
+def _tail_mean(losses: NDArray[np.float64], p: NDArray[np.float64], confidence: float) -> float:
+    """Mean of ``losses`` over their worst ``1 - confidence`` of probability ``p``.
+
+    A loss straddling the cut counts in part (Rockafellar and Uryasev's definition for
+    discrete distributions).
+    """
+    order = np.argsort(-losses, kind="stable")
+    q = p[order]
+    before = np.cumsum(q) - q
+    tail = 1.0 - confidence
+    taken = np.clip(tail - before, 0.0, q)
+    return float(taken @ losses[order] / tail)
 
 
 def _evar(losses: NDArray[np.float64], p: NDArray[np.float64], confidence: float) -> float:

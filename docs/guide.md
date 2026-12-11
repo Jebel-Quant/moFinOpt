@@ -46,7 +46,12 @@ The chapters most useful alongside pyMosek:
   the [drawdown](https://docs.mosek.com/modeling-cookbook/linear.html#drawdown) model
   of section 2.2.7 (eq. 2.13) is `ScenarioRiskModel.max_drawdown(limit)` and
   `objective.MinimizeMaxDrawdown()`, on the scenarios read as a time-ordered path of
-  summed returns; `model.drawdown(w)` evaluates it.
+  summed returns; `model.drawdown(w)` evaluates it. The same running maxima give the
+  rest of the drawdown family: the average drawdown (linear), the conditional
+  drawdown at risk `cdar` (Rockafellar-Uryasev on the drawdowns, linear), the ulcer
+  index (their root mean square, one quadratic cone) and the entropic drawdown at
+  risk `edar` (exponential cones), each with a `max_*` limit and an
+  `objective.Minimize*` objective (#148).
 - [3 Conic quadratic optimization](https://docs.mosek.com/modeling-cookbook/cqo.html):
   the quadratic and rotated quadratic cones behind every risk constraint and the
   variance term.

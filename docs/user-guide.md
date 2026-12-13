@@ -265,6 +265,66 @@ order. Here a floor on the average ESG score raises it from 0.54 to 0.65:
 The function runs once per model, so with `frontier` every point satisfies it. Add
 constraints and variables only; don't solve the model or set its objective.
 
+### Exporting to MOSEK Fusion
+
+`to_fusion` takes the same arguments as `optimize` and returns a standalone MOSEK
+Fusion script that builds the same model, call for call. It solves nothing, so it
+needs no license. Use it to hand a model to someone working in Fusion, to see exactly
+what `optimize` solves, or as a starting point for a model of your own. For the
+mean-variance example the model part reads:
+
+```python
+with Model("mofinopt") as M:
+    # weights
+    w = M.variable("w", 4, Domain.unbounded())
+
+    # LongOnly()
+    M.constraint(w, Domain.greaterThan(0.0))
+
+    # FullyInvested()
+    M.constraint(Expr.sum(w), Domain.equalsTo(1.0))
+
+    # objective: MeanVariance(expected_returns=expected_returns, risk_aversion=4.0)
+    variance = M.variable("variance", 1, Domain.greaterThan(0.0))
+    M.constraint(
+        Expr.vstack([variance, Expr.constTerm(0.5), Expr.mul(Matrix.dense(g.T), w)]),
+        Domain.inRotatedQCone(),
+    )
+    M.objective(
+        ObjectiveSense.Maximize,
+        Expr.sub(Expr.dot(expected_returns, w), Expr.mul(2.0, variance)),
+    )
+
+    M.solve()
+    weights = np.array(w.level())
+    value = M.primalObjValue()
+```
+
+A comment names the constraint or objective behind each block. Arrays are written
+out above the model, each named after the input field it came from (`g` is
+`SampleCovariance`'s covariance factor, `g g' = covariance`). Pass
+`data={"MU": mu, ...}` to use your own names, and add `data_module="inputs"` to
+import those arrays (`from inputs import MU`) instead of writing them out. The
+script leaves `weights` in asset order, and they are the ones `optimize` returns:
+
+```pycon
+>>> from mofinopt import to_fusion
+>>> goal = objective.MeanVariance(expected_returns, risk_aversion=4.0)
+>>> namespace = {}
+>>> exec(to_fusion(risk_model, goal, long_only), namespace)
+>>> optimal = optimize(risk_model, goal, long_only)
+>>> bool(max(abs(a - b) for a, b in zip(namespace["weights"], optimal.weights.values())) < 1e-9)
+True
+
+```
+
+The script holds the model and nothing else that `optimize` computes around the
+solve. It doesn't diagnose infeasibility, re-solve with presolve off, report
+statistics, or return `constraint.SelfFinancing`'s cost overpayment to cash. Ratio
+objectives (`MaximizeSharpe`, `MaximizeDiversification`) read back `y / z`. A
+`constraint.Custom` shows up as the Fusion calls its function made. `frontier`,
+`risk_budgeting` and `multiperiod.optimize` have no export yet.
+
 ## Cone-level functions
 
 Two functions predate the high-level API and write the cones directly.

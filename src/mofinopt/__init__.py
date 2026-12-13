@@ -9,6 +9,7 @@ OAS, PCA factor model). ``frontier`` re-solves one model for many risk aversions
 ``risk_budgeting`` finds the portfolio whose risk contributions match given budgets.
 ``uncertainty`` holds the sets of expected returns that robust objectives and
 ``constraint.MinReturn`` plan against (worst case).
+``to_fusion`` writes the model ``optimize`` would solve as a standalone MOSEK Fusion script.
 ``multiperiod.optimize`` plans the holdings over several periods with trading costs between them.
 
 The cone-level examples ``long_only_markowitz`` and ``cash_neutral_factor_portfolio``
@@ -18,6 +19,7 @@ remain available.
 import logging
 
 from mofinopt import constraint, estimate, multiperiod, objective, risk, uncertainty
+from mofinopt._export import to_fusion
 from mofinopt.errors import LicenseError, OptimizationError
 from mofinopt.factor import cash_neutral_factor_portfolio
 from mofinopt.optimizer import PortfolioResult, frontier, optimize, risk_budgeting
@@ -40,5 +42,6 @@ __all__ = [
     "optimize",
     "risk",
     "risk_budgeting",
+    "to_fusion",
     "uncertainty",
 ]

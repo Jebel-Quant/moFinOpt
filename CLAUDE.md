@@ -172,6 +172,18 @@ src/mofinopt/      # the package (src layout)
                   #   signs=+1/-1 per asset solves in that orthant (Problem.log_abs_weights, gross exposure 1),
                   #   signs="auto" lets binaries pick it (9.3.3, position_indicator, big-M sqrt(1/(kappa lambda_min)),
                   #   first asset long); _polish adds Newton steps (on s*w) so contributions match to machine precision
+  _export.py      # to_fusion(risk_model, objective, constraints, *, initial_weights, time_limit, mip_gap, data=,
+                  #   data_module=) -> str (#175): a standalone Fusion script of the model optimize builds. Runs
+                  #   optimizer._build under a tracer (no solve, no license): Fusion objects stay real, a side table
+                  #   maps id -> statement; it patches the static functions of Expr/Domain/Var/Matrix, Model's
+                  #   variable/constraint/objective/parameter/setSolverParam and the slicing methods, under one lock,
+                  #   and restores them. A depth counter skips Fusion's own calls. ProblemCore.owned_by and the
+                  #   objective's _apply are patched too, to add comments. Pure statements used once are inlined.
+                  #   Variables are named by the nearest Problem.cached key, expressions by the innermost library
+                  #   function. Arrays are named from data=, else by the input field holding them (with a
+                  #   "# Type.field" comment). Ratio objectives read back y / z. Not exported: what happens around
+                  #   the solve (diagnosis, presolve re-solve, overpayment); frontier/risk_budgeting/multiperiod.
+                  #   tests/test_export.py re-exports every companion optimize call and compares weights to 1e-7.
   multiperiod.py  # Period(risk_model, objective, constraints) and optimize(periods, *, initial_weights, terminal_weights)
                   #   -> Plan(periods=(PortfolioResult, ...), .first); one Fusion model, one Problem per period
                   #   (Problem(previous=..., suffix="_t") names its variables per period, trades measure w_t - w_{t-1});

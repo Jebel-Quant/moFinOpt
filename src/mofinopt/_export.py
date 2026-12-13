@@ -131,6 +131,21 @@ def _float(value: float) -> str:
     return repr(float(value))
 
 
+def _scalar(value: Any) -> str | None:
+    """Python source for a scalar argument (number, string, ``None``, objective sense), else ``None``."""
+    if isinstance(value, bool) or value is None:
+        return repr(value)
+    if isinstance(value, numbers.Integral):
+        return repr(int(value))
+    if isinstance(value, numbers.Real):
+        return _float(float(value))
+    if isinstance(value, str):
+        return repr(value)
+    if type(value).__name__ == "ObjectiveSense":
+        return str(value)
+    return None
+
+
 def _identifier(text: str) -> str:
     """A Python identifier built from ``text``."""
     stem = re.sub(r"\W+", "_", text).strip("_").lower() or "t"
@@ -193,30 +208,24 @@ class _Tracer:
             return "M"
         if id(value) in self.index:
             return _Ref(self.index[id(value)])
-        if isinstance(value, bool) or value is None:
-            return repr(value)
-        if isinstance(value, numbers.Integral):
-            return repr(int(value))
-        if isinstance(value, numbers.Real):
-            return _float(float(value))
-        if isinstance(value, str):
-            return repr(value)
-        if type(value).__name__ == "ObjectiveSense":
-            return str(value)
-        if isinstance(value, np.ndarray) and value.dtype.kind in "iub":
-            return repr(value.tolist())
+        scalar = _scalar(value)
+        if scalar is not None:
+            return scalar
         if isinstance(value, np.ndarray):
-            return self.array(value)
+            return repr(value.tolist()) if value.dtype.kind in "iub" else self.array(value)
         if isinstance(value, (list, tuple)):
-            numeric = [v for v in value if isinstance(v, numbers.Real) and not isinstance(v, bool)]
-            if value and len(numeric) == len(value):
-                if all(isinstance(v, numbers.Integral) for v in value):
-                    return repr([int(v) for v in value])
-                return self.array(np.asarray(value, dtype=np.float64))
-            items = tuple(self.node(v) for v in value)
-            return _Seq(items, "[]" if isinstance(value, list) else "()")
+            return self.sequence(value)
         self.unrendered.append(type(value).__name__)
         return f"<{type(value).__name__}>"
+
+    def sequence(self, value: list | tuple) -> Any:
+        """A list or tuple argument: integers as a literal, floats as an array, else item by item."""
+        if value and all(isinstance(v, numbers.Real) and not isinstance(v, bool) for v in value):
+            if all(isinstance(v, numbers.Integral) for v in value):
+                return repr([int(v) for v in value])
+            return self.array(np.asarray(value, dtype=np.float64))
+        items = tuple(self.node(v) for v in value)
+        return _Seq(items, "[]" if isinstance(value, list) else "()")
 
     def record(
         self, head: str | tuple[Any, str], args: tuple, kwargs: dict, result: Any, *, pure: bool, hint: str
@@ -356,146 +365,149 @@ def _patched(owner: type, attr: str, value: Any) -> Iterator[None]:
             delattr(owner, attr)
 
 
+def _wrap(
+    stack: contextlib.ExitStack, tracer: _Tracer, owner: type, attr: str, *, head: Any, pure: bool, hint: Any
+) -> None:
+    """Replace ``owner.attr`` (until ``stack`` closes) by a version that records its top-level calls."""
+    original = owner.__dict__[attr]
+    static = isinstance(original, staticmethod)
+    function = original.__func__ if static else original
+
+    def traced(*args: Any, **kwargs: Any) -> Any:
+        """Call the original; record the call unless Fusion made it."""
+        if tracer.depth:
+            return function(*args, **kwargs)
+        tracer.depth += 1
+        try:
+            result = function(*args, **kwargs)
+        finally:
+            tracer.depth -= 1
+        call_args = args if static else args[1:]
+        tracer.record(head(args), call_args, kwargs, result, pure=pure, hint=hint(args))
+        return result
+
+    stack.enter_context(_patched(owner, attr, staticmethod(traced) if static else traced))
+
+
+def _variable_hint(args: tuple) -> str:
+    """A variable's Fusion name if it has one, else what built it."""
+    if len(args) > 1 and isinstance(args[1], str):
+        return args[1]
+    return _purpose() or "v"
+
+
+def _expression_hint(default: str) -> Any:
+    """A hint function naming an expression after the library function that built it."""
+    return lambda _args: _purpose(by_key=False) or default
+
+
+def _method_head(attr: str) -> Any:
+    """A head function for ``receiver.attr(...)``."""
+    return lambda args: (args[0], attr)
+
+
+def _wrap_static(stack: contextlib.ExitStack, tracer: _Tracer) -> None:
+    """Trace the public static functions of ``Expr``, ``Domain``, ``Var`` and ``Matrix``."""
+    for name, default in _STATIC_CLASSES.items():
+        cls = getattr(mf, name)
+        for attr, value in list(cls.__dict__.items()):
+            if not attr.startswith("_") and isinstance(value, staticmethod):
+                head = f"{name}.{attr}"
+                _wrap(stack, tracer, cls, attr, head=lambda _a, h=head: h, pure=True, hint=_expression_hint(default))
+
+
+def _wrap_model(stack: contextlib.ExitStack, tracer: _Tracer) -> None:
+    """Trace the methods that add to a ``Model``."""
+    for attr in _MODEL_METHODS:
+        hint = _variable_hint if attr in ("variable", "parameter") else (lambda _a, a=attr: _purpose() or a)
+        _wrap(stack, tracer, mf.Model, attr, head=_method_head(attr), pure=False, hint=hint)
+
+
+def _wrap_objects(stack: contextlib.ExitStack, tracer: _Tracer) -> None:
+    """Trace the slicing and typing methods of Fusion's variables, expressions and parameters."""
+    classes = {cls for cls in vars(mf).values() if isinstance(cls, type)}
+    for cls in classes:
+        for attr in _OBJECT_METHODS:
+            value = cls.__dict__.get(attr)
+            if callable(value) and not isinstance(value, (staticmethod, classmethod)):
+                pure = attr in _PURE_METHODS
+                _wrap(stack, tracer, cls, attr, head=_method_head(attr), pure=pure, hint=_expression_hint("expr"))
+
+
 @contextlib.contextmanager
 def _tracing(tracer: _Tracer) -> Iterator[None]:
     """Patch the Fusion API so that ``tracer`` records every call made by the library."""
     with contextlib.ExitStack() as stack:
-
-        def wrap(owner: type, attr: str, head: Any, *, pure: bool, hint: Any) -> None:
-            """Replace ``owner.attr`` by a version that records its top-level calls."""
-            original = owner.__dict__[attr]
-            static = isinstance(original, staticmethod)
-            function = original.__func__ if static else original
-
-            def traced(*args: Any, **kwargs: Any) -> Any:
-                """Call the original; record the call unless Fusion made it."""
-                if tracer.depth:
-                    return function(*args, **kwargs)
-                tracer.depth += 1
-                try:
-                    result = function(*args, **kwargs)
-                finally:
-                    tracer.depth -= 1
-                call_args = args if static else args[1:]
-                tracer.record(head(args), call_args, kwargs, result, pure=pure, hint=hint(args))
-                return result
-
-            stack.enter_context(_patched(owner, attr, staticmethod(traced) if static else traced))
-
-        for name, hint in _STATIC_CLASSES.items():
-            cls = getattr(mf, name)
-            for attr, value in list(cls.__dict__.items()):
-                if not attr.startswith("_") and isinstance(value, staticmethod):
-                    wrap(
-                        cls,
-                        attr,
-                        lambda _a, h=f"{name}.{attr}": h,
-                        pure=True,
-                        hint=lambda _a, h=hint: _purpose(by_key=False) or h,
-                    )
-
-        def variable_hint(args: tuple) -> str:
-            """A variable's Fusion name if it has one, else what built it."""
-            if len(args) > 1 and isinstance(args[1], str):
-                return args[1]
-            return _purpose() or "v"
-
-        hints = {"variable": variable_hint, "parameter": variable_hint}
-        for attr in _MODEL_METHODS:
-            wrap(
-                mf.Model,
-                attr,
-                lambda args, a=attr: (args[0], a),
-                pure=False,
-                hint=hints.get(attr, lambda _a, a=attr: _purpose() or a),
-            )
-
-        seen: set[type] = set()
-        for cls in vars(mf).values():
-            if not isinstance(cls, type) or cls in seen:
-                continue
-            seen.add(cls)
-            for attr in _OBJECT_METHODS:
-                value = cls.__dict__.get(attr)
-                if callable(value) and not isinstance(value, (staticmethod, classmethod)):
-                    wrap(
-                        cls,
-                        attr,
-                        lambda args, a=attr: (args[0], a),
-                        pure=attr in _PURE_METHODS,
-                        hint=lambda _a: _purpose(by_key=False) or "expr",
-                    )
+        _wrap_static(stack, tracer)
+        _wrap_model(stack, tracer)
+        _wrap_objects(stack, tracer)
         yield
 
 
 # ---- labels for the comments and arrays ------------------------------------------------
 
 
+def _as_array(value: Any, assets: tuple) -> np.ndarray | None:
+    """``value`` as a float array if it is one (more than one entry) or a per-asset mapping, else ``None``."""
+    if isinstance(value, np.ndarray):
+        return np.asarray(value, dtype=np.float64) if value.dtype.kind == "f" and value.size > 1 else None
+    if isinstance(value, Mapping) or (hasattr(value, "keys") and hasattr(value, "__getitem__")):
+        with contextlib.suppress(Exception):
+            return np.asarray(align(value, assets, "value"), dtype=np.float64)
+    return None
+
+
+def _fields(item: Any) -> Iterator[tuple[str, Any]]:
+    """``(name, value)`` of a dataclass's fields, or of an object's attributes."""
+    if dataclasses.is_dataclass(item) and not isinstance(item, type):
+        for f in dataclasses.fields(item):
+            yield f.name, getattr(item, f.name)
+    else:
+        yield from vars(item).items()
+
+
+def _find(array: np.ndarray, arrays: Iterable[np.ndarray]) -> bool:
+    """Whether ``arrays`` holds one equal to ``array``."""
+    return any(known.shape == array.shape and np.array_equal(known, array) for known in arrays)
+
+
 def _arrays_of(items: Iterable[Any], assets: tuple) -> dict[str, tuple[np.ndarray, str]]:
     """Float arrays held by ``items`` (dataclass fields and attributes) by field name, with their origin."""
     found: dict[str, tuple[np.ndarray, str]] = {}
-
-    def add(item: Any, name: str, value: Any) -> None:
-        """Keep ``value`` if it is a float array (or a per-asset mapping) not seen yet."""
-        array: np.ndarray | None = None
-        if isinstance(value, np.ndarray) and value.dtype.kind == "f" and value.size > 1:
-            array = value
-        elif isinstance(value, Mapping) or (hasattr(value, "keys") and hasattr(value, "__getitem__")):
-            with contextlib.suppress(Exception):
-                array = align(value, assets, name)
-        if array is None:
-            return
-        array = np.asarray(array, dtype=np.float64)
-        if any(np.array_equal(array, known) for known, _ in found.values() if known.shape == array.shape):
-            return
-        found[_unique(_identifier(name), set(found) | _RESERVED)] = (array, f"{type(item).__name__}.{name}")
-
     for item in items:
-        if dataclasses.is_dataclass(item) and not isinstance(item, type):
-            for f in dataclasses.fields(item):
-                add(item, f.name, getattr(item, f.name))
-        else:
-            for attr, value in vars(item).items():
-                add(item, attr, value)
+        for name, value in _fields(item):
+            array = _as_array(value, assets)
+            if array is not None and not _find(array, (known for known, _ in found.values())):
+                found[_unique(_identifier(name), set(found) | _RESERVED)] = (array, f"{type(item).__name__}.{name}")
     return found
 
 
 def _describe(item: Any, arrays: Mapping[str, np.ndarray], assets: tuple) -> str:
-    """``Name(field=value, ...)`` for a comment, with arrays shown by name."""
+    """``Name(field=value, ...)`` for a comment, with arrays shown by name; defaults are left out."""
     if not dataclasses.is_dataclass(item) or isinstance(item, type):
         return repr(item) if type(item).__repr__ is not object.__repr__ else type(item).__name__
-
-    def show(value: Any) -> str:
-        """One field's value, arrays by name."""
-        array: np.ndarray | None = None
-        if isinstance(value, np.ndarray):
-            array = np.asarray(value, dtype=np.float64)
-        elif isinstance(value, Mapping):
-            with contextlib.suppress(Exception):
-                array = align(value, assets, "value")
-        if array is not None:
-            for name, known in arrays.items():
-                if known.shape == array.shape and np.array_equal(known, array):
-                    return name
-            return f"<array {array.shape}>"
-        if dataclasses.is_dataclass(value) and not isinstance(value, type):
-            return _describe(value, arrays, assets)
-        if isinstance(value, (list, tuple)) and not all(isinstance(v, numbers.Real) for v in value):
-            inner = ", ".join(show(v) for v in value)
-            return f"[{inner}]" if isinstance(value, list) else f"({inner}{',' if len(value) == 1 else ''})"
-        if callable(value):
-            return getattr(value, "__name__", "<function>")
-        return repr(value)
-
-    parts = []
-    for f in dataclasses.fields(item):
-        if not f.repr:
-            continue
-        value = getattr(item, f.name)
-        if f.default is not dataclasses.MISSING and _same(value, f.default):
-            continue
-        parts.append(f"{f.name}={show(value)}")
+    parts = [
+        f"{f.name}={_show(getattr(item, f.name), arrays, assets)}"
+        for f in dataclasses.fields(item)
+        if f.repr and (f.default is dataclasses.MISSING or not _same(getattr(item, f.name), f.default))
+    ]
     return f"{type(item).__name__}({', '.join(parts)})"
+
+
+def _show(value: Any, arrays: Mapping[str, np.ndarray], assets: tuple) -> str:
+    """One field's value for a comment: arrays by name, nested inputs described."""
+    array = _as_array(value, assets)
+    if array is not None:
+        names = [name for name, known in arrays.items() if known.shape == array.shape and np.array_equal(known, array)]
+        return names[0] if names else f"<array {array.shape}>"
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return _describe(value, arrays, assets)
+    if isinstance(value, (list, tuple)) and not all(isinstance(v, numbers.Real) for v in value):
+        inner = ", ".join(_show(v, arrays, assets) for v in value)
+        return f"[{inner}]" if isinstance(value, list) else f"({inner}{',' if len(value) == 1 else ''})"
+    if callable(value):
+        return getattr(value, "__name__", "<function>")
+    return repr(value)
 
 
 def _same(value: Any, default: Any) -> bool:
@@ -590,53 +602,14 @@ def to_fusion(
     """
     from mofinopt import optimizer
 
-    if data_module is not None and not data:
-        msg = "data_module needs data: the names to import from it"
-        raise ValueError(msg)
     constraints = optimizer._check_arguments(risk_model, objective, constraints)
     options = optimizer._SolverOptions(time_limit, mip_gap, False)
+    named = _checked_data(data, data_module)
     assets = risk_model.assets
-    named = {name: np.asarray(value, dtype=np.float64) for name, value in (data or {}).items()}
-    for name in named:
-        if not name.isidentifier() or keyword.iskeyword(name) or name in _RESERVED:
-            msg = f"data name {name!r} is not usable as a Python variable"
-            raise ValueError(msg)
-    arrays = dict(named)
-    origins: dict[str, str] = {}
-    for name, (value, origin) in _arrays_of([objective, *constraints, risk_model], assets).items():
-        if not any(k.shape == value.shape and np.array_equal(k, value) for k in arrays.values()):
-            unique = _unique(name, set(arrays) | _RESERVED)
-            arrays[unique] = value
-            origins[unique] = origin
-
-    original_owned_by = ProblemCore.owned_by
-
-    @contextlib.contextmanager
-    def owned_by(self: ProblemCore, owner: object) -> Iterator[None]:
-        """Comment on the block, then attribute its rows as usual."""
-        tracer.comment(_describe(owner, arrays, assets))
-        with original_owned_by(self, owner):
-            yield
-
-    def labelled(cls: type[Objective]) -> Any:
-        """``cls._apply``, commenting on the block when the objective is ours."""
-        original = cls._apply
-
-        def apply(self: Objective, problem: Problem) -> None:
-            """Comment, then apply the objective."""
-            if self is objective:
-                tracer.comment(f"objective: {_describe(self, arrays, assets)}")
-            return original(self, problem)
-
-        return apply
-
+    arrays, origins = _named_arrays(named, [objective, *constraints, risk_model], assets)
     with _LOCK, mf.Model("mofinopt") as model:
         tracer = _Tracer(model, arrays, frozenset(named) if data_module else frozenset())
-        with (
-            _patched(ProblemCore, "owned_by", owned_by),
-            _patched(type(objective), "_apply", labelled(type(objective))),
-            _tracing(tracer),
-        ):
+        with _commenting(tracer, objective, arrays, assets), _tracing(tracer):
             tracer.comment("weights")
             problem = optimizer._build(model, risk_model, objective, constraints, initial_weights)
             options.apply(model)
@@ -645,6 +618,58 @@ def to_fusion(
         raise NotImplementedError(msg)
     tracer.keep = {tracer.index[id(v)] for v in (problem.weights, problem.scale) if v is not None}
     return _script(tracer, problem, objective, data_module, origins)
+
+
+def _checked_data(data: Mapping[str, Any] | None, data_module: str | None) -> dict[str, np.ndarray]:
+    """The user's ``data`` as float arrays, after checking the names (and that a module has some)."""
+    if data_module is not None and not data:
+        msg = "data_module needs data: the names to import from it"
+        raise ValueError(msg)
+    named = {name: np.asarray(value, dtype=np.float64) for name, value in (data or {}).items()}
+    for name in named:
+        if not name.isidentifier() or keyword.iskeyword(name) or name in _RESERVED:
+            msg = f"data name {name!r} is not usable as a Python variable"
+            raise ValueError(msg)
+    return named
+
+
+def _named_arrays(
+    named: dict[str, np.ndarray], items: list[Any], assets: tuple
+) -> tuple[dict[str, np.ndarray], dict[str, str]]:
+    """The user's arrays plus the inputs' own (by field name), and where the latter come from."""
+    arrays = dict(named)
+    origins: dict[str, str] = {}
+    for name, (value, origin) in _arrays_of(items, assets).items():
+        if not _find(value, arrays.values()):
+            unique = _unique(name, set(arrays) | _RESERVED)
+            arrays[unique] = value
+            origins[unique] = origin
+    return arrays, origins
+
+
+@contextlib.contextmanager
+def _commenting(
+    tracer: _Tracer, objective: Objective, arrays: Mapping[str, np.ndarray], assets: tuple
+) -> Iterator[None]:
+    """Comment each constraint's block (``ProblemCore.owned_by``) and the objective's (its ``_apply``)."""
+    original_owned_by = ProblemCore.owned_by
+    original_apply = type(objective)._apply
+
+    @contextlib.contextmanager
+    def owned_by(self: ProblemCore, owner: object) -> Iterator[None]:
+        """Comment on the block, then attribute its rows as usual."""
+        tracer.comment(_describe(owner, arrays, assets))
+        with original_owned_by(self, owner):
+            yield
+
+    def apply(self: Objective, problem: Problem) -> None:
+        """Comment (for the exported objective, not one it wraps), then apply it."""
+        if self is objective:
+            tracer.comment(f"objective: {_describe(self, arrays, assets)}")
+        return original_apply(self, problem)
+
+    with _patched(ProblemCore, "owned_by", owned_by), _patched(type(objective), "_apply", apply):
+        yield
 
 
 def _script(

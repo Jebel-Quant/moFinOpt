@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ast
 import runpy
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -19,7 +20,9 @@ import numpy as np
 import pytest
 
 import mofinopt
-from mofinopt import constraint, objective, risk, to_fusion, uncertainty
+from mofinopt import constraint, objective, risk, uncertainty
+
+to_fusion = mofinopt.to_fusion
 
 SNIPPETS = Path(__file__).resolve().parents[1] / "docs" / "companion" / "snippets"
 TOLERANCE = 1e-7
@@ -37,10 +40,11 @@ D = np.full(N, 0.01)
 
 
 def _exported_weights(source: str) -> np.ndarray:
-    """Run an exported script and return its weights."""
-    namespace: dict[str, Any] = {}
-    exec(compile(source, "<to_fusion>", "exec"), namespace)  # noqa: S102 - the script is ours
-    return np.asarray(namespace["weights"])
+    """Save an exported script, run it as a user would, and return its weights."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "exported.py"
+        path.write_text(source)
+        return np.asarray(runpy.run_path(str(path))["weights"])
 
 
 def _check(risk_model: Any, goal: Any, constraints: list[Any], **kwargs: Any) -> str:
@@ -265,9 +269,9 @@ def test_floats_and_names_render_as_python() -> None:
     """Infinities and NaN are written as Python expressions; names are made identifiers."""
     from mofinopt._export import _float, _identifier
 
-    assert eval(_float(np.inf)) == np.inf  # noqa: S307 - checking our own literal
-    assert eval(_float(-np.inf)) == -np.inf  # noqa: S307
-    assert np.isnan(eval(_float(np.nan)))  # noqa: S307
+    assert _float(np.inf) == "float('inf')"
+    assert _float(-np.inf) == "-float('inf')"
+    assert _float(np.nan) == "float('nan')"
     assert _identifier("2nd stage") == "_2nd_stage"
     assert _identifier("class") == "_class"
 

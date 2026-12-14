@@ -114,12 +114,14 @@ rate per unit traded, or rising tiers `[(breakpoint, rate), ..., (math.inf, rate
 - **Positions:** `PositionBounds(lower, upper)`, `GroupLimits(groups, bounds)`,
   `MaxTopHoldings(count, limit)`, `MaxConcentration(limit)`,
   `BetaBounds(beta, lower=None, upper=None)`, `MinReturn(mu, target,
-  uncertainty=None)`.
+  uncertainty=None)`, and general rows `LinearConstraints(A, lower=None, upper=None,
+  names=None, assets=None)` (see [below](#linear-constraints)).
 - **Trading:** `MaxTurnover(limit)`; with binary variables, `MaxTrades(count)` and
   `MinTrade(size)`; with integer variables, `RoundLots(prices, value, lot_sizes=1,
   on="trades")`.
 - **Cardinality:** `MaxPositions(count)` and `MinPosition(size)` (binary variables;
-  they need finite bounds from `LongOnly` or `PositionBounds`).
+  they need finite bounds from `LongOnly` or `PositionBounds`). `size` is one number
+  or one per asset (a mapping or an array; zero sets no threshold).
 - **Cash and costs:** `Cash(rate, lower=0, upper=None)` is a risk-free position that
   budgets count and return objectives earn interest on. `SelfFinancing(costs,
   total=1)` replaces `FullyInvested` and pays trading costs out of the portfolio
@@ -157,8 +159,8 @@ raises `LicenseError`, a subclass, which says where MOSEK looks for `mosek.lic`.
 
 Every continuous result carries `shadow_prices`: for each limit, how much the optimal
 objective would gain per unit of relaxing it, keyed by the constraint's repr. A limit
-that doesn't bind costs nothing; `LongOnly`, `PositionBounds`, `GroupLimits` and
-`exposure_bounds` are priced per asset, group or factor. For a plain `MeanVariance`
+that doesn't bind costs nothing; `LongOnly`, `PositionBounds`, `GroupLimits`,
+`LinearConstraints` and `exposure_bounds` are priced per asset, group, row or factor. For a plain `MeanVariance`
 objective, `attribution` splits the optimal weights into the unconstrained optimum and
 one move per constraint (MOSEK Modeling Cookbook, section 8.5.2). Both are `None` for
 problems with integer variables.
@@ -239,6 +241,40 @@ Without trading costs the periods are independent, and each is the single-period
 optimum. `terminal_weights=` fixes the last period's portfolio (a benchmark, or all
 zeros to plan a liquidation). `constraint.SelfFinancing` isn't supported across
 periods.
+
+### Linear constraints
+
+`constraint.LinearConstraints(A, lower=None, upper=None, names=None)` holds
+`lower <= A w <= upper` row by row: a carbon budget, regulatory ratios, overlapping
+groups. `A` has one column per asset (`assets=` labels them, or pass a
+`pd.DataFrame`), bounds are a number or one per row, an infinite bound leaves that
+side open and `lower == upper` makes an equality. `names` label the rows, so each row
+gets its own shadow price. Here a carbon intensity per asset is capped at 100, and AAA
+and CCC must outweigh BBB and DDD by at least 0.1:
+
+```pycon
+>>> inf = float("inf")
+>>> rows = constraint.LinearConstraints(
+...     [[120, 40, 300, 60], [1, -1, 1, -1]],
+...     lower=[-inf, 0.1],
+...     upper=[100, inf],
+...     names=["carbon", "tilt"],
+... )
+>>> rows
+LinearConstraints(lower=(-inf, 0.1), upper=(100.0, inf), names=('carbon', 'tilt'))
+>>> tilted = optimize(risk_model, objective.MeanVariance(expected_returns, 4.0), [*long_only, rows])
+>>> {asset: round(weight, 2) for asset, weight in tilted.weights.items()}
+{'AAA': 0.5, 'BBB': 0.09, 'CCC': 0.05, 'DDD': 0.36}
+>>> prices = tilted.shadow_prices[repr(rows)]
+>>> round(prices["carbon"], 4), round(prices["tilt"], 4)
+(0.0002, 0.0054)
+
+```
+
+`GroupLimits` and `BetaBounds` are special cases. The rows work with
+`MaximizeSharpe`, in a `frontier` and in every period of a plan; infeasibility
+diagnosis names the whole `LinearConstraints`, so split rows into several to tell
+them apart.
 
 ### Custom constraints (MOSEK Fusion)
 

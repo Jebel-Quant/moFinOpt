@@ -19,23 +19,23 @@ from __future__ import annotations
 
 import math
 import numbers
-from collections.abc import Callable, Hashable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, ClassVar, TypeGuard, cast
+from typing import TYPE_CHECKING, Any, ClassVar, TypeGuard, cast
 
 import mosek.fusion as mf
 import numpy as np
 
 from mofinopt._bounds import Bound, bounded, check_bound, check_non_negative
 from mofinopt._constraint import Constraint
-from mofinopt._problem import align, as_dict, is_mapping
+from mofinopt._problem import align, as_dict, check_labels, is_mapping, labels
 from mofinopt.objective import FixedTradingCost, MarketImpact, TradingCost
 from mofinopt.uncertainty import _check_uncertainty, _repr, _worst_case_return
 
 if TYPE_CHECKING:
-    from numpy.typing import NDArray
+    from numpy.typing import ArrayLike, NDArray
 
-    from mofinopt._problem import Problem, Vector
+    from mofinopt._problem import Labels, Problem, Vector
     from mofinopt.uncertainty import UncertaintySet
 
 
@@ -391,6 +391,123 @@ class BetaBounds(Constraint):
         bounded(problem, mf.Expr.dot(beta, problem.weights), (self.lower, self.upper), gradient=beta)
 
 
+def _row_bound(value: object, rows: int, name: str) -> float | tuple[float, ...] | None:
+    """A ``LinearConstraints`` bound as ``None``, a float, or one float per row; NaN is refused."""
+    if value is None:
+        return None
+    if _is_real(value):
+        bound = float(value)
+        if math.isnan(bound):
+            msg = f"LinearConstraints: {name} must not be NaN"
+            raise ValueError(msg)
+        return bound
+    array = np.asarray(value, dtype=np.float64)
+    if array.shape != (rows,):
+        msg = f"LinearConstraints: {name} must be a number or have one entry per row ({rows}), got shape {array.shape}"
+        raise ValueError(msg)
+    if np.isnan(array).any():
+        msg = f"LinearConstraints: {name} must not be NaN"
+        raise ValueError(msg)
+    return tuple(float(entry) for entry in array)
+
+
+@dataclass(frozen=True, eq=False)
+class LinearConstraints(Constraint):
+    """General linear rows on the weights: ``lower <= A w <= upper``.
+
+    ``A`` is a ``k x n`` matrix, one row per constraint (a 1-D array is a single row),
+    with its columns labelled by ``assets`` and matched against the risk model's assets
+    (every asset required); without labels the columns are taken in the risk model's
+    order. A ``pd.DataFrame`` lends its columns as ``assets`` and its index as ``names``.
+    ``lower`` and ``upper`` are a number for every row or one entry per row; ``None``
+    or an infinite entry leaves that side open, and ``lower == upper`` makes the row an
+    equality. ``names`` label the rows (default ``0 .. k-1``): shadow prices are a
+    ``{name: price}`` dict. With a cash position the cash is not in ``A w``.
+
+    Regulatory ratios, a carbon budget ``q' w <= Q``, or dense overlapping groups:
+    ``LinearConstraints([[1, 1, 0], [0, 1, 1]], upper=0.6, names=["ab", "bc"])``.
+    :class:`GroupLimits` and :class:`BetaBounds` are special cases.
+    """
+
+    A: ArrayLike = field(repr=False)
+    lower: float | ArrayLike | None = None
+    upper: float | ArrayLike | None = None
+    names: Iterable[Hashable] | None = None
+    assets: Iterable[Hashable] | None = field(default=None, repr=False)
+
+    def __post_init__(self) -> None:
+        """Require a finite, non-empty ``A``, bounds per row with ``lower <= upper``, and unique labels."""
+        matrix = np.asarray(self.A, dtype=np.float64)
+        if matrix.ndim == 1:
+            matrix = matrix[None, :]
+        if matrix.ndim != 2 or 0 in matrix.shape:
+            msg = f"LinearConstraints: A must be a non-empty k x n matrix, got shape {matrix.shape}"
+            raise ValueError(msg)
+        if not np.isfinite(matrix).all():
+            msg = "LinearConstraints: A must be finite"
+            raise ValueError(msg)
+        if self.lower is None and self.upper is None:
+            msg = "LinearConstraints: give lower, upper, or both"
+            raise ValueError(msg)
+        rows, columns = matrix.shape
+        lower = _row_bound(self.lower, rows, "lower")
+        upper = _row_bound(self.upper, rows, "upper")
+        low = np.full(rows, -np.inf if lower is None else lower)
+        high = np.full(rows, np.inf if upper is None else upper)
+        if np.any(low == np.inf) or np.any(high == -np.inf):
+            msg = "LinearConstraints: a lower bound of +inf or an upper bound of -inf can never hold"
+            raise ValueError(msg)
+        if np.any(low > high):
+            row = int(np.argmax(low > high))
+            msg = f"LinearConstraints: row {row}: lower bound {low[row]} exceeds upper bound {high[row]}"
+            raise ValueError(msg)
+        names, assets = self.names, self.assets
+        if hasattr(self.A, "columns"):  # a DataFrame: columns are the assets, the index names the rows
+            frame = cast("Any", self.A)
+            names = list(frame.index) if names is None else names
+            assets = list(frame.columns) if assets is None else assets
+        object.__setattr__(self, "A", matrix)
+        object.__setattr__(self, "lower", lower)
+        object.__setattr__(self, "upper", upper)
+        object.__setattr__(self, "names", labels(names, rows, "LinearConstraints: row"))
+        if assets is not None:
+            object.__setattr__(self, "assets", labels(assets, columns, "LinearConstraints: asset"))
+
+    def _matrix(self, problem: Problem) -> NDArray[np.float64]:
+        """``A`` with its columns in the risk model's asset order."""
+        matrix = cast("NDArray[np.float64]", self.A)
+        n = len(problem.assets)
+        if self.assets is None:
+            if matrix.shape[1] != n:
+                msg = f"LinearConstraints: A must have one column per asset ({n}), got {matrix.shape[1]}"
+                raise ValueError(msg)
+            return matrix
+        given = cast("Labels", self.assets)
+        check_labels(given, problem.assets, "LinearConstraints.assets")
+        column = {label: index for index, label in enumerate(given)}
+        return matrix[:, [column[asset] for asset in problem.assets]]
+
+    _homogeneous: ClassVar[bool] = True
+
+    def _apply(self, problem: Problem) -> None:
+        """Add ``A w == lower`` on the equal rows, ``A w >= lower`` and ``A w <= upper`` on the others."""
+        matrix = self._matrix(problem)
+        rows = matrix.shape[0]
+        low = np.full(rows, -np.inf if self.lower is None else self.lower)
+        high = np.full(rows, np.inf if self.upper is None else self.upper)
+        equal = low == high
+        expr = mf.Expr.mul(mf.Matrix.dense(matrix), problem.weights)
+        names = cast("Labels", self.names)
+
+        def gradient(_: NDArray[np.float64]) -> NDArray[np.float64]:
+            """The rows of ``A``: the rows are linear in the weights."""
+            return matrix
+
+        problem.constrain(expr, "==", np.where(equal, low, np.inf), labels=names, gradient=gradient)
+        problem.constrain(expr, ">=", np.where(equal, -np.inf, low), labels=names, gradient=gradient)
+        problem.constrain(expr, "<=", np.where(equal, np.inf, high), labels=names, gradient=gradient)
+
+
 @dataclass(frozen=True)
 class MaxTurnover(Constraint):
     """Turnover ``sum(|w - initial_weights|)`` is at most ``limit``.
@@ -609,34 +726,44 @@ class MaxPositions(Constraint):
         )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class MinPosition(Constraint):
     """Buy-in threshold: each weight is zero or at least ``size`` in size, long or short.
 
     Small positions cost more to run than they add, so each asset is either not held
     or held with ``|w_i| >= size`` (a semi-continuous variable, MOSEK Portfolio
-    Cookbook, section 6.5). Like :class:`MaxPositions` it adds binary variables and
-    needs a finite lower and upper bound on every weight (``LongOnly`` and
-    ``PositionBounds``); the two constraints share the same binaries. An asset whose
-    upper bound is below ``size`` can't be held long, and one whose lower bound is
-    above ``-size`` can't be held short.
+    Cookbook, section 6.5). ``size`` is one number for every asset, or per asset: a
+    mapping from asset to size (matched by label, every asset required) or an array in
+    asset order, where a size of zero sets no threshold. Like :class:`MaxPositions` it
+    adds binary variables and needs a finite lower and upper bound on every weight
+    (``LongOnly`` and ``PositionBounds``); the two constraints share the same binaries.
+    An asset whose upper bound is below its size can't be held long, and one whose
+    lower bound is above minus its size can't be held short.
     """
 
-    size: float
+    size: float | Vector
     _stage: ClassVar[int] = 2
 
     def __post_init__(self) -> None:
-        """Require a finite, positive size."""
+        """Require a finite, positive size, or finite, non-negative sizes per asset."""
+        if not _is_real(self.size):
+            check_non_negative("MinPosition: size", self.size)
+            return
         if not (0 < self.size < float("inf")):
             msg = f"MinPosition: size must be finite and positive, got {self.size!r}"
             raise ValueError(msg)
 
     def _apply(self, problem: Problem) -> None:
-        """Add ``long >= size * long_on`` and ``short >= size * short_on``."""
+        """Add ``long >= size * long_on`` and ``short >= size * short_on``, elementwise for per-asset sizes."""
         long, short, long_on, short_on = problem.position_indicator("MinPosition")
-        size = float(self.size)
-        problem.model.constraint(mf.Expr.sub(long, mf.Expr.mul(size, long_on)), mf.Domain.greaterThan(0.0))
-        problem.model.constraint(mf.Expr.sub(short, mf.Expr.mul(size, short_on)), mf.Domain.greaterThan(0.0))
+        if _is_real(self.size):
+            size = float(self.size)
+            long_min, short_min = mf.Expr.mul(size, long_on), mf.Expr.mul(size, short_on)
+        else:
+            sizes = problem.align(self.size, "MinPosition.size")
+            long_min, short_min = mf.Expr.mulElm(sizes, long_on), mf.Expr.mulElm(sizes, short_on)
+        problem.model.constraint(mf.Expr.sub(long, long_min), mf.Domain.greaterThan(0.0))
+        problem.model.constraint(mf.Expr.sub(short, short_min), mf.Domain.greaterThan(0.0))
 
 
 @dataclass(frozen=True)

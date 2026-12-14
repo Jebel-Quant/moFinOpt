@@ -147,8 +147,12 @@ src/mofinopt/      # the package (src layout)
                   #   scalar Fusion expression; FusionContext lives in _constraint (objective can't import constraint)
   constraint.py   # LongOnly, FullyInvested, Budget, CashNeutral, MaxLeverage (opt. margins), PositionBounds,
                   #   GroupLimits, MaxTopHoldings, MaxConcentration, MaxTurnover, MinReturn (mu'w >= target, opt. uncertainty=),
-                  #   BetaBounds (beta'w; ch. 7.3),
-                  #   MaxShort (total short), MaxPositions / MinPosition (mixed-integer cardinality and buy-in:
+                  #   BetaBounds (beta'w; ch. 7.3), LinearConstraints(A, lower, upper, names, assets) (#180: k x n rows
+                  #   lower <= A w <= upper through Problem.constrain with labels=names (default 0..k-1) and gradient A;
+                  #   equal sides one == row, infinite sides dropped; columns matched by assets=, a DataFrame lends
+                  #   columns/index; homogeneous; repr leaves out A and assets; diagnosis names the whole object),
+                  #   MaxShort (total short), MaxPositions / MinPosition (size scalar, or per asset >= 0 via align;
+                  #   mixed-integer cardinality and buy-in:
                   #   binaries from Problem.position_indicator, big-M = bounds declared by LongOnly/PositionBounds,
                   #   so they run last via Constraint._stage), MaxTrades / MinTrade (the same on trades: binaries
                   #   from Problem.trade_indicator on the trade_parts split, big-M = bounds minus initial_weights;

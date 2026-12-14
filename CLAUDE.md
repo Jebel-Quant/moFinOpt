@@ -126,6 +126,8 @@ src/mofinopt/      # the package (src layout)
                   #   as the max of affine pieces via Problem.max_affine; Modeling Cookbook 2.2.1), FixedTradingCost (Problem.trade_indicator binaries,
                   #   like MaxTrades), MarketImpact (power cone) combine as
                   #   `objective - penalty` (maximised) / `objective + penalty` (minimised) into Penalized
+                  #   Custom(function, sense=, expected_returns=) (#179, _custom): function(FusionContext) returns a
+                  #   scalar Fusion expression; FusionContext lives in _constraint (objective can't import constraint)
   constraint.py   # LongOnly, FullyInvested, Budget, CashNeutral, MaxLeverage (opt. margins), PositionBounds,
                   #   GroupLimits, MaxTopHoldings, MaxConcentration, MaxTurnover, MinReturn (mu'w >= target, opt. uncertainty=),
                   #   BetaBounds (beta'w; ch. 7.3),

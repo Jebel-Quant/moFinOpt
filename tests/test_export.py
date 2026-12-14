@@ -92,6 +92,7 @@ def test_companion_snippets_export(name: str, monkeypatch: pytest.MonkeyPatch, m
 SAMPLE = risk.SampleCovariance(SIGMA)
 SCENARIO = risk.ScenarioRiskModel(SCENARIOS)
 FACTOR = risk.FactorRiskModel(B, F, D)
+STRESSED = [risk.ScenarioRiskModel(SCENARIOS * scale - 0.05) for scale in (1.5, 2.0)]
 BUDGET = [constraint.FullyInvested(), constraint.LongOnly()]
 
 
@@ -173,6 +174,16 @@ CASES: dict[str, tuple[Any, Any, list[Any], dict[str, Any]]] = {
         SCENARIO,
         objective.MeanCVaR(MU, 1.0, confidence=0.9),
         [*BUDGET, SCENARIO.max_drawdown(0.6)],
+        {},
+    ),
+    "foreign-cvar-sets": (
+        SAMPLE,
+        objective.MaximizeReturn(MU),
+        [
+            *BUDGET,
+            STRESSED[0].max_cvar(0.3, confidence=0.9),
+            risk.ScenarioRiskModel.max_average_cvar(STRESSED, 0.35, confidence=0.9, coefficients=[0.5, 0.6]),
+        ],
         {},
     ),
     "evar": (SCENARIO, objective.MinimizeEVaR(0.9), BUDGET, {}),

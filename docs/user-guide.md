@@ -48,6 +48,12 @@ return scenarios. Each measure below has a matching `max_*` limit (for example
 
 `target=None` means the portfolio's own mean.
 
+Risk limits are bound to the model being optimised, with one exception: `max_cvar`
+caps the CVaR on its own scenarios whichever model is optimised, as long as the assets
+match. `ScenarioRiskModel.max_average_cvar(models, limit, confidence, coefficients=None)`
+caps `sum_k c_k CVaR_k` over several scenario sets (`average_cvar` evaluates it); see
+[CVaR on stressed scenario sets](#cvar-on-stressed-scenario-sets).
+
 ### Gaussian mixtures
 
 `GaussianMixture(probabilities, means, covariances, assets=...)` models returns as a
@@ -241,6 +247,39 @@ Without trading costs the periods are independent, and each is the single-period
 optimum. `terminal_weights=` fixes the last period's portfolio (a benchmark, or all
 zeros to plan a liquidation). `constraint.SelfFinancing` isn't supported across
 periods.
+
+### CVaR on stressed scenario sets
+
+Basel III caps a market-risk charge built from CVaRs on many stressed scenario sets:
+the CVaR on one set, and a multiple of the average over the others (Wen et al. 2013,
+*Asset Allocation under the Basel Accord Risk Measures*). Each is a Rockafellar-Uryasev
+LP on its own scenarios. A scenario model's `max_cvar` caps a portfolio optimised under
+any risk model with the same assets, here the covariance model, and
+`ScenarioRiskModel.max_average_cvar` caps a weighted sum of CVaRs (`coefficients=`,
+`1/K` each by default; Basel's `l/60` per set):
+
+```pycon
+>>> import numpy as np
+>>> rng = np.random.default_rng(0)
+>>> crash = np.array([-0.06, -0.02, -0.04, -0.01])
+>>> stressed = [
+...     risk.ScenarioRiskModel(scale * rng.multivariate_normal(crash, covariance, size=250), assets=assets)
+...     for scale in (1.0, 1.2, 1.4)
+... ]
+>>> charge = [
+...     stressed[0].max_cvar(0.28, confidence=0.975),
+...     risk.ScenarioRiskModel.max_average_cvar(stressed[1:], 0.40, confidence=0.975),
+... ]
+>>> capped = optimize(risk_model, objective.MeanVariance(expected_returns, 4.0), [*long_only, *charge])
+>>> {asset: round(weight, 2) for asset, weight in capped.weights.items()}
+{'AAA': 0.31, 'BBB': 0.09, 'CCC': 0.18, 'DDD': 0.42}
+>>> round(risk.ScenarioRiskModel.average_cvar(stressed[1:], capped.weights, confidence=0.975), 3)
+0.4
+
+```
+
+The other scenario limits (`max_mad`, `max_evar`, ...) still refuse a model other than
+the one being optimised, as do the covariance limits.
 
 ### Custom constraints (MOSEK Fusion)
 

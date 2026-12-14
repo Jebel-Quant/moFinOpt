@@ -15,21 +15,28 @@ class ScenarioMixin(ProblemCore):
     """Scenario risk measures (CVaR, shortfalls, drawdowns, Gini, EVaR), mixed into :class:`Problem`."""
 
     def cvar(
-        self, returns: NDArray[np.float64], probabilities: NDArray[np.float64], confidence: float
+        self,
+        returns: NDArray[np.float64],
+        probabilities: NDArray[np.float64],
+        confidence: float,
+        *,
+        source: str = "",
     ) -> mf.Expression:
         """Scalar expression bounding the conditional value at risk of the loss ``-R w`` from above.
 
         Rockafellar and Uryasev's linear form (MOSEK Portfolio Cookbook, eq. 8.14):
         ``t + p' u / (1 - confidence)`` with ``u >= 0`` and ``u >= -R w - t``. Minimised
         over ``t`` and ``u`` it equals the CVaR; as an upper bound it caps the CVaR. One
-        set of variables per confidence level, shared by objectives and limits.
+        set of variables per confidence level and scenario set, shared by objectives and
+        limits: ``source`` tells the sets apart (empty for the optimised model's own
+        scenarios, a tag per model for the sets other limits bring, #181).
         """
 
         def build() -> mf.Expression:
             """The tail mean of the scenario losses ``-R w``."""
             return self._tail_mean(mf.Expr.neg(self.scenario_returns(returns)), probabilities, confidence)
 
-        return self.cached(f"cvar:{confidence!r}", build)
+        return self.cached(f"cvar:{confidence!r}{source}", build)
 
     def robust_cvar(
         self,

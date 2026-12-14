@@ -703,10 +703,10 @@ class MaxPositions(Constraint):
     Cardinality is not convex, so this adds one binary variable per asset and side
     (MOSEK Portfolio Cookbook, section 6.4) and MOSEK solves a mixed-integer problem,
     which can take much longer than a continuous one. Its big-M values are the
-    position bounds, so every weight needs a finite lower and upper bound: use
-    ``LongOnly`` (lower 0) with ``PositionBounds(upper=...)``, or ``PositionBounds``
-    with both sides. ``optimize`` raises ``ValueError`` if a bound is missing. Tight
-    bounds also make the problem easier to solve.
+    position bounds, so every weight needs a finite lower and upper bound: from
+    ``LongOnly`` and ``PositionBounds``, or implied by a budget (with ``LongOnly`` and
+    ``FullyInvested`` every weight is at most 1). ``optimize`` raises ``ValueError`` if
+    a bound is still missing. Tight bounds also make the problem easier to solve.
     """
 
     count: int
@@ -736,7 +736,8 @@ class MinPosition(Constraint):
     mapping from asset to size (matched by label, every asset required) or an array in
     asset order, where a size of zero sets no threshold. Like :class:`MaxPositions` it
     adds binary variables and needs a finite lower and upper bound on every weight
-    (``LongOnly`` and ``PositionBounds``); the two constraints share the same binaries.
+    (``LongOnly`` and ``PositionBounds``, or implied by a budget); the two constraints
+    share the same binaries.
     An asset whose upper bound is below its size can't be held long, and one whose
     lower bound is above minus its size can't be held short.
     """
@@ -924,7 +925,8 @@ class GrossExposure(Constraint):
     Modeling Cookbook (section 9.1.7, exact 1-norm), each asset gets a long and a short
     binary of which at most one is on, shared with :class:`MaxPositions` and
     :class:`MinPosition`. Their big-M values are the position bounds, so every weight
-    needs a finite lower and upper bound (``LongOnly`` and/or ``PositionBounds``).
+    needs a finite lower and upper bound (``LongOnly`` and/or ``PositionBounds``, or
+    implied by a budget).
     When the bounds already fix every weight's sign (lower >= 0 or upper <= 0), the
     gross exposure is linear and no binaries are added. Cash does not count.
     """

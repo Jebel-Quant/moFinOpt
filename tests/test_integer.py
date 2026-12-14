@@ -180,12 +180,12 @@ class TestSolve:
         ("bounds", "missing"),
         [
             ([constraint.FullyInvested()], "every weight"),
-            ([constraint.LongOnly(), constraint.FullyInvested()], "every weight"),
-            ([constraint.PositionBounds(upper=0.5), constraint.FullyInvested()], "every weight"),
+            ([constraint.LongOnly(), constraint.MaxLeverage(1.0)], "every weight"),
+            ([constraint.PositionBounds(upper=0.5), constraint.MaxLeverage(2.0)], "every weight"),
         ],
     )
     def test_needs_finite_bounds(self, bounds: list[constraint.Constraint], missing: str) -> None:
-        """No upper bound, or no lower bound, is refused with the unbounded assets named."""
+        """No upper bound, or no lower bound, declared or implied by a budget, is refused."""
         model, mean = sample_model(n=4)
         with pytest.raises(ValueError, match=f"MaxPositions needs a finite lower and upper bound on {missing}"):
             optimize(model, objective.MeanVariance(mean), [*bounds, constraint.MaxPositions(2)])

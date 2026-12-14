@@ -135,9 +135,10 @@ weight:
 If $z_i = 0$, the weight is forced to zero; if $z_i = 1$, it lies between the
 minimum size $m_i$ and the upper bound $u_i$. The upper bound $u_i$ must be a
 finite number, and so must the lower bound for short positions: that is why
-moFinOpt requires a finite lower and upper bound on every weight (from
-\code{LongOnly} and \code{PositionBounds}) before it accepts these rules, and
-tells you so if they are missing. The bounds should be as tight as the mandate
+moFinOpt requires a finite lower and upper bound on every weight before it
+accepts these rules. \code{LongOnly} and \code{PositionBounds} declare them, and
+a budget implies the rest: long-only and fully invested, no weight can exceed 1.
+moFinOpt tells you if a bound is still missing. The bounds should be as tight as the mandate
 allows: the closer they are, the better the relaxations below.
 
 \begin{idea}{Branch and bound}

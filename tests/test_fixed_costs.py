@@ -226,8 +226,8 @@ class TestSolve:
             optimize(model, goal, LONG_ONLY)
 
     def test_needs_finite_bounds(self) -> None:
-        """Without an upper bound there is no big-M value for a buy."""
+        """Without an upper bound, declared or implied by a budget, there is no big-M value for a buy."""
         model, mean = sample_model(n=5)
         goal = objective.MeanVariance(mean, 2.0) - objective.FixedTradingCost(1e-4)
         with pytest.raises(ValueError, match="FixedTradingCost needs a finite lower and upper bound"):
-            optimize(model, goal, [constraint.LongOnly(), constraint.FullyInvested()], initial_weights=CURRENT)
+            optimize(model, goal, [constraint.LongOnly(), constraint.MaxLeverage(1.0)], initial_weights=CURRENT)

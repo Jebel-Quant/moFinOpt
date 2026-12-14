@@ -208,6 +208,8 @@ class ProblemCore:
         #: The cash position, if ``constraint.Cash`` allows one, and the rate it earns.
         self.cash: mf.Variable | None = None
         self.cash_rate = 0.0
+        #: The cash position's lower bound, ``None`` when open (see :meth:`complete_bounds`).
+        self.cash_lower: float | None = None
         #: The cash position's upper bound, ``None`` when open; checked again by the result (#137).
         self.cash_upper: float | None = None
         #: Which kind of budget constraint was applied (``"budget"`` or ``"self-financing"``).
@@ -297,6 +299,34 @@ class ProblemCore:
         self.position_lower = np.maximum(self.position_lower, lower)
         self.position_upper = np.minimum(self.position_upper, upper)
 
+    def complete_bounds(self) -> None:
+        """Fill in the position bounds a budget implies where none was declared.
+
+        With ``sum(w) (+ cash) = total`` and every other weight (and the cash) bounded
+        below, ``w_i <= total - sum_{j != i} lower_j - cash_lower``; likewise from the
+        upper bounds for ``w_i``'s lower bound. So ``LongOnly`` with ``FullyInvested``
+        bounds every weight by 1, and the integer constraints need no ``PositionBounds``
+        to get their big-M values. The implied bounds follow from rows already in the
+        model, so they cut off no feasible portfolio; declared bounds are kept as they
+        are, and no row is added. Only an exact ``Budget`` counts (``SelfFinancing``
+        also pays costs out of the total), and not in a homogenised problem.
+        """
+        if self.budget_kind != "budget" or self.budget_total is None or self.scale is not None:
+            return
+        if self.cash is None:
+            cash_lower, cash_upper = 0.0, 0.0
+        else:
+            cash_lower = -np.inf if self.cash_lower is None else self.cash_lower
+            cash_upper = np.inf if self.cash_upper is None else self.cash_upper
+        upper = self.budget_total - _sum_of_others(self.position_lower) - cash_lower
+        lower = self.budget_total - _sum_of_others(self.position_upper) - cash_upper
+        upper = np.where(np.isnan(upper), np.inf, upper)
+        lower = np.where(np.isnan(lower), -np.inf, lower)
+        self.declare_bounds(
+            np.where(np.isfinite(self.position_lower), self.position_lower, lower),
+            np.where(np.isfinite(self.position_upper), self.position_upper, upper),
+        )
+
     @contextmanager
     def owned_by(self, owner: object) -> Iterator[None]:
         """Attribute the limit rows added inside the ``with`` block to ``owner``."""
@@ -310,10 +340,15 @@ class ProblemCore:
         """Apply ``constraints``, each as the owner of the limits it adds.
 
         Cash comes first, so budgets can count it, and the integer constraints last,
-        once ``LongOnly`` and ``PositionBounds`` have declared their bounds (the order
-        of ``Constraint._stage``).
+        once ``LongOnly`` and ``PositionBounds`` have declared their bounds and
+        :meth:`complete_bounds` has added those a budget implies (the order of
+        ``Constraint._stage``).
         """
+        completed = False
         for item in sorted(constraints, key=lambda item: item._stage):
+            if item._stage >= 2 and not completed:
+                self.complete_bounds()
+                completed = True
             self.applied.append(item)
             before = model_size(self.model) if _log.isEnabledFor(logging.DEBUG) else None
             with self.owned_by(item):
@@ -365,6 +400,7 @@ class ProblemCore:
             raise ValueError(msg)
         self.cash = self.model.variable(self.name("cash"), 1, mf.Domain.unbounded())
         self.cash_rate = rate
+        self.cash_lower = lower
         self.cash_upper = upper
 
         # The cash bounds constrain no weight: a zero gradient in the weights.
@@ -553,6 +589,14 @@ class ProblemCore:
             return largest
 
         return self.cached(f"dual_norm:{norm}", build)
+
+
+def _sum_of_others(values: NDArray[np.float64]) -> NDArray[np.float64]:
+    """``sum_{j != i} values_j`` for each ``i``; ``nan`` where another entry is infinite."""
+    finite = np.isfinite(values)
+    others_infinite = (~finite).sum() - (~finite)
+    sums = values[finite].sum() - np.where(finite, values, 0.0)
+    return np.where(others_infinite > 0, np.nan, sums)
 
 
 def relative_entropy(model: mf.Model, posterior: mf.Variable, prior: NDArray[np.float64]) -> mf.Expression:

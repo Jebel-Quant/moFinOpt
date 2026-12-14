@@ -217,8 +217,8 @@ class TestSolve:
         "bounds",
         [
             [constraint.FullyInvested()],
-            [constraint.LongOnly(), constraint.FullyInvested()],
-            [constraint.PositionBounds(upper=0.5), constraint.FullyInvested()],
+            [constraint.LongOnly(), constraint.MaxLeverage(1.0)],
+            [constraint.PositionBounds(upper=0.5), constraint.MaxLeverage(2.0)],
         ],
     )
     def test_needs_finite_bounds(self, bounds: list[constraint.Constraint]) -> None:

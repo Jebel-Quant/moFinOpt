@@ -135,6 +135,26 @@ CASES: dict[str, tuple[Any, Any, list[Any], dict[str, Any]]] = {
         ],
         {},
     ),
+    "linear-constraints": (
+        SAMPLE,
+        objective.MaximizeSharpe(MU, risk_free=0.01),
+        [
+            *BUDGET,
+            constraint.LinearConstraints(
+                [[1, 1, 0, 0, 0, 0], [0, 0, 1, 1, -1, 0], [0.5, 1, 1.5, 1, 0.5, 2]],
+                lower=[0.3, -np.inf, 0.9],
+                upper=[0.3, 0.2, np.inf],
+                names=["ab", "spread", "beta"],
+            ),
+        ],
+        {},
+    ),
+    "per-asset-min-position": (
+        SAMPLE,
+        objective.MeanVariance(MU, 2.0),
+        [*BUDGET, constraint.PositionBounds(upper=0.6), constraint.MinPosition(np.linspace(0.0, 0.25, N))],
+        {"mip_gap": 1e-6},
+    ),
     "cash": (SAMPLE, objective.MeanVariance(MU, 6.0), [constraint.Cash(rate=0.02), *BUDGET], {}),
     "penalties": (
         SAMPLE,

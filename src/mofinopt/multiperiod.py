@@ -25,6 +25,17 @@ weights. Penalties and constraints that measure trades (``TradingCost``,
 first period's trade is executed (a receding horizon): the later periods are there so
 it does not move into positions that are expensive to leave.
 
+On a scenario tree, :func:`optimize_tree` goes further: it chooses a portfolio at every
+node, so later decisions react to the returns realised so far (stochastic programming
+with recourse). Positions there are money, every node invests exactly its wealth, and
+the objectives (:class:`ExpectedWealth`, :class:`MeanCVaR`, :class:`MinimizeCVaR`,
+:class:`ExpectedLogWealth`) and limits (:class:`MaxCVaR`, :class:`MinWealth`) score
+terminal wealth::
+
+    tree = multiperiod.ScenarioTree.from_stages([outcomes] * 3)
+    plan = multiperiod.optimize_tree(tree, multiperiod.MeanCVaR(2.0), [constraint.LongOnly()])
+    plan.root.weights  # the portfolio to trade into now
+
 >>> from mofinopt import multiperiod, objective, risk
 >>> model = risk.SampleCovariance([[0.04]])
 >>> multiperiod.Period(model, objective.MinimizeRisk()).constraints
@@ -43,6 +54,20 @@ from numpy.typing import NDArray
 
 from mofinopt._logging import fields, run
 from mofinopt._problem import Problem, Vector, align
+from mofinopt._tree import (
+    ExpectedLogWealth,
+    ExpectedWealth,
+    MaxCVaR,
+    MeanCVaR,
+    MinimizeCVaR,
+    MinWealth,
+    NodeResult,
+    ScenarioTree,
+    TreeLimit,
+    TreeObjective,
+    TreePlan,
+    optimize_tree,
+)
 from mofinopt.constraint import Constraint, SelfFinancing
 from mofinopt.objective import Objective
 from mofinopt.objective._base import _Ratio
@@ -60,6 +85,24 @@ from mofinopt.optimizer import (
 from mofinopt.risk import RiskModel
 
 _log = logging.getLogger(__name__)
+
+__all__ = [
+    "ExpectedLogWealth",
+    "ExpectedWealth",
+    "MaxCVaR",
+    "MeanCVaR",
+    "MinWealth",
+    "MinimizeCVaR",
+    "NodeResult",
+    "Period",
+    "Plan",
+    "ScenarioTree",
+    "TreeLimit",
+    "TreeObjective",
+    "TreePlan",
+    "optimize",
+    "optimize_tree",
+]
 
 
 @dataclass(frozen=True, eq=False)

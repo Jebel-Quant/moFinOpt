@@ -277,6 +277,54 @@ optimum. `terminal_weights=` fixes the last period's portfolio (a benchmark, or 
 zeros to plan a liquidation). `constraint.SelfFinancing` isn't supported across
 periods.
 
+### Scenario trees (planning with recourse)
+
+`multiperiod.optimize` fixes every period's portfolio in advance. On a scenario tree,
+`multiperiod.optimize_tree(tree, objective, constraints, terminal_constraints=...)`
+chooses a portfolio at every node, knowing the returns on the path to it but not those
+after it: a multi-stage stochastic program, as in asset-liability management. A
+`multiperiod.ScenarioTree(parents, returns, probabilities, cash_flows=None)` lists each
+node's parent, the returns that lead to it and its probability given the parent;
+`ScenarioTree.from_stages` builds one with the same outcomes after every node.
+
+Positions are money. Each node invests exactly its wealth: its parent's holdings
+grown by the node's returns, plus its cash flow (negative for a liability), less the
+proportional `trading_cost=` of rebalancing. `FullyInvested` is implied. Each
+`constraints` entry applies at every node, scaled by that node's wealth: any constraint
+`objective.MaximizeSharpe` accepts, such as `LongOnly`, `PositionBounds`, `GroupLimits`
+or `LinearConstraints`. Every node's wealth stays non-negative. The objectives score
+terminal wealth: `multiperiod.ExpectedWealth()`, `MeanCVaR(risk_aversion, confidence)`,
+`MinimizeCVaR(confidence)` and `ExpectedLogWealth()` (Kelly over the tree). The
+terminal limits are `multiperiod.MaxCVaR(limit, confidence)` on the loss `W_0 - W`,
+and `MinWealth(floor)` at every leaf.
+
+Here a stock either gains 20% or loses 10% in each of two periods, and a bond earns
+1%. With no loss allowed in the worst quarter of outcomes, the plan holds a little
+stock now, more after a gain, and none after a loss:
+
+```pycon
+>>> tree = multiperiod.ScenarioTree.from_stages([[[0.20, 0.01], [-0.10, 0.01]]] * 2, assets=["stock", "bond"])
+>>> tree.decisions, tree.leaves
+((0, 1, 2), (3, 4, 5, 6))
+>>> plan = multiperiod.optimize_tree(
+...     tree,
+...     multiperiod.ExpectedWealth(),
+...     [constraint.LongOnly()],
+...     terminal_constraints=[multiperiod.MaxCVaR(0.0, 0.75)],
+... )
+>>> [abs(round(plan.nodes[k].weights["stock"], 2)) for k in tree.decisions]
+[0.18, 0.48, 0.0]
+>>> round(plan.expected_wealth, 3)
+1.037
+
+```
+
+`plan.root` is the decision to take now; each `plan.nodes[k]` reports its wealth,
+holdings, weights and trading cost, and `plan.terminal_wealth` the wealth at every
+leaf. `initial_holdings=` (money per asset) replaces `initial_wealth=` when the plan
+starts from a portfolio. Not supported on a tree: risk-model limits, trade limits,
+`Cash` and the integer constraints. A tree can't be exported with `to_fusion` yet.
+
 ### Growth-optimal (Kelly) betting
 
 `objective.MaximizeGrowth()` maximises the expected log growth `sum_s p_s log(1 +
@@ -488,7 +536,7 @@ solve. It doesn't diagnose infeasibility, re-solve with presolve off, report
 statistics, or return `constraint.SelfFinancing`'s cost overpayment to cash. Ratio
 objectives (`MaximizeSharpe`, `MaximizeDiversification`) read back `y / z`. A
 `constraint.Custom` or `objective.Custom` shows up as the Fusion calls its function made. `frontier`,
-`risk_budgeting` and `multiperiod.optimize` have no export yet.
+`risk_budgeting`, `multiperiod.optimize` and `multiperiod.optimize_tree` have no export yet.
 
 ## Cone-level functions
 

@@ -153,7 +153,8 @@ src/mofinopt/      # the package (src layout)
                   #   columns/index; homogeneous; repr leaves out A and assets; diagnosis names the whole object),
                   #   MaxShort (total short), MaxPositions / MinPosition (size scalar, or per asset >= 0 via align;
                   #   mixed-integer cardinality and buy-in:
-                  #   binaries from Problem.position_indicator, big-M = bounds declared by LongOnly/PositionBounds,
+                  #   binaries from Problem.position_indicator, big-M = bounds declared by LongOnly/PositionBounds
+                  #   or implied by an exact Budget (Problem.complete_bounds fills infinite ones before stage 2),
                   #   so they run last via Constraint._stage), MaxTrades / MinTrade (the same on trades: binaries
                   #   from Problem.trade_indicator on the trade_parts split, big-M = bounds minus initial_weights;
                   #   shared with fixed costs, #76), RoundLots (integer lot counts k: trade or holding = k * lot *

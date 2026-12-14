@@ -231,7 +231,8 @@ class FixedTradingCost(Penalty):
     with ``constraint.MaxTrades`` and ``constraint.MinTrade``, whose big-M values are
     the largest trades the position bounds allow. So it needs ``initial_weights=`` in
     :func:`mofinopt.optimize` and a finite lower and upper bound on every weight
-    (``constraint.LongOnly`` and ``constraint.PositionBounds``); ``optimize`` raises
+    (``constraint.LongOnly`` and ``constraint.PositionBounds``, or implied by a
+    budget); ``optimize`` raises
     ``ValueError`` if either is missing. As a penalty it is charged in the objective;
     to pay it out of the portfolio instead, pass it to ``constraint.SelfFinancing``.
     """

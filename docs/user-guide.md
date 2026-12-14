@@ -154,7 +154,8 @@ rate per unit traded, or rising tiers `[(breakpoint, rate), ..., (math.inf, rate
   `MinTrade(size)`; with integer variables, `RoundLots(prices, value, lot_sizes=1,
   on="trades")`.
 - **Cardinality:** `MaxPositions(count)` and `MinPosition(size)` (binary variables;
-  they need finite bounds from `LongOnly` or `PositionBounds`). `size` is one number
+  they need finite bounds from `LongOnly` or `PositionBounds`, or implied by a
+  budget: `LongOnly` with `FullyInvested` is enough). `size` is one number
   or one per asset (a mapping or an array; zero sets no threshold).
 - **Cash and costs:** `Cash(rate, lower=0, upper=None)` is a risk-free position that
   budgets count and return objectives earn interest on. `SelfFinancing(costs,

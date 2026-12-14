@@ -38,7 +38,7 @@ class IntegerMixin(ProblemCore):
             if unbounded:
                 msg = (
                     f"{who} needs a finite lower and upper bound on every weight (its big-M values); "
-                    f"add LongOnly and/or PositionBounds. Unbounded: {unbounded}"
+                    f"add LongOnly and/or PositionBounds (a budget implies the rest). Unbounded: {unbounded}"
                 )
                 raise ValueError(msg)
             n = len(self.assets)
@@ -94,7 +94,7 @@ class IntegerMixin(ProblemCore):
             if unbounded:
                 msg = (
                     f"{who} needs a finite lower and upper bound on every weight (its big-M values); "
-                    f"add LongOnly and/or PositionBounds. Unbounded: {unbounded}"
+                    f"add LongOnly and/or PositionBounds (a budget implies the rest). Unbounded: {unbounded}"
                 )
                 raise ValueError(msg)
             n = len(self.assets)

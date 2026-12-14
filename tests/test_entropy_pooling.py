@@ -106,6 +106,9 @@ class TestInputs:
         assert np.array_equal(model.probabilities, prior)
         assert np.array_equal(model.prior_probabilities, prior)
         assert model.relative_entropy == pytest.approx(0.0, abs=1e-15)
+        multipliers = model.view_multipliers
+        assert multipliers is not None
+        assert multipliers.shape == (0,)
 
     def test_dataframe_lends_its_columns(self) -> None:
         """A DataFrame's columns become the assets, and views name them."""
@@ -203,6 +206,126 @@ class TestPosterior:
             estimate.entropy_pooling(r, views=[estimate.mean_view(0, "==", 1.0), estimate.mean_view(1, "==", 0.0)])
 
 
+def _tilt_residual(model: _views.PosteriorScenarios, rows: np.ndarray) -> float:
+    """The spread of ``log(q / p) - a' lambda`` over the scenarios with positive prior (0 if the identity holds)."""
+    multipliers = model.view_multipliers
+    assert multipliers is not None
+    p = model.prior_probabilities
+    used = p > 0
+    q = model.probabilities[used]
+    return float(np.ptp(np.log(q / p[used]) - multipliers @ rows[:, used]))
+
+
+@pytest.mark.usefixtures("mosek_license")
+class TestMultipliers:
+    """``view_multipliers``: ``q_s ∝ p_s exp(sum_k lambda_k a_{k,s})``, one multiplier per view (#182)."""
+
+    def test_equality_views(self) -> None:
+        """Several equality views of each kind: the tilt reproduces the posterior to 1e-8."""
+        r = _scenarios()
+        crash = r[:, 2] < -0.02
+        views = [
+            estimate.mean_view(0, "==", 0.02),
+            estimate.mean_view(1, "==", 0.0),
+            estimate.variance_view(1, 0.0012, 0.0),
+            estimate.probability_view(crash, "==", 0.3),
+        ]
+        model = estimate.entropy_pooling(r, views=views)
+        rows = np.vstack([r[:, 0], r[:, 1], r[:, 1] ** 2, crash.astype(float)])
+        multipliers = model.view_multipliers
+        assert multipliers is not None
+        assert multipliers.shape == (4,)
+        assert _tilt_residual(model, rows) < 1e-8
+        # Raising the mean of asset 0 above its prior mean needs a positive tilt on it.
+        assert multipliers[0] > 0
+
+    def test_single_view_matches_the_closed_form(self) -> None:
+        """One mean view: the multiplier is the ``lambda`` of the bisection in the closed form."""
+        r = _scenarios()
+        model = estimate.entropy_pooling(r, views=[estimate.mean_view(0, "==", 0.02)])
+        multipliers = model.view_multipliers
+        assert multipliers is not None
+        q = _closed_form(r[:, 0], np.full(250, 1 / 250), 0.02)
+        slope = np.polyfit(r[:, 0], np.log(q), 1)[0]
+        assert multipliers[0] == pytest.approx(slope, rel=1e-8)
+
+    def test_inequality_views(self) -> None:
+        """Binding ``>=`` views get a multiplier >= 0, binding ``<=`` ones <= 0, slack ones exactly 0."""
+        r = _scenarios()
+        views = [
+            estimate.mean_view(0, ">=", 0.02),
+            estimate.mean_view(1, "<=", 0.0),
+            estimate.mean_view(2, "<=", 0.5),
+            estimate.mean_view(2, ">=", -0.5),
+        ]
+        model = estimate.entropy_pooling(r, views=views)
+        multipliers = model.view_multipliers
+        assert multipliers is not None
+        assert multipliers[0] > 0
+        assert multipliers[1] < 0
+        assert multipliers[2:].tolist() == [0.0, 0.0]
+        assert _tilt_residual(model, np.vstack([r.T, r[:, 2]])) < 1e-8
+
+    def test_only_slack_views(self) -> None:
+        """No view binds: the posterior is the prior and every multiplier is 0."""
+        model = estimate.entropy_pooling(_scenarios(), views=[estimate.mean_view(0, "<=", 0.5)])
+        multipliers = model.view_multipliers
+        assert multipliers is not None
+        assert multipliers.tolist() == [0.0]
+
+    def test_zero_prior_scenarios(self) -> None:
+        """Scenarios the prior rules out stay at zero; the identity holds on the others."""
+        r = _scenarios()
+        prior = np.full(250, 1 / 200)
+        prior[:50] = 0.0
+        model = estimate.entropy_pooling(r, prior, views=[estimate.mean_view(0, "==", 0.015)])
+        assert (model.probabilities[:50] == 0).all()
+        assert _tilt_residual(model, r[:, :1].T) < 1e-8
+
+    def test_minimum_entropy_sdf(self) -> None:
+        """Zero mean excess returns: ``M_s ∝ exp(theta' R_s)`` prices every asset (Ghosh, Julliard and Taylor 2016)."""
+        r = _scenarios()
+        model = estimate.entropy_pooling(r, views=[estimate.mean_view(a, "==", 0.0) for a in range(3)])
+        theta = model.view_multipliers
+        assert theta is not None
+        sdf = np.exp(r @ theta)
+        sdf /= sdf.mean()
+        assert np.allclose(sdf / 250, model.probabilities, atol=1e-12, rtol=0)
+        assert np.abs(sdf @ r / 250).max() < 1e-12
+        # The SDF is the information portfolio's gross return, decreasing in the asset
+        # with the highest premium.
+        assert theta[0] < 0
+
+    def test_a_copy(self) -> None:
+        """Changing the returned array leaves the model alone."""
+        model = estimate.entropy_pooling(_scenarios(), views=[estimate.mean_view(0, "==", 0.02)])
+        multipliers = model.view_multipliers
+        assert multipliers is not None
+        multipliers[0] = 1e9
+        assert model.view_multipliers[0] != 1e9  # type: ignore[index]
+
+    def test_when_the_polish_fails(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Without a Newton step the multipliers fit the solver's posterior by least squares."""
+        monkeypatch.setattr(_views, "_POLISH_STEPS", 0)
+        r = _scenarios()
+        model = estimate.entropy_pooling(r, views=[estimate.mean_view(0, "==", 0.02), estimate.mean_view(1, "<=", 0.5)])
+        multipliers = model.view_multipliers
+        assert multipliers is not None
+        assert multipliers[1] == 0.0
+        q = model.probabilities
+        assert multipliers[0] == pytest.approx(np.polyfit(r[:, 0], np.log(q), 1)[0], abs=1e-12)
+        assert _tilt_residual(model, r[:, :2].T) < 1e-4
+
+    def test_none_when_the_posterior_has_zeros(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A solver posterior with a zero has no logarithm, so no multipliers."""
+        r = _scenarios(t=4)
+        solved = np.array([0.0, 0.5, 0.25, 0.25])
+        monkeypatch.setattr(_views, "_solve", lambda prior, rows, views: solved)
+        model = estimate.entropy_pooling(r, views=[estimate.mean_view(0, "==", float(solved @ r[:, 0]))])
+        assert model.view_multipliers is None
+        assert np.array_equal(model.probabilities, solved)
+
+
 class TestPolish:
     """The Newton polish keeps the solver's answer when it cannot improve on it."""
 
@@ -211,7 +334,9 @@ class TestPolish:
         q = np.array([0.0, 0.5, 0.5])
         rows = np.array([[1.0, 2.0, 3.0]])
         view = estimate.mean_view(0, "==", 2.5)
-        assert _views._polish(q, np.full(3, 1 / 3), rows, [view]) is q
+        polished, multipliers = _views._polish(q, np.full(3, 1 / 3), rows, [view])
+        assert polished is q
+        assert multipliers is None
 
     def test_without_binding_views_gives_the_prior(self) -> None:
         """Only slack inequalities: the exact posterior is the prior."""
@@ -219,7 +344,10 @@ class TestPolish:
         prior = np.array([0.2, 0.3, 0.5])
         rows = np.array([[1.0, 2.0, 3.0]])
         view = estimate.mean_view(0, "<=", 10.0)
-        assert np.allclose(_views._polish(q, prior, rows, [view]), prior, atol=1e-15)
+        polished, multipliers = _views._polish(q, prior, rows, [view])
+        assert np.allclose(polished, prior, atol=1e-15)
+        assert multipliers is not None
+        assert multipliers.tolist() == [0.0]
 
     def test_keeps_a_posterior_when_newton_fails(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Without enough Newton steps the solver's answer stands."""
@@ -227,14 +355,22 @@ class TestPolish:
         q = np.array([0.2, 0.3, 0.5])
         rows = np.array([[1.0, 2.0, 3.0]])
         view = estimate.mean_view(0, "==", 2.3)
-        assert _views._polish(q, np.full(3, 1 / 3), rows, [view]) is q
+        polished, multipliers = _views._polish(q, np.full(3, 1 / 3), rows, [view])
+        assert polished is q
+        # The least-squares multiplier of log(q / p) on the view's coefficients.
+        fit = np.polyfit(rows[0], np.log(q * 3), 1)[0]
+        assert multipliers is not None
+        assert multipliers == pytest.approx([fit], abs=1e-12)
 
     def test_keeps_a_posterior_when_a_slack_view_would_break(self) -> None:
         """If sharpening the binding views pushes a slack view across its bound, the solver's answer stands."""
         q = np.array([0.2, 0.3, 0.5])
         rows = np.array([[1.0, 2.0, 3.0], [1.0, 0.0, 0.0]])
         views = [estimate.mean_view(0, "==", 2.3), estimate.mean_view(1, ">=", 0.25)]
-        assert _views._polish(q, np.full(3, 1 / 3), rows, views) is q
+        polished, multipliers = _views._polish(q, np.full(3, 1 / 3), rows, views)
+        assert polished is q
+        assert multipliers is not None
+        assert multipliers[1] == 0.0
 
     def test_polishes_a_rough_posterior(self) -> None:
         """A posterior a little off its view is moved onto it."""
@@ -242,10 +378,13 @@ class TestPolish:
         prior = np.full(3, 1 / 3)
         exact = _closed_form(r, prior, 2.3)
         rough = exact + np.array([1e-7, -2e-7, 1e-7])
-        polished = _views._polish(rough, prior, r[None, :], [estimate.mean_view(0, "==", 2.3)])
+        polished, multipliers = _views._polish(rough, prior, r[None, :], [estimate.mean_view(0, "==", 2.3)])
         assert abs(polished @ r - 2.3) < 1e-12
-        lower = _views._polish(rough, prior, r[None, :], [estimate.mean_view(0, "<=", 2.3)])
+        assert multipliers is not None
+        assert np.ptp(np.log(polished / prior) - multipliers[0] * r) < 1e-12
+        lower, below = _views._polish(rough, prior, r[None, :], [estimate.mean_view(0, "<=", 2.3)])
         assert abs(lower @ r - 2.3) < 1e-12
+        assert below is not None
 
 
 @pytest.mark.usefixtures("mosek_license")

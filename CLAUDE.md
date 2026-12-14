@@ -98,7 +98,10 @@ src/mofinopt/      # the package (src layout)
                   #   min sum q log(q/p) via _problem.relative_entropy (exp cones, own Fusion model), views are View
                   #   objects (mean_view / variance_view / probability_view) or (coefficients, relation, value) rows,
                   #   Newton polish on the binding views' dual; infeasible -> ValueError naming a deletion-filter
-                  #   minimal conflict -> PosteriorScenarios (ScenarioRiskModel + .prior_probabilities, .relative_entropy)
+                  #   minimal conflict -> PosteriorScenarios (ScenarioRiskModel + .prior_probabilities, .relative_entropy,
+                  #   .view_multipliers (#182): lambda per view, q_s ∝ p_s exp(a_s' lambda) on p_s > 0, 0 for slack
+                  #   views; Newton's lambda, else the least-squares fit of log(q/p) when the polish fails; None if
+                  #   the solver's q has a zero; empty without views)
   objective/      # a package (#170): _base (Objective, Penalty, _Ratio, Penalized), _penalty (penalties and costs),
                   #   _return_risk (return / risk / tracking objectives, MaximizeExpectedUtility), _ratio (MaximizeSharpe,
                   #   MaximizeDiversification), _scenario (the ScenarioRiskModel objectives); __init__ re-exports the

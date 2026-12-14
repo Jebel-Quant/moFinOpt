@@ -1,4 +1,4 @@
-"""Scenario risk measures of :class:`Problem`: CVaR, shortfalls, drawdowns, Gini, EVaR."""
+"""Scenario risk measures of :class:`Problem`: CVaR, shortfalls, drawdowns, Gini, EVaR, entropic risk, growth."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from mofinopt._problem._core import ProblemCore
 
 
 class ScenarioMixin(ProblemCore):
-    """Scenario risk measures (CVaR, shortfalls, drawdowns, Gini, EVaR), mixed into :class:`Problem`."""
+    """Scenario measures (CVaR, shortfalls, drawdowns, Gini, EVaR, entropic risk, growth) for :class:`Problem`."""
 
     def cvar(
         self,
@@ -423,16 +423,116 @@ class ScenarioMixin(ProblemCore):
         """Conic entropic bound ``t + z log(1 / (1 - confidence))`` on ``losses`` (positive probabilities).
 
         ``sum_s p_s u_s <= z`` and ``(u_s, z, L_s - t) in Kexp``, one exponential cone per
-        entry (MOSEK Portfolio Cookbook, section 8.2.3); increasing in every loss.
+        entry (MOSEK Portfolio Cookbook, section 8.2.3); increasing in every loss. The
+        cones are :meth:`_log_moment`'s with a free scale ``z``.
+        """
+        z = self.model.variable(1, mf.Domain.greaterThan(0.0))
+        t = self._log_moment(losses, probabilities, z)
+        return mf.Expr.add(t, mf.Expr.mul(-math.log(1.0 - confidence), z))
+
+    def _log_moment(
+        self, losses: mf.Expression, probabilities: NDArray[np.float64], scale: mf.Expression
+    ) -> mf.Variable:
+        """Variable ``t >= z log sum_s p_s exp(L_s / z)`` for the scale ``z`` (positive probabilities).
+
+        ``sum_s p_s u_s <= z`` and ``(u_s, z, L_s - t) in Kexp``, one exponential cone per
+        entry: ``u_s >= z exp((L_s - t) / z)``, so ``sum_s p_s exp((L_s - t) / z) <= 1``.
+        Increasing in every loss. :meth:`_entropic` lets ``z`` vary (EVaR, EDaR);
+        :meth:`entropic_risk` fixes it at ``1 / risk_aversion``.
         """
         size = probabilities.size
         t = self.model.variable(1)
-        z = self.model.variable(1, mf.Domain.greaterThan(0.0))
         u = self.model.variable(size, mf.Domain.greaterThan(0.0))
         shifted = mf.Expr.sub(losses, mf.Expr.repeat(t, size, 0))
-        self.model.constraint(mf.Expr.hstack(u, mf.Expr.repeat(z, size, 0), shifted), mf.Domain.inPExpCone())
-        self.model.constraint(mf.Expr.sub(z, mf.Expr.dot(probabilities, u)), mf.Domain.greaterThan(0.0))
-        return mf.Expr.add(t, mf.Expr.mul(-math.log(1.0 - confidence), z))
+        self.model.constraint(mf.Expr.hstack(u, mf.Expr.repeat(scale, size, 0), shifted), mf.Domain.inPExpCone())
+        self.model.constraint(mf.Expr.sub(scale, mf.Expr.dot(probabilities, u)), mf.Domain.greaterThan(0.0))
+        return t
+
+    def entropic_risk(
+        self, returns: NDArray[np.float64], probabilities: NDArray[np.float64], risk_aversion: float
+    ) -> mf.Variable:
+        """Variable bounding the entropic risk ``(1 / d) log sum_s p_s exp(-d r_s' w)`` from above.
+
+        ``d = risk_aversion`` is fixed: :meth:`_log_moment` with the scale ``1 / d``, one
+        exponential cone per scenario of positive probability. Unlike :meth:`evar`, no
+        scale is optimised and no confidence level enters. A cash position earns its
+        rate in every scenario. One set of variables per risk aversion, shared by
+        objectives and limits.
+        """
+
+        def build() -> mf.Variable:
+            """The log-moment bound on the scenario losses at the fixed scale ``1 / d``."""
+            keep = probabilities > 0
+            losses = mf.Expr.neg(self.scenario_returns(returns[keep]))
+            return self._log_moment(losses, probabilities[keep], mf.Expr.constTerm(1, 1.0 / risk_aversion))
+
+        return self.cached(f"entropic_risk:{risk_aversion!r}", build)
+
+    def growth(self, returns: NDArray[np.float64], probabilities: NDArray[np.float64]) -> mf.Expression:
+        """Scalar expression bounding the expected log growth ``sum_s p_s log(1 + r_s' w)`` from below.
+
+        Kelly's criterion: ``p' g`` with ``(1 + r_s' w, 1, g_s) in Kexp``, so
+        ``g_s <= log(1 + r_s' w)``, one exponential cone per scenario of positive
+        probability; the cones also keep every scenario's wealth ``1 + r_s' w``
+        non-negative. A cash position earns its rate in every scenario. Maximised, the
+        bound is exact. Built once.
+        """
+
+        def build() -> mf.Expression:
+            """Create the log-wealth bounds ``g`` and their cones."""
+            keep = probabilities > 0
+            size = int(keep.sum())
+            g = self.model.variable(size, mf.Domain.unbounded())
+            wealth = mf.Expr.add(mf.Expr.constTerm(size, 1.0), self.scenario_returns(returns[keep]))
+            self.model.constraint(mf.Expr.hstack(wealth, mf.Expr.constTerm(size, 1.0), g), mf.Domain.inPExpCone())
+            return mf.Expr.dot(probabilities[keep], g)
+
+        return self.cached("growth", build)
+
+    def robust_growth(
+        self, log_returns: NDArray[np.float64], probabilities: NDArray[np.float64], radius: float, norm: str
+    ) -> mf.Expression:
+        """Scalar expression bounding the worst expected log growth over a Wasserstein ball from below.
+
+        The ball of ``radius`` (type 1, distances in ``norm`` on the log returns) is
+        around the scenarios' log returns ``r_s``; the wealth of fully invested weights
+        is ``sum_i w_i exp(r_i)`` (Li 2023, "Wasserstein-Kelly portfolios"). By duality
+        (Mohajerin Esfahani and Kuhn 2018) the worst case is
+        ``max -radius * lambda + sum_s p_s (v_s' r_s - sum_i v_si log(v_si / w_i))`` over
+        ``lambda >= 0`` and ``v_s`` in the simplex with ``||v_s||_* <= lambda``: the
+        conjugate of ``log sum_i w_i exp(r_i)`` is the relative entropy of ``v`` to ``w``,
+        finite only on the simplex. One exponential cone per scenario and asset,
+        ``(w_i, v_si, e_si) in Kexp``, so the weights come out non-negative. With
+        ``radius = 0`` it is the nominal growth. Built once per radius and norm.
+        """
+
+        def build() -> mf.Expression:
+            """The dual variables, their cones and the dual objective."""
+            keep = probabilities > 0
+            r, p = log_returns[keep], probabilities[keep]
+            size, n = r.shape
+            lam = self.model.variable(1, mf.Domain.greaterThan(0.0))
+            v = self.model.variable([size, n], mf.Domain.greaterThan(0.0))
+            e = self.model.variable([size, n], mf.Domain.unbounded())
+            self.model.constraint(mf.Expr.sum(v, 1), mf.Domain.equalsTo(1.0))
+            spread = mf.Expr.repeat(mf.Expr.reshape(self.weights, 1, n), size, 0)
+            self.model.constraint(
+                mf.Expr.hstack(mf.Expr.flatten(spread), mf.Expr.flatten(v), mf.Expr.flatten(e)),
+                mf.Domain.inPExpCone(),
+            )
+            if norm == "linf":  # dual l1: ||v_s||_1 = 1 on the simplex
+                self.model.constraint(lam, mf.Domain.greaterThan(1.0))
+            elif norm == "l1":  # dual linf: every v_si <= lambda
+                self.model.constraint(
+                    mf.Expr.sub(mf.Expr.repeat(lam, size * n, 0), mf.Expr.flatten(v)), mf.Domain.greaterThan(0.0)
+                )
+            else:  # l2: (lambda, v_s) in a quadratic cone per scenario
+                bound = mf.Expr.reshape(mf.Expr.repeat(lam, size, 0), size, 1)
+                self.model.constraint(mf.Expr.hstack(bound, v), mf.Domain.inQCone())
+            gain = mf.Expr.add(mf.Expr.dot(p[:, None] * r, v), mf.Expr.dot(np.repeat(p[:, None], n, 1), e))
+            return mf.Expr.sub(gain, mf.Expr.mul(radius, lam))
+
+        return self.cached(f"robust_growth:{radius!r}:{norm}", build)
 
 
 def _sorting_network(n: int) -> list[tuple[int, int]]:

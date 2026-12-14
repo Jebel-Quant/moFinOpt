@@ -84,6 +84,26 @@ only (entropy pooling is the one that solves).
   views=[...])` (Meucci 2008) reweights scenarios as little as possible so that views
   such as `mean_view(asset, ">=", 0.01)` hold, and returns a `ScenarioRiskModel`.
 
+The posterior is the prior tilted by the views: `q_s ∝ p_s exp(sum_k λ_k a_{k,s})`,
+where `a_k` holds view `k`'s coefficients. `view_multipliers` returns the `λ`, one per
+view in the order given and `0.0` for a slack view. With every asset's mean excess
+return viewed `== 0`, they are the `θ` of the minimum-entropy stochastic discount
+factor `M_s ∝ exp(θ'R_s)` (Ghosh, Julliard and Taylor 2016):
+
+```pycon
+>>> import numpy as np
+>>> from mofinopt import estimate
+>>> returns = np.array([[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02], [0.04, 0.01]])
+>>> pooled = estimate.entropy_pooling(returns, views=[estimate.mean_view(0, "==", 0.02)])
+>>> lam = pooled.view_multipliers
+>>> round(float(lam[0]), 2)
+18.01
+>>> tilted = 0.25 * np.exp(lam[0] * returns[:, 0])
+>>> bool(np.allclose(tilted / tilted.sum(), pooled.probabilities))
+True
+
+```
+
 ## Objectives (`objective`)
 
 - **Return and risk:** `MaximizeReturn(mu)`, `MinimizeRisk()`, `MeanVariance(mu,

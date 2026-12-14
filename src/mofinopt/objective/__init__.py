@@ -25,6 +25,7 @@ from mofinopt.objective._return_risk import (
     MinimizeTrackingError,
 )
 from mofinopt.objective._scenario import (
+    MaximizeGrowth,
     MeanAlphaShortfall,
     MeanCVaR,
     MeanLowerPartialMoment,
@@ -37,6 +38,7 @@ from mofinopt.objective._scenario import (
     MinimizeCVaR,
     MinimizeDownsideTrackingError,
     MinimizeEDaR,
+    MinimizeEntropicRisk,
     MinimizeEVaR,
     MinimizeGini,
     MinimizeHuber,
@@ -56,6 +58,7 @@ __all__ = [
     "MarketImpact",
     "MaximizeDiversification",
     "MaximizeExpectedUtility",
+    "MaximizeGrowth",
     "MaximizeReturn",
     "MaximizeSharpe",
     "MeanAlphaShortfall",
@@ -74,6 +77,7 @@ __all__ = [
     "MinimizeDownsideTrackingError",
     "MinimizeEDaR",
     "MinimizeEVaR",
+    "MinimizeEntropicRisk",
     "MinimizeGini",
     "MinimizeHuber",
     "MinimizeLowerPartialMoment",

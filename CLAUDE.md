@@ -63,6 +63,13 @@ src/mofinopt/      # the package (src layout)
                   #   robust_cvar(w, confidence, radius=, norm="l1"|"linf"|"l2") / max_robust_cvar / MinimizeRobustCVaR
                   #   (#150): worst CVaR over a Wasserstein ball, unbounded support, = cvar + radius ||w||_* / (1 - c)
                   #   (Esfahani & Kuhn 2018) via Problem.robust_cvar = Problem.cvar + Problem.dual_norm (cached per norm)
+                  #   entropic_risk(w, risk_aversion) ((1/d) log sum p exp(-d r'w), d fixed; numpy log-sum-exp) and
+                  #   max_entropic_risk via Problem.entropic_risk = Problem._log_moment with scale 1/d (the exp cones
+                  #   _entropic, i.e. EVaR/EDaR, shares with a free scale z; cached per d); growth(w) (sum p log(1 + r'w),
+                  #   -inf on ruin, no limit) via Problem.growth ((1 + r_s'w, 1, g_s) in Kexp per scenario, cached);
+                  #   both drop zero-probability scenarios and earn the cash rate through scenario_returns (#178).
+                  #   Li (2023)'s Wasserstein-Kelly left out: ball over log returns on the simplex, and its Prop. 2.2
+                  #   drops sum v = 1 from the weighted log-sum-exp conjugate
                   #   GaussianMixture (K regimes p_k, mu_k, S_k; covariance = mixture covariance) adds
                   #   certainty_equivalent, evar (golden-section in log t) and max_evar via Problem.mixture_cgf /
                   #   mixture_evar (exp + rotated cones per component; ch. 8.3; 8.34 needs the perspective (q, t, G'w))
@@ -119,7 +126,8 @@ src/mofinopt/      # the package (src layout)
                   #   MinimizeMAD, MeanMAD, MinimizeAlphaShortfall,
                   #   MeanAlphaShortfall, MinimizeHuber, MinimizeMaxDrawdown, MinimizeAverageDrawdown,
                   #   MinimizeCDaR, MinimizeUlcerIndex, MinimizeEDaR, MinimizeWorstRealization,
-                  #   MinimizeLowerPartialMoment, MeanLowerPartialMoment, MinimizeGini need a ScenarioRiskModel (TypeError otherwise);
+                  #   MinimizeLowerPartialMoment, MeanLowerPartialMoment, MinimizeGini, MaximizeGrowth (Kelly),
+                  #   MinimizeEntropicRisk(risk_aversion) need a ScenarioRiskModel (TypeError otherwise);
                   #   MaximizeExpectedUtility (certainty equivalent -K(-d)/d) needs a GaussianMixture;
                   #   MinimizeEVaR takes either (dispatches to the model's _evar);
                   #   penalties L1Penalty, L2Penalty, TradingCost (flat rates, or convex tiers [(breakpoint, rate), ...]

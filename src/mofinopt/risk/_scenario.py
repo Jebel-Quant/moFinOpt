@@ -76,6 +76,14 @@ def _alpha(name: str, alpha: float) -> float:
     return float(alpha)
 
 
+def _risk_aversion(name: str, risk_aversion: float) -> float:
+    """Require a positive, finite risk aversion."""
+    if not 0 < risk_aversion < float("inf"):
+        msg = f"{name}: risk_aversion must be positive and finite, got {risk_aversion!r}"
+        raise ValueError(msg)
+    return float(risk_aversion)
+
+
 def _threshold(name: str, threshold: float) -> float:
     """Require a positive, finite Huber threshold."""
     if not 0 < threshold < float("inf"):
@@ -104,7 +112,11 @@ class ScenarioRiskModel(RiskModel):
     and Kuhn 2018), the worst-case CVaR is :meth:`robust_cvar`, with
     :meth:`max_robust_cvar` and ``objective.MinimizeRobustCVaR``.
     The entropic value at risk (section 8.2.3), an upper bound on the CVaR, works the same
-    way: :meth:`evar`, :meth:`max_evar` and ``objective.MinimizeEVaR``.
+    way: :meth:`evar`, :meth:`max_evar` and ``objective.MinimizeEVaR``; so does the
+    entropic risk at a fixed risk aversion, :meth:`entropic_risk`,
+    :meth:`max_entropic_risk` and ``objective.MinimizeEntropicRisk``.
+    :meth:`growth` evaluates the expected log growth that ``objective.MaximizeGrowth``
+    (Kelly's criterion) maximises.
     Against a benchmark, the linear tracking-error measures of section 7.4.3 are
     :meth:`absolute_tracking_error` and :meth:`downside_tracking_error`, each with a
     ``max_*`` limit and an ``objective.Minimize*`` objective.
@@ -326,6 +338,47 @@ class ScenarioRiskModel(RiskModel):
     def _evar(self, problem: Problem, confidence: float) -> mf.Expression:
         """Upper bound on the EVaR at ``confidence`` (exponential cones), built once per level."""
         return problem.evar(self._scenarios, self._probabilities, confidence)
+
+    def entropic_risk(self, weights: Vector, risk_aversion: float) -> float:
+        """Entropic risk ``(1 / d) log sum_s p_s exp(-d r_s' w)`` of the portfolio return, ``d = risk_aversion``.
+
+        The certainty-equivalent loss under exponential utility with risk aversion ``d``
+        (Follmer and Schied): ``-1 / d`` times the log of the expected utility
+        ``E[exp(-d r' w)]``. It lies between the mean loss (its limit as ``d -> 0``) and
+        the worst loss (as ``d -> inf``); for normal returns with mean ``m`` and
+        standard deviation ``s`` it is ``-m + d s^2 / 2``. Unlike :meth:`evar`, ``d`` is
+        fixed rather than optimised. Scenarios of probability zero are left out.
+        """
+        d = _risk_aversion("entropic_risk", risk_aversion)
+        keep = self._probabilities > 0
+        exponents = -d * (self._scenarios[keep] @ self._weights(weights))
+        top = float(np.max(exponents))
+        return (top + float(np.log(self._probabilities[keep] @ np.exp(exponents - top)))) / d
+
+    def max_entropic_risk(self, limit: float, risk_aversion: float) -> Constraint:
+        """Constraint: the portfolio's entropic risk (see :meth:`entropic_risk`) is at most ``limit``."""
+        return _MaxEntropicRisk(self, limit, risk_aversion)
+
+    def _entropic_risk(self, problem: Problem, risk_aversion: float) -> mf.Variable:
+        """Upper bound on the entropic risk at ``risk_aversion`` (exponential cones), built once per level."""
+        return problem.entropic_risk(self._scenarios, self._probabilities, risk_aversion)
+
+    def growth(self, weights: Vector) -> float:
+        """Expected log growth ``sum_s p_s log(1 + r_s' w)`` of the portfolio (Kelly's criterion).
+
+        The scenario returns are simple returns and ``w`` the fractions of wealth held,
+        the rest earning nothing. ``-inf`` when a scenario of positive probability
+        loses all the wealth or more. Scenarios of probability zero are left out.
+        """
+        keep = self._probabilities > 0
+        wealth = 1.0 + self._scenarios[keep] @ self._weights(weights)
+        if not (wealth > 0).all():
+            return float("-inf")
+        return float(self._probabilities[keep] @ np.log(wealth))
+
+    def _growth(self, problem: Problem) -> mf.Expression:
+        """Lower bound on the expected log growth (exponential cones), built once."""
+        return problem.growth(self._scenarios, self._probabilities)
 
     def robust_cvar(self, weights: Vector, confidence: float = 0.95, *, radius: float, norm: str = "l1") -> float:
         """Worst CVaR over every distribution within Wasserstein distance ``radius`` of the scenarios.
@@ -883,6 +936,31 @@ class _MaxEVaR(_MaxVolatility):
         self._check_model(problem)
         evar = cast("ScenarioRiskModel | GaussianMixture", self.model)._evar(problem, self.confidence)
         problem.limit(evar, mf.Domain.lessThan(self.limit), "upper")
+
+
+class _MaxEntropicRisk(_MaxVolatility):
+    """``entropic risk <= limit`` at a risk aversion, bound to the scenario model that created it."""
+
+    _name = "max_entropic_risk"
+
+    def __init__(self, model: ScenarioRiskModel, limit: float, risk_aversion: float) -> None:
+        """Require a finite limit (of any sign) and a positive, finite risk aversion."""
+        if not np.isfinite(limit):
+            msg = "max_entropic_risk: limit must be finite"
+            raise ValueError(msg)
+        self.model = model
+        self.limit = float(limit)
+        self.risk_aversion = _risk_aversion("max_entropic_risk", risk_aversion)
+
+    def __repr__(self) -> str:
+        """Read like the call that made it."""
+        return f"ScenarioRiskModel.max_entropic_risk({self.limit!r}, risk_aversion={self.risk_aversion!r})"
+
+    def _apply(self, problem: Problem) -> None:
+        """Cap the entropic-risk bound; refuse a limit made by a different model."""
+        self._check_model(problem)
+        bound = cast("ScenarioRiskModel", self.model)._entropic_risk(problem, self.risk_aversion)
+        problem.limit(bound, mf.Domain.lessThan(self.limit), "upper")
 
 
 class _MaxCVaR(_MaxVolatility):

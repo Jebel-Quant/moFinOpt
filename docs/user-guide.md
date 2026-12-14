@@ -45,6 +45,7 @@ return scenarios. Each measure below has a matching `max_*` limit (for example
 | Deviation | `mad(w)` (mean absolute deviation), `semi_deviation(w, target=None)`, `lower_partial_moment(w, target=None)`, `alpha_shortfall(w, alpha=0.05)`, `huber(w, threshold)`, `gini(w)` (Gini mean difference; optimising it needs equally likely scenarios) |
 | Drawdown (scenarios read as a time-ordered path) | `drawdown(w)` (maximum drawdown), `average_drawdown(w)`, `cdar(w, confidence=0.95)`, `ulcer_index(w)`, `edar(w, confidence=0.95)` |
 | Tracking error | `absolute_tracking_error(w, benchmark_weights)`, `downside_tracking_error(w, benchmark_weights)` |
+| Growth and utility | `entropic_risk(w, risk_aversion)` (`(1/d) log sum_s p_s exp(-d r_s'w)`, the certainty-equivalent loss under exponential utility), `growth(w)` (expected log growth `sum_s p_s log(1 + r_s'w)`; maximised by `MaximizeGrowth`, no limit) |
 
 `target=None` means the portfolio's own mean.
 
@@ -93,10 +94,14 @@ only (entropy pooling is the one that solves).
   `MinimizeMAD`, `MinimizeSemiDeviation`, `MinimizeLowerPartialMoment`,
   `MinimizeAlphaShortfall`, `MinimizeHuber`, `MinimizeGini`,
   `MinimizeWorstRealization` and the drawdown family (`MinimizeMaxDrawdown`,
-  `MinimizeAverageDrawdown`, `MinimizeCDaR`, `MinimizeUlcerIndex`, `MinimizeEDaR`).
+  `MinimizeAverageDrawdown`, `MinimizeCDaR`, `MinimizeUlcerIndex`, `MinimizeEDaR`),
+  plus `MinimizeEntropicRisk(risk_aversion=1)`, which fixes the risk aversion that
+  `MinimizeEVaR` optimises.
   The `Mean*` variants (`MeanCVaR`, `MeanMAD`, `MeanSemiDeviation`, ...) trade the
   measure against expected return.
-- **Utility:** `MaximizeExpectedUtility(risk_aversion=1)` with a `GaussianMixture`.
+- **Utility:** `MaximizeExpectedUtility(risk_aversion=1)` with a `GaussianMixture`;
+  `MaximizeGrowth()` (Kelly's growth-optimal portfolio, one exponential cone per
+  scenario) with a `ScenarioRiskModel`.
 
 **Penalties and costs** are subtracted from a maximised objective or added to a
 minimised one: `MeanVariance(mu, 2) - TradingCost(0.001)`, `MinimizeRisk() +
@@ -239,6 +244,26 @@ Without trading costs the periods are independent, and each is the single-period
 optimum. `terminal_weights=` fixes the last period's portfolio (a benchmark, or all
 zeros to plan a liquidation). `constraint.SelfFinancing` isn't supported across
 periods.
+
+### Growth-optimal (Kelly) betting
+
+`objective.MaximizeGrowth()` maximises the expected log growth `sum_s p_s log(1 +
+r_s'w)` over a `ScenarioRiskModel`'s scenarios (simple returns; wealth not invested
+earns nothing, or the cash rate with `constraint.Cash`). No scenario may wipe the
+wealth out. A coin that doubles the stake with probability 0.6 and loses it otherwise
+gets Kelly's fraction `0.6 - 0.4 = 0.2`. `objective.MinimizeEntropicRisk(d)` instead
+maximises expected exponential utility with risk aversion `d` and bets less:
+
+```pycon
+>>> coin = risk.ScenarioRiskModel([[1.0], [-1.0]], probabilities=[0.6, 0.4])
+>>> kelly = optimize(coin, objective.MaximizeGrowth())
+>>> round(kelly.weights[0], 2), round(coin.growth(kelly.weights), 3)
+(0.2, 0.02)
+>>> cautious = optimize(coin, objective.MinimizeEntropicRisk(risk_aversion=2.0))
+>>> round(cautious.weights[0], 2)
+0.1
+
+```
 
 ### Custom constraints (MOSEK Fusion)
 

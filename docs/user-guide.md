@@ -97,6 +97,8 @@ only (entropy pooling is the one that solves).
   The `Mean*` variants (`MeanCVaR`, `MeanMAD`, `MeanSemiDeviation`, ...) trade the
   measure against expected return.
 - **Utility:** `MaximizeExpectedUtility(risk_aversion=1)` with a `GaussianMixture`.
+- **Your own:** `Custom(function, sense="maximize")` optimises a MOSEK Fusion
+  expression you build (see [below](#custom-objectives-mosek-fusion)).
 
 **Penalties and costs** are subtracted from a maximised objective or added to a
 minimised one: `MeanVariance(mu, 2) - TradingCost(0.001)`, `MinimizeRisk() +
@@ -265,6 +267,37 @@ order. Here a floor on the average ESG score raises it from 0.54 to 0.65:
 The function runs once per model, so with `frontier` every point satisfies it. Add
 constraints and variables only; don't solve the model or set its objective.
 
+### Custom objectives (MOSEK Fusion)
+
+`objective.Custom(function, sense="maximize")` is the same idea for the objective.
+`function` gets the same context, may add variables and constraints, and returns a
+scalar Fusion expression to maximise (or minimise, with `sense="minimize"`). Here the
+expected log growth `sum_s p_s log(1 + r_s'w)` (the Kelly portfolio), one exponential
+cone per scenario. A stock that returns 5% on average and a bond that returns 2%:
+`MaximizeReturn` puts everything in the stock, the growth-optimal portfolio about 72%.
+
+```pycon
+>>> import numpy as np
+>>> returns = np.array([[0.30, 0.02], [-0.25, 0.02], [0.10, 0.02], [-0.10, 0.02]])
+>>> p = np.array([0.3, 0.2, 0.3, 0.2])
+>>> scenarios = risk.ScenarioRiskModel(returns, probabilities=p, assets=["stock", "bond"])
+>>> def log_growth(context):
+...     n = len(returns)
+...     t = context.model.variable(n)
+...     wealth = mf.Expr.add(mf.Expr.constTerm(n, 1.0), mf.Expr.mul(mf.Matrix.dense(returns), context.weights))
+...     context.model.constraint(mf.Expr.hstack(wealth, mf.Expr.constTerm(n, 1.0), t), mf.Domain.inPExpCone())
+...     return mf.Expr.dot(p, t)
+>>> kelly = optimize(scenarios, objective.Custom(log_growth), long_only)
+>>> round(kelly.weights["stock"], 2)
+0.72
+
+```
+
+Penalties combine as usual (`objective.Custom(log_growth) - objective.L1Penalty(0.01)`).
+`frontier` takes a `Custom` objective with `max_volatilities=`, and
+`multiperiod.Period` runs the function once per period, on that period's weights. Pass
+`expected_returns=` to have the result report `mu'w`; it doesn't enter the objective.
+
 ### Exporting to MOSEK Fusion
 
 `to_fusion` takes the same arguments as `optimize` and returns a standalone MOSEK
@@ -322,7 +355,7 @@ The script holds the model and nothing else that `optimize` computes around the
 solve. It doesn't diagnose infeasibility, re-solve with presolve off, report
 statistics, or return `constraint.SelfFinancing`'s cost overpayment to cash. Ratio
 objectives (`MaximizeSharpe`, `MaximizeDiversification`) read back `y / z`. A
-`constraint.Custom` shows up as the Fusion calls its function made. `frontier`,
+`constraint.Custom` or `objective.Custom` shows up as the Fusion calls its function made. `frontier`,
 `risk_budgeting` and `multiperiod.optimize` have no export yet.
 
 ## Cone-level functions

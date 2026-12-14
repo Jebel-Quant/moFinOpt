@@ -100,6 +100,15 @@ def _custom(ctx: Any) -> None:
     ctx.model.constraint(mf.Expr.add(ctx.weights.index(0), ctx.weights.index(1)), mf.Domain.lessThan(0.3))
 
 
+def _log_growth(ctx: Any) -> Any:
+    """A user's objective: the mean log growth over the scenarios, one exponential cone each."""
+    n = len(SCENARIOS)
+    t = ctx.model.variable(n)
+    wealth = mf.Expr.add(mf.Expr.constTerm(n, 1.0), mf.Expr.mul(mf.Matrix.dense(SCENARIOS), ctx.weights))
+    ctx.model.constraint(mf.Expr.hstack(wealth, mf.Expr.constTerm(n, 1.0), t), mf.Domain.inPExpCone())
+    return mf.Expr.mul(1.0 / n, mf.Expr.sum(t))
+
+
 CASES: dict[str, tuple[Any, Any, list[Any], dict[str, Any]]] = {
     "max-volatility": (SAMPLE, objective.MaximizeReturn(MU), [*BUDGET, SAMPLE.max_volatility(0.18)], {}),
     "mean-volatility-ellipsoid": (
@@ -174,6 +183,7 @@ CASES: dict[str, tuple[Any, Any, list[Any], dict[str, Any]]] = {
         [*BUDGET, constraint.Custom(_custom), constraint.PositionBounds(upper=0.5)],
         {},
     ),
+    "custom-objective": (SCENARIO, objective.Custom(_log_growth) - objective.L2Penalty(0.01), BUDGET, {}),
 }
 
 

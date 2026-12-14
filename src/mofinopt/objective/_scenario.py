@@ -605,11 +605,38 @@ class MaximizeGrowth(Objective):
     is taken. With ``constraint.Cash`` the cash earns its rate in every scenario;
     without it, wealth not invested earns nothing. Penalties subtracted with ``-`` are
     in units of log return.
+
+    With ``radius > 0`` it maximises the worst expected log growth over every
+    distribution of log returns ``log(1 + r)`` within Wasserstein distance ``radius``
+    of the scenarios, distances in ``norm`` (``"l1"``, ``"linf"`` or ``"l2"``): the
+    Wasserstein-Kelly portfolio (Li 2023, arXiv:2302.13979), solved through its dual,
+    one exponential cone per scenario and asset. Wealth is then ``sum_i w_i (1 + r_i)``,
+    so it needs ``constraint.FullyInvested()`` (or ``Budget(1)``) and no
+    ``constraint.Cash``; the weights come out non-negative. With ``"linf"`` the worst
+    case shifts every log return down by ``radius``, so the portfolio is the nominal
+    one and the growth ``radius`` lower; ``"l1"`` and ``"l2"`` diversify.
     """
 
+    radius: float = 0.0
+    norm: str = "l1"
+
+    def __post_init__(self) -> None:
+        """Require a non-negative radius and a known norm."""
+        _radius("MaximizeGrowth", self.radius)
+        _norm("MaximizeGrowth", self.norm)
+
     def _expression(self, problem: Problem) -> mf.Expression:
-        """Return the growth bound, which the maximisation makes exact."""
-        return _scenario_model(problem, "MaximizeGrowth")._growth(problem)
+        """Return the (worst-case) growth bound, which the maximisation makes exact."""
+        model = _scenario_model(problem, "MaximizeGrowth")
+        if self.radius == 0:
+            return model._growth(problem)
+        if problem.cash is not None or problem.budget_total != 1.0:
+            msg = (
+                "MaximizeGrowth with a radius needs constraint.FullyInvested() (or Budget(1)) and no "
+                "constraint.Cash: the worst case perturbs the log returns of fully invested weights"
+            )
+            raise ValueError(msg)
+        return model._robust_growth(problem, float(self.radius), self.norm)
 
 
 @dataclass(frozen=True)

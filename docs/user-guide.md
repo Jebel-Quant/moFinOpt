@@ -100,8 +100,9 @@ only (entropy pooling is the one that solves).
   The `Mean*` variants (`MeanCVaR`, `MeanMAD`, `MeanSemiDeviation`, ...) trade the
   measure against expected return.
 - **Utility:** `MaximizeExpectedUtility(risk_aversion=1)` with a `GaussianMixture`;
-  `MaximizeGrowth()` (Kelly's growth-optimal portfolio, one exponential cone per
-  scenario) with a `ScenarioRiskModel`.
+  `MaximizeGrowth(radius=0, norm="l1")` (Kelly's growth-optimal portfolio, one
+  exponential cone per scenario; with a radius, the Wasserstein-robust version) with a
+  `ScenarioRiskModel`.
 
 **Penalties and costs** are subtracted from a maximised objective or added to a
 minimised one: `MeanVariance(mu, 2) - TradingCost(0.001)`, `MinimizeRisk() +
@@ -264,6 +265,16 @@ maximises expected exponential utility with risk aversion `d` and bets less:
 0.1
 
 ```
+
+The Kelly portfolio trusts the scenarios fully. `MaximizeGrowth(radius=..., norm=...)`
+maximises the worst expected log growth over every distribution of log returns
+`log(1 + r)` within Wasserstein distance `radius` of the scenarios (Li 2023,
+"Wasserstein-Kelly portfolios"), solved through its dual with one exponential cone per
+scenario and asset. Wealth is then `sum_i w_i (1 + r_i)`, so it needs
+`constraint.FullyInvested()` and no `Cash`, and the weights come out non-negative. In
+`"l1"` or `"l2"` a larger ball spreads the weights; in `"linf"` the worst case lowers
+every log return by `radius`, which keeps the Kelly portfolio and lowers its growth by
+`radius`.
 
 ### Custom constraints (MOSEK Fusion)
 

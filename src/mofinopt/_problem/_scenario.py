@@ -482,6 +482,51 @@ class ScenarioMixin(ProblemCore):
 
         return self.cached("growth", build)
 
+    def robust_growth(
+        self, log_returns: NDArray[np.float64], probabilities: NDArray[np.float64], radius: float, norm: str
+    ) -> mf.Expression:
+        """Scalar expression bounding the worst expected log growth over a Wasserstein ball from below.
+
+        The ball of ``radius`` (type 1, distances in ``norm`` on the log returns) is
+        around the scenarios' log returns ``r_s``; the wealth of fully invested weights
+        is ``sum_i w_i exp(r_i)`` (Li 2023, "Wasserstein-Kelly portfolios"). By duality
+        (Mohajerin Esfahani and Kuhn 2018) the worst case is
+        ``max -radius * lambda + sum_s p_s (v_s' r_s - sum_i v_si log(v_si / w_i))`` over
+        ``lambda >= 0`` and ``v_s`` in the simplex with ``||v_s||_* <= lambda``: the
+        conjugate of ``log sum_i w_i exp(r_i)`` is the relative entropy of ``v`` to ``w``,
+        finite only on the simplex. One exponential cone per scenario and asset,
+        ``(w_i, v_si, e_si) in Kexp``, so the weights come out non-negative. With
+        ``radius = 0`` it is the nominal growth. Built once per radius and norm.
+        """
+
+        def build() -> mf.Expression:
+            """The dual variables, their cones and the dual objective."""
+            keep = probabilities > 0
+            r, p = log_returns[keep], probabilities[keep]
+            size, n = r.shape
+            lam = self.model.variable(1, mf.Domain.greaterThan(0.0))
+            v = self.model.variable([size, n], mf.Domain.greaterThan(0.0))
+            e = self.model.variable([size, n], mf.Domain.unbounded())
+            self.model.constraint(mf.Expr.sum(v, 1), mf.Domain.equalsTo(1.0))
+            spread = mf.Expr.repeat(mf.Expr.reshape(self.weights, 1, n), size, 0)
+            self.model.constraint(
+                mf.Expr.hstack(mf.Expr.flatten(spread), mf.Expr.flatten(v), mf.Expr.flatten(e)),
+                mf.Domain.inPExpCone(),
+            )
+            if norm == "linf":  # dual l1: ||v_s||_1 = 1 on the simplex
+                self.model.constraint(lam, mf.Domain.greaterThan(1.0))
+            elif norm == "l1":  # dual linf: every v_si <= lambda
+                self.model.constraint(
+                    mf.Expr.sub(mf.Expr.repeat(lam, size * n, 0), mf.Expr.flatten(v)), mf.Domain.greaterThan(0.0)
+                )
+            else:  # l2: (lambda, v_s) in a quadratic cone per scenario
+                bound = mf.Expr.reshape(mf.Expr.repeat(lam, size, 0), size, 1)
+                self.model.constraint(mf.Expr.hstack(bound, v), mf.Domain.inQCone())
+            gain = mf.Expr.add(mf.Expr.dot(p[:, None] * r, v), mf.Expr.dot(np.repeat(p[:, None], n, 1), e))
+            return mf.Expr.sub(gain, mf.Expr.mul(radius, lam))
+
+        return self.cached(f"robust_growth:{radius!r}:{norm}", build)
+
 
 def _sorting_network(n: int) -> list[tuple[int, int]]:
     """Comparators ``(i, j)``, ``i < j``, of Batcher's merge exchange sort of ``n`` items (ascending).

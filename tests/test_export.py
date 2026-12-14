@@ -169,6 +169,7 @@ CASES: dict[str, tuple[Any, Any, list[Any], dict[str, Any]]] = {
     "evar": (SCENARIO, objective.MinimizeEVaR(0.9), BUDGET, {}),
     "gini": (SCENARIO, objective.MinimizeGini(), BUDGET, {}),
     "growth-cash": (SCENARIO, objective.MaximizeGrowth(), [constraint.Cash(rate=0.01), *BUDGET], {}),
+    "wasserstein-kelly": (SCENARIO, objective.MaximizeGrowth(radius=0.05, norm="l2"), BUDGET, {}),
     "entropic-risk": (
         SCENARIO,
         objective.MinimizeEntropicRisk(4.0) + objective.L1Penalty(0.001, target=X0),

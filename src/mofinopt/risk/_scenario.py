@@ -380,6 +380,17 @@ class ScenarioRiskModel(RiskModel):
         """Lower bound on the expected log growth (exponential cones), built once."""
         return problem.growth(self._scenarios, self._probabilities)
 
+    def _robust_growth(self, problem: Problem, radius: float, norm: str) -> mf.Expression:
+        """Lower bound on the worst expected log growth over a Wasserstein ball on the log returns."""
+        keep = self._probabilities > 0
+        if not (self._scenarios[keep] > -1.0).all():
+            msg = (
+                "MaximizeGrowth: a radius needs every scenario return above -100% "
+                "(the ball is on log returns, log(1 + r))"
+            )
+            raise ValueError(msg)
+        return problem.robust_growth(np.log1p(self._scenarios), self._probabilities, radius, norm)
+
     def robust_cvar(self, weights: Vector, confidence: float = 0.95, *, radius: float, norm: str = "l1") -> float:
         """Worst CVaR over every distribution within Wasserstein distance ``radius`` of the scenarios.
 

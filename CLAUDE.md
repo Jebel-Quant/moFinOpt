@@ -126,7 +126,9 @@ src/mofinopt/      # the package (src layout)
                   #   MinimizeMAD, MeanMAD, MinimizeAlphaShortfall,
                   #   MeanAlphaShortfall, MinimizeHuber, MinimizeMaxDrawdown, MinimizeAverageDrawdown,
                   #   MinimizeCDaR, MinimizeUlcerIndex, MinimizeEDaR, MinimizeWorstRealization,
-                  #   MinimizeLowerPartialMoment, MeanLowerPartialMoment, MinimizeGini, MaximizeGrowth (Kelly),
+                  #   MinimizeLowerPartialMoment, MeanLowerPartialMoment, MinimizeGini, MaximizeGrowth (Kelly; radius=/norm= the
+                  #   Wasserstein-Kelly dual of Li 2023 via Problem.robust_growth: v_s in the simplex, (w, v, e) exp cones,
+                  #   needs Budget(1) and no Cash; tests check it against a primal worst case),
                   #   MinimizeEntropicRisk(risk_aversion) need a ScenarioRiskModel (TypeError otherwise);
                   #   MaximizeExpectedUtility (certainty equivalent -K(-d)/d) needs a GaussianMixture;
                   #   MinimizeEVaR takes either (dispatches to the model's _evar);

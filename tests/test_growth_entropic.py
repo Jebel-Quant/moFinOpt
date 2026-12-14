@@ -295,3 +295,139 @@ class TestMinimizeEntropicRisk:
         """Any other risk model is refused by name."""
         with pytest.raises(TypeError, match=r"MinimizeEntropicRisk needs a risk\.ScenarioRiskModel"):
             optimize(risk.SampleCovariance(np.eye(2)), objective.MinimizeEntropicRisk(), LONG_ONLY)
+
+
+def _worst_growth(w: np.ndarray, scenarios: np.ndarray, p: np.ndarray, radius: float, norm: str) -> float:
+    """The worst expected ``log sum_i w_i exp(r_i)`` over the Wasserstein ball, solved in the primal.
+
+    An independent model of the inner problem: the log-return atoms ``r_s`` move, at a
+    mean cost ``sum_s p_s ||r_s - log(1 + R_s)|| <= radius``. For a loss concave in the
+    returns that is the whole ball (Mohajerin Esfahani and Kuhn 2018, Theorem 4.2), so
+    it must equal the dual that ``MaximizeGrowth(radius=)`` optimises.
+    """
+    w = np.clip(w, 0.0, None)
+    centre = np.log1p(scenarios)
+    t, n = centre.shape
+    with mf.Model() as model:
+        r = model.variable([t, n])
+        log_wealth = model.variable(t)
+        u = model.variable([t, n])
+        cost = model.variable(t, mf.Domain.greaterThan(0.0))
+        for s in range(t):
+            for i in range(n):
+                shifted = mf.Expr.sub(r.index(s, i), log_wealth.index(s))
+                model.constraint(mf.Expr.vstack(u.index(s, i), mf.Expr.constTerm(1.0), shifted), mf.Domain.inPExpCone())
+            model.constraint(mf.Expr.dot(w, mf.Expr.flatten(u.slice([s, 0], [s + 1, n]))), mf.Domain.lessThan(1.0))
+            move = mf.Expr.sub(mf.Expr.flatten(r.slice([s, 0], [s + 1, n])), centre[s])
+            if norm == "l2":
+                model.constraint(mf.Expr.vstack(cost.index(s), move), mf.Domain.inQCone())
+            else:
+                size = mf.Expr.repeat(cost.index(s), n, 0)
+                if norm == "l1":
+                    a = model.variable(n)
+                    model.constraint(mf.Expr.sub(a, move), mf.Domain.greaterThan(0.0))
+                    model.constraint(mf.Expr.add(a, move), mf.Domain.greaterThan(0.0))
+                    model.constraint(mf.Expr.sub(cost.index(s), mf.Expr.sum(a)), mf.Domain.greaterThan(0.0))
+                else:
+                    model.constraint(mf.Expr.sub(size, move), mf.Domain.greaterThan(0.0))
+                    model.constraint(mf.Expr.add(size, move), mf.Domain.greaterThan(0.0))
+        model.constraint(mf.Expr.dot(p, cost), mf.Domain.lessThan(radius))
+        model.objective(mf.ObjectiveSense.Minimize, mf.Expr.dot(p, log_wealth))
+        model.solve()
+        return float(model.primalObjValue())
+
+
+class TestRobustGrowthCallSite:
+    """Validation of the Wasserstein-Kelly arguments; no license needed."""
+
+    @pytest.mark.parametrize("radius", [-0.1, math.inf, math.nan])
+    def test_radius(self, radius: float) -> None:
+        """The radius must be finite and non-negative."""
+        with pytest.raises(ValueError, match="radius"):
+            objective.MaximizeGrowth(radius=radius)
+
+    def test_norm(self) -> None:
+        """Only the three Wasserstein norms."""
+        with pytest.raises(ValueError, match="norm"):
+            objective.MaximizeGrowth(radius=0.1, norm="l3")
+
+
+@pytest.mark.usefixtures("mosek_license")
+class TestRobustGrowth:
+    """``MaximizeGrowth(radius=, norm=)``: the Wasserstein-Kelly portfolio (Li 2023)."""
+
+    @staticmethod
+    def _model() -> tuple[risk.ScenarioRiskModel, np.ndarray, np.ndarray]:
+        """Forty scenarios of a risky, a middling and a safe asset, equally likely."""
+        rng = np.random.default_rng(1)
+        scenarios = rng.normal([0.06, 0.03, 0.01], [0.25, 0.10, 0.02], size=(40, 3))
+        p = np.full(40, 1 / 40)
+        return risk.ScenarioRiskModel(scenarios, probabilities=p), scenarios, p
+
+    @pytest.mark.parametrize("norm", ["l1", "l2", "linf"])
+    @pytest.mark.parametrize("radius", [0.02, 0.1])
+    def test_dual_equals_the_worst_case(self, norm: str, radius: float) -> None:
+        """The optimised dual value equals the primal worst case at the optimal weights."""
+        from mofinopt import to_fusion
+
+        model, scenarios, p = self._model()
+        goal = objective.MaximizeGrowth(radius=radius, norm=norm)
+        namespace: dict[str, object] = {}
+        exec(to_fusion(model, goal, [constraint.FullyInvested()]), namespace)  # noqa: S102
+        weights = np.asarray(namespace["weights"])
+        assert namespace["value"] == pytest.approx(_worst_growth(weights, scenarios, p, radius, norm), abs=1e-6)
+        assert (weights >= -1e-8).all()
+        np.testing.assert_allclose(weights, _weights(optimize(model, goal, [constraint.FullyInvested()])), atol=1e-7)
+
+    @pytest.mark.parametrize("norm", ["l1", "l2"])
+    def test_optimal_on_a_grid(self, norm: str) -> None:
+        """With two assets, no fully invested mix has a better worst case."""
+        _, scenarios, p = self._model()
+        scenarios = scenarios[:, :2]
+        model = risk.ScenarioRiskModel(scenarios, probabilities=p)
+        w = _weights(optimize(model, objective.MaximizeGrowth(radius=0.05, norm=norm), [constraint.FullyInvested()]))
+        grid = np.linspace(0.0, 1.0, 101)
+        best = max(_worst_growth(np.array([g, 1 - g]), scenarios, p, 0.05, norm) for g in grid)
+        assert _worst_growth(w, scenarios, p, 0.05, norm) >= best - 1e-7
+
+    def test_linf_shifts_the_growth(self) -> None:
+        """In ``linf`` the worst case lowers every log return by the radius: same portfolio, growth less radius."""
+        model, scenarios, p = self._model()
+        nominal = _weights(optimize(model, objective.MaximizeGrowth(), LONG_ONLY))
+        robust = _weights(optimize(model, objective.MaximizeGrowth(radius=0.03, norm="linf"), LONG_ONLY))
+        np.testing.assert_allclose(robust, nominal, atol=1e-4)
+        assert _worst_growth(robust, scenarios, p, 0.03, "linf") == pytest.approx(model.growth(robust) - 0.03, abs=1e-6)
+
+    def test_the_ball_diversifies(self) -> None:
+        """A larger ``l1`` ball moves weight from the risky asset to the others."""
+        model, _, _ = self._model()
+        fully = [constraint.FullyInvested()]
+        small = _weights(optimize(model, objective.MaximizeGrowth(radius=0.02), fully))
+        large = _weights(optimize(model, objective.MaximizeGrowth(radius=0.1), fully))
+        assert large[0] < small[0]
+        assert large.min() > small.min()
+
+    def test_needs_a_budget_of_one_and_no_cash(self) -> None:
+        """Without FullyInvested, or with Cash, the radius is refused."""
+        model, _, _ = self._model()
+        goal = objective.MaximizeGrowth(radius=0.05)
+        with pytest.raises(ValueError, match="FullyInvested"):
+            optimize(model, goal, [constraint.LongOnly()])
+        with pytest.raises(ValueError, match="FullyInvested"):
+            optimize(model, goal, [constraint.Budget(0.5)])
+        with pytest.raises(ValueError, match="Cash"):
+            optimize(model, goal, [constraint.Cash(), constraint.FullyInvested()])
+
+    def test_needs_returns_above_minus_one(self) -> None:
+        """Log returns need every scenario return above -100%."""
+        model = risk.ScenarioRiskModel([[0.1, 0.02], [-1.0, 0.01]])
+        with pytest.raises(ValueError, match="-100%"):
+            optimize(model, objective.MaximizeGrowth(radius=0.05), [constraint.FullyInvested()])
+
+    def test_penalty(self) -> None:
+        """A penalty still subtracts: an L2 penalty spreads the weights further."""
+        model, _, _ = self._model()
+        fully = [constraint.FullyInvested()]
+        plain = _weights(optimize(model, objective.MaximizeGrowth(radius=0.02), fully))
+        penalised = _weights(optimize(model, objective.MaximizeGrowth(radius=0.02) - objective.L2Penalty(0.5), fully))
+        assert float(penalised @ penalised) < float(plain @ plain)

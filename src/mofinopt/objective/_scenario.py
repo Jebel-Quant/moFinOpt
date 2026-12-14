@@ -592,3 +592,79 @@ class MinimizeGini(Objective):
     def _expression(self, problem: Problem) -> mf.Expression:
         """Return the Gini bound, which the minimisation makes exact."""
         return _scenario_model(problem, "MinimizeGini")._gini(problem)
+
+
+@dataclass(frozen=True)
+class MaximizeGrowth(Objective):
+    """Maximise the expected log growth ``sum_s p_s log(1 + r_s' w)`` (Kelly's criterion).
+
+    The growth-optimal portfolio over the scenarios of a ``risk.ScenarioRiskModel``
+    (see its ``growth``): simple returns, ``w`` the fractions of wealth held. One
+    exponential cone per scenario, which also keeps the wealth ``1 + r_s' w`` of every
+    scenario of positive probability non-negative: no position that can be wiped out
+    is taken. With ``constraint.Cash`` the cash earns its rate in every scenario;
+    without it, wealth not invested earns nothing. Penalties subtracted with ``-`` are
+    in units of log return.
+
+    With ``radius > 0`` it maximises the worst expected log growth over every
+    distribution of log returns ``log(1 + r)`` within Wasserstein distance ``radius``
+    of the scenarios, distances in ``norm`` (``"l1"``, ``"linf"`` or ``"l2"``): the
+    Wasserstein-Kelly portfolio (Li 2023, arXiv:2302.13979), solved through its dual,
+    one exponential cone per scenario and asset. Wealth is then ``sum_i w_i (1 + r_i)``,
+    so it needs ``constraint.FullyInvested()`` (or ``Budget(1)``) and no
+    ``constraint.Cash``; the weights come out non-negative. With ``"linf"`` the worst
+    case shifts every log return down by ``radius``, so the portfolio is the nominal
+    one and the growth ``radius`` lower; ``"l1"`` and ``"l2"`` diversify.
+    """
+
+    radius: float = 0.0
+    norm: str = "l1"
+
+    def __post_init__(self) -> None:
+        """Require a non-negative radius and a known norm."""
+        _radius("MaximizeGrowth", self.radius)
+        _norm("MaximizeGrowth", self.norm)
+
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return the (worst-case) growth bound, which the maximisation makes exact."""
+        model = _scenario_model(problem, "MaximizeGrowth")
+        if self.radius == 0:
+            return model._growth(problem)
+        if problem.cash is not None or problem.budget_total != 1.0:
+            msg = (
+                "MaximizeGrowth with a radius needs constraint.FullyInvested() (or Budget(1)) and no "
+                "constraint.Cash: the worst case perturbs the log returns of fully invested weights"
+            )
+            raise ValueError(msg)
+        return model._robust_growth(problem, float(self.radius), self.norm)
+
+
+@dataclass(frozen=True)
+class MinimizeEntropicRisk(Objective):
+    """Minimise the entropic risk ``(1 / risk_aversion) log sum_s p_s exp(-risk_aversion r_s' w)``.
+
+    The certainty-equivalent loss under exponential utility, over the scenarios of a
+    ``risk.ScenarioRiskModel`` (see its ``entropic_risk``); minimising it maximises the
+    expected utility ``E[1 - exp(-risk_aversion r' w)]``. The risk aversion is fixed,
+    unlike in ``MinimizeEVaR``, which optimises its own. One exponential cone per
+    scenario. It weighs the mean and the tails together (about ``-mean + risk_aversion
+    * variance / 2`` for small risk), so it needs no ``Mean*`` variant; pair it with a
+    budget. Penalties added with ``+`` are in units of return.
+    """
+
+    risk_aversion: float = 1.0
+
+    def __post_init__(self) -> None:
+        """Require a positive, finite risk aversion."""
+        if not 0 < self.risk_aversion < math.inf:
+            msg = f"MinimizeEntropicRisk: risk_aversion must be positive and finite, got {self.risk_aversion!r}"
+            raise ValueError(msg)
+
+    def _maximizes(self) -> bool:
+        """The entropic risk is minimised."""
+        return False
+
+    def _expression(self, problem: Problem) -> mf.Expression:
+        """Return the entropic-risk bound, which the minimisation makes exact."""
+        model = _scenario_model(problem, "MinimizeEntropicRisk")
+        return model._entropic_risk(problem, float(self.risk_aversion))

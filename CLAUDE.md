@@ -63,6 +63,12 @@ src/mofinopt/      # the package (src layout)
                   #   robust_cvar(w, confidence, radius=, norm="l1"|"linf"|"l2") / max_robust_cvar / MinimizeRobustCVaR
                   #   (#150): worst CVaR over a Wasserstein ball, unbounded support, = cvar + radius ||w||_* / (1 - c)
                   #   (Esfahani & Kuhn 2018) via Problem.robust_cvar = Problem.cvar + Problem.dual_norm (cached per norm)
+                  #   entropic_risk(w, risk_aversion) ((1/d) log sum p exp(-d r'w), d fixed; numpy log-sum-exp) and
+                  #   max_entropic_risk via Problem.entropic_risk = Problem._log_moment with scale 1/d (the exp cones
+                  #   _entropic, i.e. EVaR/EDaR, shares with a free scale z; cached per d); growth(w) (sum p log(1 + r'w),
+                  #   -inf on ruin, no limit) via Problem.growth ((1 + r_s'w, 1, g_s) in Kexp per scenario, cached);
+                  #   both drop zero-probability scenarios and earn the cash rate through scenario_returns (#178).
+                  #   Wasserstein-Kelly (Li 2023): _robust_growth -> Problem.robust_growth on log1p(R), see objective
                   #   max_cvar is the one limit not bound to the optimised model (#181): on another model with the
                   #   same assets (any order) _scenarios_for reorders its columns and tags Problem.cvar's cache key
                   #   with @id(model), so each scenario set gets its own t, u; staticmethods average_cvar /
@@ -127,7 +133,10 @@ src/mofinopt/      # the package (src layout)
                   #   MinimizeMAD, MeanMAD, MinimizeAlphaShortfall,
                   #   MeanAlphaShortfall, MinimizeHuber, MinimizeMaxDrawdown, MinimizeAverageDrawdown,
                   #   MinimizeCDaR, MinimizeUlcerIndex, MinimizeEDaR, MinimizeWorstRealization,
-                  #   MinimizeLowerPartialMoment, MeanLowerPartialMoment, MinimizeGini need a ScenarioRiskModel (TypeError otherwise);
+                  #   MinimizeLowerPartialMoment, MeanLowerPartialMoment, MinimizeGini, MaximizeGrowth (Kelly; radius=/norm= the
+                  #   Wasserstein-Kelly dual of Li 2023 via Problem.robust_growth: v_s in the simplex, (w, v, e) exp cones,
+                  #   needs Budget(1) and no Cash; tests check it against a primal worst case),
+                  #   MinimizeEntropicRisk(risk_aversion) need a ScenarioRiskModel (TypeError otherwise);
                   #   MaximizeExpectedUtility (certainty equivalent -K(-d)/d) needs a GaussianMixture;
                   #   MinimizeEVaR takes either (dispatches to the model's _evar);
                   #   penalties L1Penalty, L2Penalty, TradingCost (flat rates, or convex tiers [(breakpoint, rate), ...]

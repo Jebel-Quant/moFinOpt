@@ -482,12 +482,23 @@ class ScenarioMixin(ProblemCore):
             """Create the log-wealth bounds ``g`` and their cones."""
             keep = probabilities > 0
             size = int(keep.sum())
-            g = self.model.variable(size, mf.Domain.unbounded())
             wealth = mf.Expr.add(mf.Expr.constTerm(size, 1.0), self.scenario_returns(returns[keep]))
-            self.model.constraint(mf.Expr.hstack(wealth, mf.Expr.constTerm(size, 1.0), g), mf.Domain.inPExpCone())
-            return mf.Expr.dot(probabilities[keep], g)
+            return self.expected_log(wealth, probabilities[keep])
 
         return self.cached("growth", build)
+
+    def expected_log(self, values: mf.Expression, probabilities: NDArray[np.float64]) -> mf.Expression:
+        """Scalar expression bounding ``sum_s p_s log(values_s)`` from below.
+
+        ``p' g`` with ``(values_s, 1, g_s) in Kexp``, so ``g_s <= log(values_s)``: one
+        exponential cone per entry, which also keeps every value non-negative. Maximised,
+        the bound is exact. Shared by :meth:`growth` and the scenario-tree log-wealth
+        objective; give only entries of positive probability.
+        """
+        size = probabilities.size
+        g = self.model.variable(size, mf.Domain.unbounded())
+        self.model.constraint(mf.Expr.hstack(values, mf.Expr.constTerm(size, 1.0), g), mf.Domain.inPExpCone())
+        return mf.Expr.dot(probabilities, g)
 
     def robust_growth(
         self, log_returns: NDArray[np.float64], probabilities: NDArray[np.float64], radius: float, norm: str

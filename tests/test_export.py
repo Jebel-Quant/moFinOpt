@@ -33,7 +33,9 @@ A = RNG.normal(size=(N, N))
 SIGMA = 0.04 * (A @ A.T / N + np.eye(N))
 MU = np.linspace(0.03, 0.12, N)
 X0 = np.full(N, 1.0 / N)
-SCENARIOS = RNG.multivariate_normal(MU, SIGMA, size=60)
+# Drawn through the Cholesky factor, not RNG.multivariate_normal: its SVD makes the draws
+# differ across platforms, which moved the entropic-risk cap below out of reach on Linux.
+SCENARIOS = MU + RNG.standard_normal((60, N)) @ np.linalg.cholesky(SIGMA).T
 B = RNG.normal(size=(N, 2))
 F = np.array([[0.04, 0.01], [0.01, 0.02]])
 D = np.full(N, 0.01)
@@ -209,7 +211,13 @@ CASES: dict[str, tuple[Any, Any, list[Any], dict[str, Any]]] = {
     "evar": (SCENARIO, objective.MinimizeEVaR(0.9), BUDGET, {}),
     "gini": (SCENARIO, objective.MinimizeGini(), BUDGET, {}),
     "growth-cash": (SCENARIO, objective.MaximizeGrowth(), [constraint.Cash(rate=0.01), *BUDGET], {}),
-    "wasserstein-kelly": (SCENARIO, objective.MaximizeGrowth(radius=0.05, norm="l2"), BUDGET, {}),
+    # The ball is on log returns, so every return must stay above -100%: a calmer copy.
+    "wasserstein-kelly": (
+        risk.ScenarioRiskModel(0.25 * SCENARIOS),
+        objective.MaximizeGrowth(radius=0.05, norm="l2"),
+        BUDGET,
+        {},
+    ),
     "entropic-risk": (
         SCENARIO,
         objective.MinimizeEntropicRisk(4.0) + objective.L1Penalty(0.001, target=X0),
@@ -219,7 +227,7 @@ CASES: dict[str, tuple[Any, Any, list[Any], dict[str, Any]]] = {
     "growth-entropic-limit": (
         SCENARIO,
         objective.MaximizeGrowth(),
-        [*BUDGET, SCENARIO.max_entropic_risk(-0.073, 2.0)],
+        [*BUDGET, SCENARIO.max_entropic_risk(-0.058, 2.0)],
         {},
     ),
     "custom": (

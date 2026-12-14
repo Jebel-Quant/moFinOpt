@@ -5,6 +5,19 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com),
 and entries are generated from [Conventional Commits](https://www.conventionalcommits.org).
 
+## [0.5.0] - 2026-12-14
+
+### New Features
+- Export a problem as a MOSEK Fusion script (to_fusion) (#175) (#176)
+
+### Documentation
+- Restructure the README, add a user guide, publish the books on the docs site (#169)
+
+### Maintenance
+- Split objective.py into an objective package (#170) (#172)
+- Split _problem.py into ProblemCore and mixins (#171) (#173)
+- Update rhiza to v1.15.2 (#174)
+
 ## [0.4.1] - 2026-12-11
 
 ### Maintenance

@@ -48,6 +48,12 @@ return scenarios. Each measure below has a matching `max_*` limit (for example
 
 `target=None` means the portfolio's own mean.
 
+Risk limits are bound to the model being optimised, with one exception: `max_cvar`
+caps the CVaR on its own scenarios whichever model is optimised, as long as the assets
+match. `ScenarioRiskModel.max_average_cvar(models, limit, confidence, coefficients=None)`
+caps `sum_k c_k CVaR_k` over several scenario sets (`average_cvar` evaluates it); see
+[CVaR on stressed scenario sets](#cvar-on-stressed-scenario-sets).
+
 ### Gaussian mixtures
 
 `GaussianMixture(probabilities, means, covariances, assets=...)` models returns as a
@@ -117,6 +123,8 @@ True
   The `Mean*` variants (`MeanCVaR`, `MeanMAD`, `MeanSemiDeviation`, ...) trade the
   measure against expected return.
 - **Utility:** `MaximizeExpectedUtility(risk_aversion=1)` with a `GaussianMixture`.
+- **Your own:** `Custom(function, sense="maximize")` optimises a MOSEK Fusion
+  expression you build (see [below](#custom-objectives-mosek-fusion)).
 
 **Penalties and costs** are subtracted from a maximised objective or added to a
 minimised one: `MeanVariance(mu, 2) - TradingCost(0.001)`, `MinimizeRisk() +
@@ -260,6 +268,39 @@ optimum. `terminal_weights=` fixes the last period's portfolio (a benchmark, or 
 zeros to plan a liquidation). `constraint.SelfFinancing` isn't supported across
 periods.
 
+### CVaR on stressed scenario sets
+
+Basel III caps a market-risk charge built from CVaRs on many stressed scenario sets:
+the CVaR on one set, and a multiple of the average over the others (Wen et al. 2013,
+*Asset Allocation under the Basel Accord Risk Measures*). Each is a Rockafellar-Uryasev
+LP on its own scenarios. A scenario model's `max_cvar` caps a portfolio optimised under
+any risk model with the same assets, here the covariance model, and
+`ScenarioRiskModel.max_average_cvar` caps a weighted sum of CVaRs (`coefficients=`,
+`1/K` each by default; Basel's `l/60` per set):
+
+```pycon
+>>> import numpy as np
+>>> rng = np.random.default_rng(0)
+>>> crash = np.array([-0.06, -0.02, -0.04, -0.01])
+>>> stressed = [
+...     risk.ScenarioRiskModel(scale * rng.multivariate_normal(crash, covariance, size=250), assets=assets)
+...     for scale in (1.0, 1.2, 1.4)
+... ]
+>>> charge = [
+...     stressed[0].max_cvar(0.28, confidence=0.975),
+...     risk.ScenarioRiskModel.max_average_cvar(stressed[1:], 0.40, confidence=0.975),
+... ]
+>>> capped = optimize(risk_model, objective.MeanVariance(expected_returns, 4.0), [*long_only, *charge])
+>>> {asset: round(weight, 2) for asset, weight in capped.weights.items()}
+{'AAA': 0.31, 'BBB': 0.09, 'CCC': 0.18, 'DDD': 0.42}
+>>> round(risk.ScenarioRiskModel.average_cvar(stressed[1:], capped.weights, confidence=0.975), 3)
+0.4
+
+```
+
+The other scenario limits (`max_mad`, `max_evar`, ...) still refuse a model other than
+the one being optimised, as do the covariance limits.
+
 ### Custom constraints (MOSEK Fusion)
 
 For a constraint moFinOpt doesn't offer, `constraint.Custom(function)` hands you the
@@ -284,6 +325,37 @@ order. Here a floor on the average ESG score raises it from 0.54 to 0.65:
 
 The function runs once per model, so with `frontier` every point satisfies it. Add
 constraints and variables only; don't solve the model or set its objective.
+
+### Custom objectives (MOSEK Fusion)
+
+`objective.Custom(function, sense="maximize")` is the same idea for the objective.
+`function` gets the same context, may add variables and constraints, and returns a
+scalar Fusion expression to maximise (or minimise, with `sense="minimize"`). Here the
+expected log growth `sum_s p_s log(1 + r_s'w)` (the Kelly portfolio), one exponential
+cone per scenario. A stock that returns 5% on average and a bond that returns 2%:
+`MaximizeReturn` puts everything in the stock, the growth-optimal portfolio about 72%.
+
+```pycon
+>>> import numpy as np
+>>> returns = np.array([[0.30, 0.02], [-0.25, 0.02], [0.10, 0.02], [-0.10, 0.02]])
+>>> p = np.array([0.3, 0.2, 0.3, 0.2])
+>>> scenarios = risk.ScenarioRiskModel(returns, probabilities=p, assets=["stock", "bond"])
+>>> def log_growth(context):
+...     n = len(returns)
+...     t = context.model.variable(n)
+...     wealth = mf.Expr.add(mf.Expr.constTerm(n, 1.0), mf.Expr.mul(mf.Matrix.dense(returns), context.weights))
+...     context.model.constraint(mf.Expr.hstack(wealth, mf.Expr.constTerm(n, 1.0), t), mf.Domain.inPExpCone())
+...     return mf.Expr.dot(p, t)
+>>> kelly = optimize(scenarios, objective.Custom(log_growth), long_only)
+>>> round(kelly.weights["stock"], 2)
+0.72
+
+```
+
+Penalties combine as usual (`objective.Custom(log_growth) - objective.L1Penalty(0.01)`).
+`frontier` takes a `Custom` objective with `max_volatilities=`, and
+`multiperiod.Period` runs the function once per period, on that period's weights. Pass
+`expected_returns=` to have the result report `mu'w`; it doesn't enter the objective.
 
 ### Exporting to MOSEK Fusion
 
@@ -342,7 +414,7 @@ The script holds the model and nothing else that `optimize` computes around the
 solve. It doesn't diagnose infeasibility, re-solve with presolve off, report
 statistics, or return `constraint.SelfFinancing`'s cost overpayment to cash. Ratio
 objectives (`MaximizeSharpe`, `MaximizeDiversification`) read back `y / z`. A
-`constraint.Custom` shows up as the Fusion calls its function made. `frontier`,
+`constraint.Custom` or `objective.Custom` shows up as the Fusion calls its function made. `frontier`,
 `risk_budgeting` and `multiperiod.optimize` have no export yet.
 
 ## Cone-level functions

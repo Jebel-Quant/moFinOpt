@@ -575,7 +575,8 @@ def to_fusion(
     script does not diagnose infeasibility, re-solve with presolve off (#129), report
     statistics or settle ``constraint.SelfFinancing``'s cost overpayment; ratio
     objectives (``MaximizeSharpe``, ``MaximizeDiversification``) get their ``y / z``
-    rescaling. ``constraint.Custom`` appears as the Fusion calls its function made.
+    rescaling. ``constraint.Custom`` and ``objective.Custom`` appear as the Fusion calls
+    their functions made.
 
     Args:
         risk_model: A model from :mod:`mofinopt.risk`.

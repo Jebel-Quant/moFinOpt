@@ -92,12 +92,22 @@ def test_companion_snippets_export(name: str, monkeypatch: pytest.MonkeyPatch, m
 SAMPLE = risk.SampleCovariance(SIGMA)
 SCENARIO = risk.ScenarioRiskModel(SCENARIOS)
 FACTOR = risk.FactorRiskModel(B, F, D)
+STRESSED = [risk.ScenarioRiskModel(SCENARIOS * scale - 0.05) for scale in (1.5, 2.0)]
 BUDGET = [constraint.FullyInvested(), constraint.LongOnly()]
 
 
 def _custom(ctx: Any) -> None:
     """A user's Fusion row: the first two weights sum to at most 0.3."""
     ctx.model.constraint(mf.Expr.add(ctx.weights.index(0), ctx.weights.index(1)), mf.Domain.lessThan(0.3))
+
+
+def _log_growth(ctx: Any) -> Any:
+    """A user's objective: the mean log growth over the scenarios, one exponential cone each."""
+    n = len(SCENARIOS)
+    t = ctx.model.variable(n)
+    wealth = mf.Expr.add(mf.Expr.constTerm(n, 1.0), mf.Expr.mul(mf.Matrix.dense(SCENARIOS), ctx.weights))
+    ctx.model.constraint(mf.Expr.hstack(wealth, mf.Expr.constTerm(n, 1.0), t), mf.Domain.inPExpCone())
+    return mf.Expr.mul(1.0 / n, mf.Expr.sum(t))
 
 
 CASES: dict[str, tuple[Any, Any, list[Any], dict[str, Any]]] = {
@@ -186,6 +196,16 @@ CASES: dict[str, tuple[Any, Any, list[Any], dict[str, Any]]] = {
         [*BUDGET, SCENARIO.max_drawdown(0.6)],
         {},
     ),
+    "foreign-cvar-sets": (
+        SAMPLE,
+        objective.MaximizeReturn(MU),
+        [
+            *BUDGET,
+            STRESSED[0].max_cvar(0.3, confidence=0.9),
+            risk.ScenarioRiskModel.max_average_cvar(STRESSED, 0.35, confidence=0.9, coefficients=[0.5, 0.6]),
+        ],
+        {},
+    ),
     "evar": (SCENARIO, objective.MinimizeEVaR(0.9), BUDGET, {}),
     "gini": (SCENARIO, objective.MinimizeGini(), BUDGET, {}),
     "custom": (
@@ -194,6 +214,7 @@ CASES: dict[str, tuple[Any, Any, list[Any], dict[str, Any]]] = {
         [*BUDGET, constraint.Custom(_custom), constraint.PositionBounds(upper=0.5)],
         {},
     ),
+    "custom-objective": (SCENARIO, objective.Custom(_log_growth) - objective.L2Penalty(0.01), BUDGET, {}),
 }
 
 

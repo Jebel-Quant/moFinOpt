@@ -70,7 +70,8 @@ class Period:
         risk_model: The period's risk model; every period must have the same assets.
         objective: The period's objective. All periods are maximised, or all minimised.
         constraints: The period's holding and trading constraints, or risk limits made
-            by ``risk_model``. ``constraint.SelfFinancing`` is not supported: charge
+            by ``risk_model`` (CVaR caps may come from any scenario model with the same
+            assets). ``constraint.SelfFinancing`` is not supported: charge
             costs in the objective (the cookbook's simplification, section 11.1.4).
 
     """

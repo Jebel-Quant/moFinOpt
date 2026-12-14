@@ -63,6 +63,11 @@ src/mofinopt/      # the package (src layout)
                   #   robust_cvar(w, confidence, radius=, norm="l1"|"linf"|"l2") / max_robust_cvar / MinimizeRobustCVaR
                   #   (#150): worst CVaR over a Wasserstein ball, unbounded support, = cvar + radius ||w||_* / (1 - c)
                   #   (Esfahani & Kuhn 2018) via Problem.robust_cvar = Problem.cvar + Problem.dual_norm (cached per norm)
+                  #   max_cvar is the one limit not bound to the optimised model (#181): on another model with the
+                  #   same assets (any order) _scenarios_for reorders its columns and tags Problem.cvar's cache key
+                  #   with @id(model), so each scenario set gets its own t, u; staticmethods average_cvar /
+                  #   max_average_cvar(models, limit, confidence, coefficients=None) cap sum_k c_k CVaR_k in one row
+                  #   (Basel III stressed charge, Wen et al. 2013); the other limits still refuse a foreign model
                   #   GaussianMixture (K regimes p_k, mu_k, S_k; covariance = mixture covariance) adds
                   #   certainty_equivalent, evar (golden-section in log t) and max_evar via Problem.mixture_cgf /
                   #   mixture_evar (exp + rotated cones per component; ch. 8.3; 8.34 needs the perspective (q, t, G'w))
@@ -98,7 +103,10 @@ src/mofinopt/      # the package (src layout)
                   #   min sum q log(q/p) via _problem.relative_entropy (exp cones, own Fusion model), views are View
                   #   objects (mean_view / variance_view / probability_view) or (coefficients, relation, value) rows,
                   #   Newton polish on the binding views' dual; infeasible -> ValueError naming a deletion-filter
-                  #   minimal conflict -> PosteriorScenarios (ScenarioRiskModel + .prior_probabilities, .relative_entropy)
+                  #   minimal conflict -> PosteriorScenarios (ScenarioRiskModel + .prior_probabilities, .relative_entropy,
+                  #   .view_multipliers (#182): lambda per view, q_s ∝ p_s exp(a_s' lambda) on p_s > 0, 0 for slack
+                  #   views; Newton's lambda, else the least-squares fit of log(q/p) when the polish fails; None if
+                  #   the solver's q has a zero; empty without views)
   objective/      # a package (#170): _base (Objective, Penalty, _Ratio, Penalized), _penalty (penalties and costs),
                   #   _return_risk (return / risk / tracking objectives, MaximizeExpectedUtility), _ratio (MaximizeSharpe,
                   #   MaximizeDiversification), _scenario (the ScenarioRiskModel objectives); __init__ re-exports the
@@ -126,6 +134,8 @@ src/mofinopt/      # the package (src layout)
                   #   as the max of affine pieces via Problem.max_affine; Modeling Cookbook 2.2.1), FixedTradingCost (Problem.trade_indicator binaries,
                   #   like MaxTrades), MarketImpact (power cone) combine as
                   #   `objective - penalty` (maximised) / `objective + penalty` (minimised) into Penalized
+                  #   Custom(function, sense=, expected_returns=) (#179, _custom): function(FusionContext) returns a
+                  #   scalar Fusion expression; FusionContext lives in _constraint (objective can't import constraint)
   constraint.py   # LongOnly, FullyInvested, Budget, CashNeutral, MaxLeverage (opt. margins), PositionBounds,
                   #   GroupLimits, MaxTopHoldings, MaxConcentration, MaxTurnover, MinReturn (mu'w >= target, opt. uncertainty=),
                   #   BetaBounds (beta'w; ch. 7.3), LinearConstraints(A, lower, upper, names, assets) (#180: k x n rows
@@ -259,7 +269,7 @@ examples/         # compare_factor_formulations.py: size + timing of both factor
 - Users write `risk.X(...)`, `objective.X(...)` and `constraint.X(...)`. Only the modules are exported from `mofinopt`, not their individual names.
 - Cones live **only** in the `_problem` package and in each `RiskModel._risk_vector`. That's for the library's own code: users write Fusion only through `constraint.Custom`, whose `FusionContext` is the one public view of the model being built. A new risk model implements `covariance()` and `_risk_vector(problem)` and nothing else.
 - Constraint and objective names are CapWords but are called like functions. They're frozen dataclasses because the template's ruff enables N802. Validate arguments in `__post_init__`, so mistakes fail at the call site.
-- Risk-related limits are methods on the risk model, bound to it; `optimize` refuses a limit made by a different model.
+- Risk-related limits are methods on the risk model, bound to it; `optimize` refuses a limit made by a different model. The exception is `ScenarioRiskModel.max_cvar` (and `max_average_cvar`), which caps the CVaR on its own scenarios under any optimised model with the same assets (#181).
 - No pandas in `src/`: it isn't a runtime dependency (it's in the `dev` group for the notebooks). Matrices are arrays, labelled by `assets=`/`factors=` (default `0..n-1`, stored as tuples). Per-asset vectors are a `Mapping` (anything with `keys()`, so a `pd.Series` works too), aligned by label with an exact asset match required, or a positional array. Use `_problem.align`. Results (`weights`, `factor_exposures`) are plain `{label: float}` dicts in model order.
 - `examples/long_only_markowitz.py` and `examples/cash_neutral_factor.py` rebuild the cone-level functions with this API. `tests/test_api_equivalence.py` keeps them identical.
 - README `pycon` blocks run as doctests in rhiza's `rhiza-test` job (`test_readme_pycon_transcripts_hold`), so that job is on the license allow-list. Keep printed numbers rounded well away from rounding boundaries.

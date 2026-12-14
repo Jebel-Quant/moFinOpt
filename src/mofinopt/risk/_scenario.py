@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Hashable, Iterable
+from collections.abc import Hashable, Iterable, Sequence
 from typing import TYPE_CHECKING, cast
 
 import mosek.fusion as mf
@@ -192,8 +192,52 @@ class ScenarioRiskModel(RiskModel):
         return _tail_mean(-(self._scenarios @ self._weights(weights)), self._probabilities, level)
 
     def max_cvar(self, limit: float, confidence: float = 0.95) -> Constraint:
-        """Constraint: the portfolio's CVaR (see :meth:`cvar`) is at most ``limit`` (Cookbook, eq. 8.15)."""
+        """Constraint: the portfolio's CVaR (see :meth:`cvar`) is at most ``limit`` (Cookbook, eq. 8.15).
+
+        Unlike the other limits, it may cap a portfolio optimised under a different risk
+        model, as long as that model has the same assets (in any order): the rows are
+        built on this model's own scenarios. So one problem can cap the CVaR on several
+        scenario sets, say stressed periods, while its objective uses another model (#181).
+        """
         return _MaxCVaR(self, limit, confidence)
+
+    @staticmethod
+    def average_cvar(
+        models: Sequence[ScenarioRiskModel],
+        weights: Vector,
+        confidence: float = 0.95,
+        coefficients: ArrayLike | None = None,
+    ) -> float:
+        """Weighted sum ``sum_k c_k CVaR_k(w)`` of the CVaRs (see :meth:`cvar`) on several scenario sets.
+
+        ``coefficients`` ``c_k`` are non-negative, ``1 / K`` each if omitted (the plain
+        average); they need not add up to one. Basel III's stressed market-risk term
+        ``(l / 60) sum_s CVaR_s`` takes ``l / 60`` each.
+
+        >>> from mofinopt import risk
+        >>> calm = risk.ScenarioRiskModel([[0.01, 0.02], [0.00, -0.01]])
+        >>> stressed = risk.ScenarioRiskModel([[-0.05, 0.01], [0.02, -0.04]])
+        >>> round(risk.ScenarioRiskModel.average_cvar([calm, stressed], [0.5, 0.5], confidence=0.5), 4)
+        0.0125
+        """
+        level = _confidence("average_cvar", confidence)
+        sets, c = _scenario_sets("average_cvar", models, coefficients)
+        return float(sum(ck * model.cvar(weights, level) for model, ck in zip(sets, c, strict=True)))
+
+    @staticmethod
+    def max_average_cvar(
+        models: Sequence[ScenarioRiskModel],
+        limit: float,
+        confidence: float = 0.95,
+        coefficients: ArrayLike | None = None,
+    ) -> Constraint:
+        """Constraint: :meth:`average_cvar` over ``models`` is at most ``limit``.
+
+        One Rockafellar-Uryasev LP per scenario set, summed into a single limit row. Like
+        :meth:`max_cvar`, it works with any optimised risk model whose assets match the
+        sets' (Wen et al. 2013, *Asset Allocation under the Basel Accord Risk Measures*).
+        """
+        return _MaxAverageCVaR(models, limit, confidence, coefficients)
 
     def semi_deviation(self, weights: Vector, target: float | None = None) -> float:
         """Downside deviation ``sqrt(sum_k p_k max(tau - r_k' w, 0)^2)`` (Cookbook, section 8.1.2).
@@ -353,9 +397,33 @@ class ScenarioRiskModel(RiskModel):
         """Upper bound on the worst-case CVaR: the CVaR bound plus the scaled dual norm of the weights."""
         return problem.robust_cvar(self._scenarios, self._probabilities, confidence, radius, norm)
 
-    def _cvar(self, problem: Problem, confidence: float) -> mf.Expression:
-        """Upper bound on the CVaR at ``confidence`` (Rockafellar-Uryasev), built once per level."""
-        return problem.cvar(self._scenarios, self._probabilities, confidence)
+    def _cvar(self, problem: Problem, confidence: float, who: str = "max_cvar") -> mf.Expression:
+        """Upper bound on the CVaR at ``confidence`` (Rockafellar-Uryasev), built once per level and model.
+
+        On a problem optimising another model, the rows use this model's scenarios
+        (columns in the problem's asset order) and variables of their own.
+        """
+        scenarios, source = self._scenarios_for(problem, who)
+        return problem.cvar(scenarios, self._probabilities, confidence, source=source)
+
+    def _scenarios_for(self, problem: Problem, who: str) -> tuple[NDArray[np.float64], str]:
+        """The scenarios with columns in ``problem``'s asset order, and a cache tag for :meth:`Problem.cvar`.
+
+        The optimised model's own scenarios have the empty tag, so its objectives and
+        limits share variables; another model gets a tag of its own, and must have the
+        same assets as the problem (``ValueError`` naming ``who`` otherwise).
+        """
+        if problem.risk_model is self:
+            return self._scenarios, ""
+        if len(self._assets) != len(problem.assets) or set(self._assets) != set(problem.assets):
+            msg = (
+                f"{who}: the scenario model's assets must match the optimised model's "
+                f"({len(self._assets)} vs {len(problem.assets)} assets, or different labels)"
+            )
+            raise ValueError(msg)
+        position = {asset: i for i, asset in enumerate(self._assets)}
+        order = [position[asset] for asset in problem.assets]
+        return self._scenarios[:, order], f"@{id(self)}"
 
     def _portfolio_returns(self, weights: Vector) -> NDArray[np.float64]:
         """The portfolio return ``r_s' w`` in every scenario."""
@@ -908,10 +976,63 @@ class _MaxCVaR(_MaxVolatility):
         return f"ScenarioRiskModel.max_cvar({self.limit!r}, confidence={self.confidence!r})"
 
     def _apply(self, problem: Problem) -> None:
-        """Cap the CVaR bound; refuse a limit made by a different model."""
-        self._check_model(problem)
+        """Cap the CVaR bound on the model's own scenarios, whichever model is optimised (assets must match)."""
         cvar = cast("ScenarioRiskModel", self.model)._cvar(problem, self.confidence)
         problem.limit(cvar, mf.Domain.lessThan(self.limit), "upper")
+
+
+def _scenario_sets(
+    name: str, models: Sequence[ScenarioRiskModel], coefficients: ArrayLike | None
+) -> tuple[tuple[ScenarioRiskModel, ...], NDArray[np.float64]]:
+    """Check the scenario sets and their coefficients (``1 / K`` each by default); the sets share assets."""
+    sets = tuple(models)
+    if not sets or not all(isinstance(model, ScenarioRiskModel) for model in sets):
+        msg = f"{name}: models must be a non-empty sequence of ScenarioRiskModel"
+        raise TypeError(msg)
+    first = sets[0].assets
+    if any(len(model.assets) != len(first) or set(model.assets) != set(first) for model in sets[1:]):
+        msg = f"{name}: every scenario model must have the same assets"
+        raise ValueError(msg)
+    if coefficients is None:
+        return sets, np.full(len(sets), 1.0 / len(sets))
+    c = np.asarray(coefficients, dtype=np.float64)
+    if c.shape != (len(sets),):
+        msg = f"{name}: coefficients must have one entry per model ({len(sets)}), got shape {c.shape}"
+        raise ValueError(msg)
+    if not (np.isfinite(c).all() and (c >= 0).all() and c.sum() > 0):
+        msg = f"{name}: coefficients must be finite, non-negative and not all zero"
+        raise ValueError(msg)
+    return sets, c
+
+
+class _MaxAverageCVaR(Constraint):
+    """``sum_k c_k CVaR_k <= limit`` over several scenario sets, for any optimised model with their assets."""
+
+    def __init__(
+        self, models: Sequence[ScenarioRiskModel], limit: float, confidence: float, coefficients: ArrayLike | None
+    ) -> None:
+        """Require scenario sets with shared assets, a finite limit, a confidence level and valid coefficients."""
+        self.models, self.coefficients = _scenario_sets("max_average_cvar", models, coefficients)
+        if not np.isfinite(limit):
+            msg = "max_average_cvar: limit must be finite"
+            raise ValueError(msg)
+        self.limit = float(limit)
+        self.confidence = _confidence("max_average_cvar", confidence)
+
+    def __repr__(self) -> str:
+        """Read like the call that made it, the models shortened to their count."""
+        return (
+            f"ScenarioRiskModel.max_average_cvar(<{len(self.models)} models>, {self.limit!r}, "
+            f"confidence={self.confidence!r})"
+        )
+
+    def _apply(self, problem: Problem) -> None:
+        """Cap the weighted sum of the sets' CVaR bounds in one row; each set has its own variables."""
+        terms = [
+            mf.Expr.mul(float(c), model._cvar(problem, self.confidence, "max_average_cvar"))
+            for model, c in zip(self.models, self.coefficients, strict=True)
+        ]
+        problem.limit(mf.Expr.add(terms), mf.Domain.lessThan(self.limit), "upper")
 
 
 class _MaxSemiDeviation(_MaxVolatility):

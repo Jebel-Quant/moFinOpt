@@ -164,7 +164,8 @@ def _rows(views: Sequence[View], scenarios: NDArray[np.float64], assets: Labels)
 class PosteriorScenarios(ScenarioRiskModel):
     """A :class:`~mofinopt.risk.ScenarioRiskModel` whose probabilities come from :func:`entropy_pooling`.
 
-    It is a scenario model like any other; it also keeps the prior it was pooled from.
+    It is a scenario model like any other; it also keeps the prior it was pooled from
+    and the views' Lagrange multipliers (:attr:`view_multipliers`).
     """
 
     def __init__(
@@ -173,10 +174,12 @@ class PosteriorScenarios(ScenarioRiskModel):
         probabilities: NDArray[np.float64],
         assets: Labels,
         prior: NDArray[np.float64],
+        multipliers: NDArray[np.float64] | None = None,
     ) -> None:
-        """Store the posterior model and its prior."""
+        """Store the posterior model, its prior and the views' multipliers."""
         super().__init__(scenarios, probabilities, assets)
         self._prior = prior
+        self._multipliers = multipliers
 
     @property
     def prior_probabilities(self) -> NDArray[np.float64]:
@@ -189,6 +192,29 @@ class PosteriorScenarios(ScenarioRiskModel):
         q = self._probabilities
         used = q > 0
         return float(q[used] @ np.log(q[used] / self._prior[used]))
+
+    @property
+    def view_multipliers(self) -> NDArray[np.float64] | None:
+        """The views' Lagrange multipliers ``lambda``, one per view in the order given (a copy).
+
+        They tilt the prior into the posterior: ``q_s ∝ p_s exp(sum_k lambda_k a_{k,s})``,
+        ``a_k`` the coefficients of view ``k``, i.e. ``log(q_s / p_s) = a_s' lambda + c``
+        for every scenario with positive prior (a scenario with zero prior has ``q_s = 0``,
+        which the identity also gives). A slack view gets ``0.0``. At the optimum a binding
+        ``>=`` view has a multiplier ``>= 0``, a binding ``<=`` view one ``<= 0`` and an
+        equality view either sign; the signs are computed, not clipped. With every
+        asset's mean excess return viewed ``== 0`` they are the ``theta`` of the
+        minimum-entropy SDF ``M_s ∝ exp(theta' R_s)`` (Ghosh, Julliard and Taylor 2016).
+
+        When the Newton polish converges (the usual case) the identity holds to rounding.
+        When it does not, or would push a slack view across its bound, the posterior is
+        the solver's and the multipliers are the least-squares fit of ``log(q / p)`` on
+        the binding views' coefficients, so the identity holds only to the solver's
+        accuracy. ``None`` when the solver's posterior gives a scenario with positive
+        prior zero probability, so there is no logarithm to fit. Without views it is
+        empty.
+        """
+        return None if self._multipliers is None else self._multipliers.copy()
 
 
 def _prior(prior_probabilities: ArrayLike | None, t: int) -> NDArray[np.float64]:
@@ -222,15 +248,18 @@ def _solve(prior: NDArray[np.float64], rows: NDArray[np.float64], views: Sequenc
 
 def _newton(
     a: NDArray[np.float64], b: NDArray[np.float64], prior: NDArray[np.float64], lam: NDArray[np.float64]
-) -> NDArray[np.float64] | None:
-    """The tilted prior ``q ∝ p exp(a' lambda)`` with ``a q = b`` to :data:`_POLISH_TOLERANCE`, or ``None``."""
+) -> tuple[NDArray[np.float64], NDArray[np.float64]] | None:
+    """The tilted prior ``q ∝ p exp(a' lambda)`` with ``a q = b`` to :data:`_POLISH_TOLERANCE`, and ``lambda``.
+
+    ``None`` if Newton's method does not get there in :data:`_POLISH_STEPS` steps.
+    """
     for _ in range(_POLISH_STEPS + 1):
         logits = np.log(prior) + a.T @ lam
         trial = np.exp(logits - logits.max())
         trial /= trial.sum()
         residual = a @ trial - b
         if np.abs(residual).max(initial=0.0) <= _POLISH_TOLERANCE:
-            return trial
+            return trial, lam
         mean = a @ trial
         jacobian = (a * trial) @ a.T - np.outer(mean, mean)
         lam = lam - np.linalg.lstsq(jacobian, residual, rcond=None)[0]
@@ -249,25 +278,32 @@ def _holds(q: NDArray[np.float64], rows: NDArray[np.float64], views: Sequence[Vi
 
 def _polish(
     q: NDArray[np.float64], prior: NDArray[np.float64], rows: NDArray[np.float64], views: Sequence[View]
-) -> NDArray[np.float64]:
+) -> tuple[NDArray[np.float64], NDArray[np.float64] | None]:
     """Newton steps on the dual of the binding views, so they hold to machine precision.
 
     The posterior has the form ``q_s ∝ p_s exp(a_s' lambda)`` over the binding views
     (Meucci 2008, eq. 13); with none binding it is the prior. Starting from a
     least-squares fit of ``log(q / p)``, Newton's method on ``A q(lambda) = b`` sharpens
     the solver's interior-point answer. If it does not converge, or moves a slack view
-    across its bound, ``q`` is kept.
+    across its bound, ``q`` is kept with the least-squares ``lambda``. Returns the
+    posterior and one multiplier per view (``0`` for slack ones), or ``None`` for them
+    when ``q`` has a zero and so no logarithm.
     """
     if (q <= 0).any():
-        return q
+        return q, None
     gaps = np.abs(rows @ q - np.array([view.value for view in views]))
     binding = [i for i, view in enumerate(views) if view.relation == "==" or gaps[i] <= 1e-7]
     a = rows[binding]
     b = np.array([views[i].value for i in binding])
     design = np.column_stack([a.T, np.ones(q.size)])
     lam = np.linalg.lstsq(design, np.log(q / prior), rcond=None)[0][:-1]
-    trial = _newton(a, b, prior, lam)
-    return trial if trial is not None and _holds(trial, rows, views) else q
+    multipliers = np.zeros(len(views))
+    found = _newton(a, b, prior, lam)
+    if found is not None and _holds(found[0], rows, views):
+        multipliers[binding] = found[1]
+        return found[0], multipliers
+    multipliers[binding] = lam
+    return q, multipliers
 
 
 def _conflicting(prior: NDArray[np.float64], rows: NDArray[np.float64], views: Sequence[View]) -> list[int]:
@@ -310,7 +346,8 @@ def entropy_pooling(
     Returns:
         A :class:`PosteriorScenarios`, a ``risk.ScenarioRiskModel`` on the same
         scenarios with probabilities ``q``, which also carries
-        ``.prior_probabilities`` and ``.relative_entropy``.
+        ``.prior_probabilities``, ``.relative_entropy`` and ``.view_multipliers``
+        (``q_s ∝ p_s exp(sum_k lambda_k a_{k,s})``).
 
     Raises:
         ValueError: If no probabilities satisfy the views together; the message names a
@@ -336,14 +373,15 @@ def entropy_pooling(
     used = prior > 0
     rows = _rows(given, r, names)[:, used]
     posterior = np.zeros_like(prior)
+    multipliers: NDArray[np.float64] | None = np.zeros(0)
     if given:
         q = _solve(prior[used], rows, given)
         if q is None:
             conflict = _conflicting(prior[used], rows, given)
             msg = f"entropy_pooling: no probabilities satisfy these views together: {[given[i] for i in conflict]}"
             raise ValueError(msg)
-        posterior[used] = _polish(q, prior[used], rows, given)
+        posterior[used], multipliers = _polish(q, prior[used], rows, given)
         posterior /= posterior.sum()
     else:
         posterior = prior
-    return PosteriorScenarios(r, posterior, names, prior)
+    return PosteriorScenarios(r, posterior, names, prior, multipliers)

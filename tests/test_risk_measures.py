@@ -196,11 +196,11 @@ class TestOptimize:
         np.testing.assert_allclose(list(result.weights.values()), list(reference.weights.values()), atol=1e-4)
 
     def test_cvar_needs_scenario_model(self):
-        """CVaR objectives refuse a covariance-only model; a limit refuses a different model."""
+        """CVaR objectives refuse a covariance-only model; a non-CVaR limit refuses a different model."""
         with pytest.raises(TypeError, match="ScenarioRiskModel"):
             optimize(risk.SampleCovariance(np.eye(2)), objective.MinimizeCVaR(), LONG_ONLY)
         with pytest.raises(TypeError, match="ScenarioRiskModel"):
             optimize(risk.SampleCovariance(np.eye(2)), objective.MeanCVaR([0.0, 0.0]), LONG_ONLY)
         other = risk.ScenarioRiskModel(_scenarios())
         with pytest.raises(ValueError, match="different risk model"):
-            optimize(risk.ScenarioRiskModel(_scenarios()), objective.MinimizeCVaR(), [*LONG_ONLY, other.max_cvar(0.1)])
+            optimize(risk.ScenarioRiskModel(_scenarios()), objective.MinimizeCVaR(), [*LONG_ONLY, other.max_mad(0.1)])

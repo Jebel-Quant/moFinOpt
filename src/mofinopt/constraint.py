@@ -27,7 +27,7 @@ import mosek.fusion as mf
 import numpy as np
 
 from mofinopt._bounds import Bound, bounded, check_bound, check_non_negative
-from mofinopt._constraint import Constraint
+from mofinopt._constraint import Constraint, FusionContext
 from mofinopt._problem import align, as_dict, is_mapping
 from mofinopt.objective import FixedTradingCost, MarketImpact, TradingCost
 from mofinopt.uncertainty import _check_uncertainty, _repr, _worst_case_return
@@ -851,46 +851,6 @@ class GrossExposure(Constraint):
         bounded(problem, gross, limits)
 
 
-class FusionContext:
-    """The MOSEK Fusion model being built, as handed to a :class:`Custom` function.
-
-    It is only valid during that call: the model is disposed once it is solved.
-    """
-
-    def __init__(self, problem: Problem) -> None:
-        """Wrap the internal problem; only the members below are public."""
-        self._problem = problem
-
-    @property
-    def model(self) -> mf.Model:
-        """The ``mosek.fusion.Model``; add constraints and variables to it."""
-        return self._problem.model
-
-    @property
-    def weights(self) -> mf.Variable:
-        """The weights variable: one entry per asset, in :attr:`assets` order."""
-        return self._problem.weights
-
-    @property
-    def assets(self) -> tuple[Hashable, ...]:
-        """The asset labels, in the order of :attr:`weights`."""
-        return self._problem.assets
-
-    @property
-    def cash(self) -> mf.Variable | None:
-        """The cash position (a one-entry variable) if :class:`Cash` is in the list, else ``None``."""
-        return self._problem.cash
-
-    @property
-    def initial_weights(self) -> NDArray[np.float64] | None:
-        """The current holdings passed as ``initial_weights=``, in :attr:`assets` order; else ``None``."""
-        return None if self._problem.initial is None else self._problem.initial.copy()
-
-    def align(self, values: Vector, name: str = "values") -> NDArray[np.float64]:
-        """Per-asset ``values`` (a mapping by label, every asset required, or an array) in :attr:`assets` order."""
-        return self._problem.align(values, name)
-
-
 @dataclass(frozen=True)
 class Custom(Constraint):
     """Add your own MOSEK Fusion constraints: ``function(context)`` runs once while the model is built.
@@ -910,7 +870,8 @@ class Custom(Constraint):
 
     With :func:`mofinopt.frontier` the function runs once and every point satisfies it.
     Add constraints (and any variables they need) only: don't solve the model or set its
-    objective. ``PortfolioResult`` reports the usual statistics, not your own variables.
+    objective (for your own objective, use ``objective.Custom``). ``PortfolioResult``
+    reports the usual statistics, not your own variables.
     Exceptions raised by ``function`` propagate unchanged.
 
     >>> from mofinopt import constraint

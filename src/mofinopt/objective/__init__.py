@@ -13,6 +13,7 @@ Penalized(objective=MinimizeRisk(), penalties=(L1Penalty(strength=0.01, target=N
 from __future__ import annotations
 
 from mofinopt.objective._base import Objective, Penalized, Penalty
+from mofinopt.objective._custom import Custom
 from mofinopt.objective._penalty import FixedTradingCost, L1Penalty, L2Penalty, MarketImpact, Tiers, TradingCost
 from mofinopt.objective._ratio import MaximizeDiversification, MaximizeSharpe
 from mofinopt.objective._return_risk import (
@@ -52,6 +53,7 @@ from mofinopt.objective._scenario import (
 )
 
 __all__ = [
+    "Custom",
     "FixedTradingCost",
     "L1Penalty",
     "L2Penalty",

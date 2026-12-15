@@ -1,0 +1,744 @@
+% mofinopt.tex: the design of moFinOpt's API, with a factor risk model as the running example.
+%
+% Every number in the text comes from running the listings with moFinOpt on main and
+% MOSEK 11.2.11. Table 2 comes from examples/compare_factor_formulations.py.
+% Build with `tectonic mofinopt.tex` in this folder (or `make paper` once the rhiza
+% github-paper template is enabled).
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper, margin=2.5cm]{geometry}
+
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage[round]{natbib}
+\usepackage[colorlinks=true, linkcolor=blue!60!black, citecolor=blue!60!black,
+            urlcolor=blue!60!black]{hyperref}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\Q}{\mathcal{Q}}
+% Inline code; a line may break after an underscore, so long identifiers wrap.
+\newcommand{\codeunderscore}{\char95\allowbreak}
+\newcommand{\code}[1]{\begingroup\ttfamily\let\_\codeunderscore#1\endgroup}
+\setlength{\emergencystretch}{3em}
+
+\definecolor{codebg}{rgb}{0.96,0.96,0.96}
+\definecolor{codekw}{rgb}{0.0,0.0,0.6}
+\definecolor{codecomment}{rgb}{0.0,0.42,0.0}
+\definecolor{codestring}{rgb}{0.5,0.0,0.5}
+
+\lstset{
+  language=Python,
+  backgroundcolor=\color{codebg},
+  basicstyle=\ttfamily\small,
+  keywordstyle=\color{codekw}\bfseries,
+  stringstyle=\color{codestring},
+  commentstyle=\color{codecomment}\itshape,
+  frame=single,
+  framerule=0.4pt,
+  rulecolor=\color{black!25},
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  upquote=true,
+  captionpos=b,
+  aboveskip=8pt,
+  belowskip=8pt,
+}
+
+\title{Describing portfolios, not cones:\\the design of moFinOpt}
+\author{Thomas Schmelzer\\[2pt]\small Jebel Quant Research}
+\date{December 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+moFinOpt is a Python library that builds portfolio optimisation problems for the
+MOSEK solver. The user names a risk model, an objective and a list of constraints.
+The library writes the conic model, solves it and reports the weights in the user's
+labels, together with the price of every limit and, when the problem is infeasible,
+the constraints that conflict. This paper explains why such a layer is worth having
+over MOSEK's own modelling API, how the layer is built, and where it stops. A factor
+risk model runs through the whole paper as the example: it shows the API at its
+simplest, and it shows why the library keeps the factor structure inside the cone
+rather than forming a covariance matrix. The last part is about scope: which problems
+moFinOpt solves, which it cannot, and which it should leave to other tools.
+\end{abstract}
+
+% ==========================================================================
+\section{Motivation}
+\label{sec:motivation}
+
+Most portfolio problems used in practice are convex, and most convex portfolio
+problems are conic. Mean--variance optimisation \citep{markowitz1952} is a
+second-order cone programme once volatility is written as a norm. CVaR is a linear
+programme \citep{rockafellar2000}, expected log-growth an exponential-cone programme,
+and robust factor models are again second-order cone programmes
+\citep{goldfarb2003}. Cardinality limits, round lots and fixed trading costs add
+binary or integer variables on top. MOSEK solves all of these, and its Portfolio
+Cookbook \citep{portfoliocookbook} gives a formulation for each.
+
+Writing those formulations by hand is still slow and easy to get wrong. MOSEK's Fusion
+API works with variables, affine expressions and cones. It has no notion of an asset,
+a benchmark, a factor or a turnover limit, so every model starts from the same
+bookkeeping. Data has to be put in a fixed asset order. Absolute values need auxiliary
+variables. Each limit becomes rows whose duals come back by position. When the solver
+reports a problem infeasible, the certificate also comes back by row, so the user has
+to work out which business rule caused it.
+
+General modelling layers such as CVXPY \citep{diamond2016} remove the cone-writing,
+but they also move the formulation out of the user's hands. The layer rewrites the
+problem for whichever solver is chosen, and its duals refer to that rewritten problem.
+Portfolio libraries built on such a layer, skfolio \citep{skfolio} for instance, focus
+on estimation, model selection and backtesting. They say little about the optimisation
+itself: what a binding limit costs, or why a problem has no solution.
+
+moFinOpt sits between the two. It is written for people who have MOSEK and want to
+write portfolio problems in portfolio terms, while knowing exactly which model MOSEK
+receives. Three design commitments follow from that:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+  \item \textbf{One fixed formulation per object.} Each risk model, objective and
+        constraint writes a documented conic formulation, usually the cookbook's. Users
+        compose objects; they do not choose reformulations. Section~\ref{sec:fusion}
+        shows that the whole model can be printed as plain Fusion code.
+  \item \textbf{Answers in the user's terms.} Inputs are labelled, and so are the
+        outputs: weights, factor exposures, the shadow price of each constraint and
+        the set of constraints that conflict.
+  \item \textbf{An escape hatch, not a wall.} Anything the library does not cover can
+        be added as raw Fusion inside a moFinOpt model.
+\end{enumerate}
+
+% ==========================================================================
+\section{The API in one page}
+\label{sec:api}
+
+The public API has three kinds of object and one function that combines them:
+\begin{center}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Module & Kind of object & Examples \\
+\midrule
+\code{risk} & risk model: what risk means & \code{SampleCovariance}, \code{FactorRiskModel}, \dots \\
+\code{objective} & what to optimise & \code{MaximizeReturn}, \code{MeanVariance}, \code{MaximizeSharpe} \\
+\code{constraint} & the rules & \code{LongOnly}, \code{MaxTurnover}, \code{MaxPositions} \\
+\bottomrule
+\end{tabular}
+\end{center}
+\code{optimize(risk\_model, objective, constraints)} returns a frozen
+\code{PortfolioResult}. Around this core there are estimators that turn a table of
+returns into risk models and expected returns (\code{estimate}), uncertainty sets for
+robust expected returns (\code{uncertainty}), and planning over several periods or
+over a scenario tree (\code{multiperiod}). This paper does not cover those modules
+one by one; the user guide does. What matters here is the shape of the core.
+
+\paragraph{The risk model owns the assets.} The risk model fixes the asset labels and
+their order. Every other per-asset input, such as expected returns, bounds or current
+holdings, is a mapping from label to value (a \code{dict} or a \code{pandas.Series})
+that is matched by label, or an array in the model's order. A missing or unexpected
+label is an error that names the label. pandas is not a dependency.
+
+\paragraph{Risk limits are methods of the risk model.} A volatility cap is not a free
+constraint that takes the covariance matrix as an argument. It is
+\code{model.max\_volatility(0.10)}, and it remembers which model created it. A factor
+model also has \code{exposure\_bounds}, \code{max\_factor\_volatility} and
+\code{max\_specific\_volatility}; a scenario model has \code{max\_cvar},
+\code{max\_drawdown} and so on. A limit made by one model and applied while optimising
+another is refused. Binding limits to their model rules out a whole class of errors,
+such as capping volatility under a different covariance from the one being optimised.
+
+\paragraph{Objects check themselves when created.} Objectives and constraints are
+frozen dataclasses that validate their arguments in the constructor. A negative risk
+aversion or an unknown factor name fails where it was written, not inside the solver.
+
+\paragraph{Penalties compose with operators.} Costs are charged with the sign of the
+objective's sense: \code{goal - objective.TradingCost(0.001)} for an objective that is
+maximised, \code{goal + penalty} for one that is minimised. Using the wrong sign is a
+\code{TypeError}, not a silently wrong optimum.
+
+% ==========================================================================
+\section{A factor risk model}
+\label{sec:factor}
+
+A factor model writes the asset covariance as
+\begin{equation}
+  \Sigma = B F B^\top + D,
+  \label{eq:factor}
+\end{equation}
+with exposures $B \in \R^{n \times k}$, a factor covariance $F \in \R^{k\times k}$ and
+a diagonal matrix $D = \operatorname{diag}(d)$ of specific variances
+\citep{grinold2000}. With $k \ll n$ it is the standard risk model for equity
+portfolios: it can be estimated with fewer observations than assets, and its factors
+are the quantities a portfolio manager wants to control.
+
+The example uses four assets and two factors, \emph{market} and \emph{value}. The
+portfolio is a long/short book that is cash-neutral, has no market exposure, uses at
+most $2\times$ gross leverage and may take at most 10\% volatility. It maximises
+expected return.
+
+\begin{lstlisting}[caption={A cash-neutral, market-neutral book under a factor model.},label=lst:factor]
+from mofinopt import constraint, objective, optimize, risk
+
+assets = ["AAA", "BBB", "CCC", "DDD"]
+mu = {"AAA": 0.08, "BBB": 0.04, "CCC": 0.07, "DDD": 0.03}
+model = risk.FactorRiskModel(
+    exposures=[[1.2, 0.5], [0.9, -0.3], [1.0, 0.1], [0.7, -0.6]],
+    factor_covariance=[[0.03, 0.0], [0.0, 0.01]],
+    specific_variance={"AAA": 0.02, "BBB": 0.03, "CCC": 0.01, "DDD": 0.02},
+    assets=assets,
+    factors=["market", "value"],
+)
+book = [
+    constraint.CashNeutral(),
+    constraint.MaxLeverage(2),
+    model.max_volatility(0.10),
+    model.exposure_bounds({"market": (0, 0)}),
+]
+result = optimize(model, objective.MaximizeReturn(mu), book)
+\end{lstlisting}
+
+The result holds the weights by label and the statistics a factor model can report:
+\begin{lstlisting}
+>>> result.weights            # rounded
+{'AAA': -0.2356, 'BBB': -0.3896, 'CCC': 0.6524, 'DDD': -0.0272}
+>>> result.expected_return, result.volatility, result.gross_leverage
+(0.0104, 0.1, 1.3047)
+>>> result.factor_exposures
+{'market': 0.0, 'value': 0.0806}
+>>> model.factor_volatility(result.weights), model.specific_volatility(result.weights)
+(0.0081, 0.0997)
+\end{lstlisting}
+
+The book holds CCC against short positions in AAA, BBB and DDD. It has no market
+exposure and a small value tilt. Almost all of its risk is stock-specific: the factor
+part of the volatility is 0.81\% and the specific part 9.97\%. These two add in
+quadrature to the 10\% limit. The leverage limit does not bind, because the book
+reaches its risk limit at a gross exposure of $1.30$.
+
+\paragraph{What the limits cost.} \code{result.shadow\_prices} gives, for each
+constraint, the gain in the objective per unit of relaxing it:
+\begin{center}
+\begin{tabular}{@{}lr@{}}
+\toprule
+Constraint & Shadow price \\
+\midrule
+\code{CashNeutral()} & $-0.0437$ \\
+\code{MaxLeverage(limit=2)} & $0.0000$ \\
+\code{FactorRiskModel.max\_volatility(0.1)} & $0.1042$ \\
+\code{FactorRiskModel.exposure\_bounds(\{'market': (0, 0)\})} & market: $0.1068$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+One more point of volatility would add about 0.10 points of expected return.
+Allowing a market exposure of $0.01$ would add $0.01 \times 0.1068 \approx 0.0011$,
+about 0.11 points. The leverage limit is free. The keys are the constraints' own \code{repr}, so the table reads
+like the code that built the problem.
+
+\paragraph{Capping the factor risk.} Total variance is factor variance plus specific
+variance, so the two parts can be limited separately. Adding
+\code{model.max\_factor\_volatility(0.004)} to the book halves the value tilt to
+$0.04$, and the factor volatility is then exactly at its limit,
+$0.04 \times \sqrt{0.01} = 0.004$. The expected return falls from 1.04\% to 0.81\%.
+The shadow price of the new limit is $0.84$, eight times that of the total-volatility
+limit ($0.047$), which says plainly which of the two limits is the expensive one.
+
+\paragraph{When the rules contradict each other.} All four assets have a positive
+market beta. A long-only, fully invested portfolio therefore cannot be market-neutral:
+\begin{lstlisting}[language={}]
+>>> optimize(model, objective.MaximizeReturn(mu),
+...          [constraint.LongOnly(), constraint.FullyInvested(),
+...           model.exposure_bounds({"market": (0, 0)})])
+OptimizationError: No optimal portfolio: the constraints are infeasible: LongOnly(),
+FullyInvested() and FactorRiskModel.exposure_bounds({'market': (0, 0)}) conflict.
+\end{lstlisting}
+The exception also carries the three constraint objects in \code{error.conflicting}.
+None of them can be removed without the remaining ones becoming feasible.
+Section~\ref{sec:limits} explains how this set is found.
+
+% ==========================================================================
+\section{Behind the scenes}
+\label{sec:internals}
+
+\subsection{A risk model is a vector whose norm is the volatility}
+\label{sec:riskvector}
+
+Every risk model implements two methods. \code{covariance()} returns the dense
+$\Sigma$ for reporting. The private hook \code{\_risk\_vector(problem)} returns an
+expression $r(w)$, usually affine in the weights, such that
+\[
+  \sigma(w) = \sqrt{w^\top \Sigma w} = \lVert r(w) \rVert_2 .
+\]
+Everything about volatility is built from that single expression. A volatility cap is
+the quadratic cone $(\sigma_{\max}, r(w)) \in \Q$. The objective of
+\code{MinimizeRisk} is a variable $t$ with $(t, r(w)) \in \Q$. The variance in
+\code{MeanVariance} is a variable $v$ in a rotated cone,
+$(v, \tfrac12, r(w)) \in \Q_r$, which means $2 \cdot v \cdot \tfrac12 \ge \lVert r(w)\rVert^2$.
+
+For a sample covariance, $r(w) = G^\top w$ with $\Sigma = G G^\top$, an $n \times n$
+factor. For the factor model~\eqref{eq:factor}, write $F = L L^\top$ and introduce
+the exposures as variables, $y = B^\top w$. Then
+\[
+  w^\top \Sigma w = \lVert L^\top y \rVert^2 + \lVert D^{1/2} w \rVert^2,
+  \qquad
+  r(w) = \begin{pmatrix} L^\top y \\ D^{1/2} w \end{pmatrix}.
+\]
+The cone has dimension $1 + k + n$. The matrix $B$ appears once, in the linear
+constraint $y = B^\top w$, and the cone holds only the $k \times k$ factor $L^\top$
+and a diagonal. The same $y$ serves every other factor-based quantity: an exposure
+bound is a bound on one entry of $y$, the factor volatility is $\lVert L^\top y\rVert$
+and the specific volatility is $\lVert D^{1/2}w\rVert$. That is how
+\code{max\_factor\_volatility} and \code{max\_specific\_volatility} exist at all:
+they cap the two halves of the risk vector with their own cones.
+
+\paragraph{Does the formulation matter?} The alternative is to leave out $y$ and put
+the dense product $L^\top B^\top$ straight into the cone. Table~\ref{tab:formulations}
+compares the two on random factor models, using the script
+\code{examples/compare\_factor\_formulations.py}. The ``exposure'' form is the one
+\code{FactorRiskModel} uses. Both reach the same optimum. They differ in where the
+non-zeros go: the exposure form puts $B$ into the linear constraint matrix, while the
+direct form puts the $k \times n$ product inside the cone. For dense exposures the
+solve times are the same. When $B$ is sparse, as with industry dummies, the exposure
+form keeps that sparsity and is faster at the largest size. A dense covariance factor
+would be far larger than either: a Cholesky factor of $\Sigma$ for $n=5000$ has about
+$12.5$ million non-zeros, all inside the cone.
+
+\begin{table}[ht]
+\centering
+\small
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+$B$ & form & $n$ & $k$ & matrix nnz & cone nnz & solve (s) \\
+\midrule
+dense  & exposure & 2000 & 40 & 92\,040  & 3\,600   & 0.039 \\
+dense  & direct   & 2000 & 40 & 12\,000  & 82\,000  & 0.041 \\
+dense  & exposure & 5000 & 80 & 430\,080 & 11\,400  & 0.165 \\
+dense  & direct   & 5000 & 80 & 30\,000  & 405\,000 & 0.166 \\
+\midrule
+sparse & exposure & 2000 & 40 & 16\,040  & 3\,600   & 0.042 \\
+sparse & direct   & 2000 & 40 & 12\,000  & 82\,000  & 0.043 \\
+sparse & exposure & 5000 & 80 & 40\,080  & 11\,400  & 0.111 \\
+sparse & direct   & 5000 & 80 & 30\,000  & 405\,000 & 0.170 \\
+\bottomrule
+\end{tabular}
+\caption{Two formulations of a factor-model volatility cap in a cash-neutral,
+leverage-limited problem. ``Sparse'' exposures are a market factor plus one industry
+dummy per asset. The median of three solves with MOSEK 11.2.11 on one Apple Silicon
+machine; the timings are only meant to be compared with each other.}
+\label{tab:formulations}
+\end{table}
+
+The design has a second benefit, which matters more than speed: \emph{a new risk
+model needs only those two methods.} The tracking error against a benchmark has a
+default implementation that factors the covariance. The built-in models override it
+to reuse their structure; for the factor model it is
+$(L^\top(y - B^\top w_{\mathrm{bm}}),\ D^{1/2}(w - w_{\mathrm{bm}}))$. The robust factor
+model of \citet{goldfarb2003} returns a risk vector that contains an auxiliary variable
+bounding the worst-case factor volatility. That is valid because volatility is only
+ever minimised or capped, never maximised, so the variable settles at its bound.
+
+\subsection{One problem context, built lazily}
+\label{sec:problem}
+
+\code{optimize} creates an internal \code{Problem} that wraps the Fusion model. It
+holds the weight variable, the cash position if there is one, the current holdings
+and a cache of shared building blocks. Each block is created the first time something
+asks for it and reused afterwards. In Listing~\ref{lst:factor}, the volatility cap
+asks for the factor exposures $y$ and creates them; the exposure bound then asks again
+and gets the same $y$. Gross exposure, the split of trades into buys and sells, and
+the scenario shortfalls behind CVaR and the drawdown measures are shared in the same
+way. Two measures that rest on the same quantity therefore share its variables. This
+is the only module, together with the risk vectors, that knows about cones;
+everything the user touches is in portfolio terms.
+
+Constraints are applied in stages. Cash comes first, so that budgets can count it.
+Ordinary limits come next. Integer constraints (\code{MaxPositions}, \code{RoundLots},
+fixed costs) come last, because their big-M constants are the position bounds that
+the earlier constraints declared, or that an exact budget implies.
+
+Ratio objectives are handled by homogenisation. Maximising the Sharpe ratio
+$(\mu^\top w - r_f)/\sigma(w)$ is not a concave problem in $w$. With $y = z w$ and
+$z \ge 0$ it becomes one \citep[sec.~3.3.4]{modelingcookbook}: fix the numerator at
+one and minimise the volatility of $y$. Any constraint that is positively homogeneous
+apart from its constant keeps its form with the constant multiplied by $z$.
+Constraints opt in to this explicitly. One that cannot scale is refused by name
+instead of producing a portfolio that is wrong without any warning.
+
+\subsection{Every limit knows who set it}
+\label{sec:limits}
+
+All rows whose right-hand side is a number the user chose go through one method,
+\code{Problem.limit}, which records the row together with the constraint that added
+it and, where useful, a label per row (an asset, a group, a factor). Rows that only
+define helper variables, such as $z \ge |w|$, are not recorded: they limit nothing
+the user chose. Three features rest on this bookkeeping.
+
+\paragraph{Shadow prices.} After the solve, the dual of each recorded row is the
+derivative of the optimal objective with respect to its right-hand side. moFinOpt
+turns it into ``gain per unit of relaxation'' with a consistent sign. For a cone
+limit $\lVert r(w)\rVert \le \sigma_{\max}$ it reads the first entry of the cone's
+dual. Then it groups the result by constraint and label, as in the table of
+Section~\ref{sec:factor}.
+
+\paragraph{Attribution.} For an unpenalised \code{MeanVariance} objective, the
+optimality conditions split the optimal portfolio exactly into the unconstrained
+optimum $\Sigma^{-1}\mu/\gamma$ plus one term per constraint. Each term is the
+constraint's dual times $\Sigma^{-1}$ times the gradient of its rows. Recorded limits
+carry those gradients, so \code{result.attribution} reports how far each rule moved
+each weight.
+
+\paragraph{Infeasibility diagnosis.} When MOSEK proves a problem infeasible, it
+returns a Farkas certificate: a combination of the constraint rows that cannot all
+hold. moFinOpt maps the rows with material weight in the certificate back to their
+owners, which gives the candidate constraints. It then confirms the set and shrinks
+it with a deletion filter: drop one constraint at a time, re-solve, and keep it out if
+the rest is still infeasible. The result is an irreducible conflicting set, named in
+the error message and returned as objects. The certificate makes the search short,
+and re-solving makes sure the answer is correct even when the certificate also used
+rows the library cannot see, such as those of a \code{Custom} constraint.
+
+\subsection{Trust the solver, but check}
+\label{sec:check}
+
+Every reported solution is checked against MOSEK's own measure of its primal
+violation (\code{getpviolcon}, \code{getpviolvar}, \code{getpviolacc}) before it is
+returned. The check was added after a real failure. On Apple Silicon, MOSEK 11.2.9's
+presolve reported a conic problem with two contradictory equality rows,
+$\sum_i w_i = 1$ and $\sum_i w_i = 0.9$, as optimal, and returned a point that broke
+one of them by $0.1$. Without the check, a portfolio library passes such a point on as
+a valid portfolio. moFinOpt re-solved with presolve off whenever the violation
+exceeded $10^{-4}$. The report went to MOSEK together with a standalone reproduction,
+and MOSEK 11.2.11 fixes it. The re-solve is no longer needed, but the check stays as a
+cheap safety net.
+
+\subsection{The whole model as Fusion}
+\label{sec:fusion}
+
+The promise of ``one fixed formulation per object'' can be tested directly.
+\code{to\_fusion} takes the same arguments as \code{optimize}, builds the same model
+while a tracer records every Fusion call, and prints those calls as a standalone
+script. Each block is preceded by a comment naming the constraint that wrote it. For
+Listing~\ref{lst:factor} it prints (data arrays omitted):
+
+\begin{lstlisting}[caption={\code{to\_fusion} output for Listing~\ref{lst:factor}.},label=lst:fusion]
+with Model("mofinopt") as M:
+
+    # weights
+    w = M.variable('w', 4, Domain.unbounded())
+
+    # CashNeutral()
+    M.constraint(Expr.sum(w), Domain.equalsTo(0.0))
+
+    # MaxLeverage(limit=2)
+    gross = M.variable('gross', 4, Domain.greaterThan(0.0))
+    M.constraint(Expr.sub(gross, w), Domain.greaterThan(0.0))
+    M.constraint(Expr.add(gross, w), Domain.greaterThan(0.0))
+    M.constraint(Expr.sum(gross), Domain.lessThan(2.0))
+
+    # FactorRiskModel.max_volatility(0.1)
+    factor_exposure = M.variable('factor_exposure', 2, Domain.unbounded())
+    M.constraint(Expr.sub(factor_exposure, Expr.mul(Matrix.dense(b.T), w)),
+                 Domain.equalsTo(0.0))
+    M.constraint(
+        Expr.vstack([Expr.constTerm(0.1),
+                     Expr.vstack(Expr.mul(Matrix.dense(chol_t), factor_exposure),
+                                 Expr.mulElm(data5, w))]),
+        Domain.inQCone())
+
+    # FactorRiskModel.exposure_bounds({'market': (0, 0)})
+    M.constraint(factor_exposure.index(0), Domain.equalsTo(0.0))
+
+    # objective: MaximizeReturn(expected_returns=expected_returns)
+    M.objective(ObjectiveSense.Maximize, Expr.dot(expected_returns, w))
+\end{lstlisting}
+
+Here \code{chol\_t} is $L^\top$ and \code{data5} is $\sqrt{d}$. Everything in
+Section~\ref{sec:riskvector} can be seen in this listing. $y$ is created by the
+volatility cap and reused by the exposure bound. The cone has dimension
+$1 + k + n = 7$. $B$ appears only in the linear row. The script runs without moFinOpt
+installed, so a model can be handed to someone who works in Fusion, or used as the
+starting point for a variant the library does not offer. No licence is needed to
+produce it, since nothing is solved.
+
+\subsection{Extending the library}
+\label{sec:extending}
+
+There are three ways in, in order of effort:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item \textbf{\code{constraint.Custom(function)}} and
+        \textbf{\code{objective.Custom(function)}} call the function while the model
+        is built. It receives a \code{FusionContext} with the Fusion model, the
+        weights variable, the asset labels, the cash position and an
+        \code{align} helper. The function adds rows (or, for an objective, returns an
+        expression). The rest of the problem, including the volatility, the budgets
+        and the result's statistics, works as before.
+  \item \textbf{A new risk model} subclasses \code{RiskModel} and implements
+        \code{covariance()} and \code{\_risk\_vector()}. Volatility limits, tracking
+        error, \code{MinimizeRisk}, \code{MeanVariance} and the frontier then work
+        unchanged.
+  \item \textbf{\code{to\_fusion}} gives up the library altogether, but starts from
+        a correct model rather than a blank page.
+\end{itemize}
+
+% ==========================================================================
+\section{Alternative designs}
+\label{sec:alternatives}
+
+The API in Section~\ref{sec:api} is one choice among several, and most of the others
+have been tried by some library. Each has real strengths. This section compares them
+with the factor example and explains why moFinOpt does not use them. It ends with
+ideas that would build on the current design rather than replace it.
+
+\subsection{One estimator with many parameters}
+
+skfolio and many commercial optimisers expose a single class whose constructor takes
+everything: the risk measure as an enumeration, the objective as another, and limits
+as keyword arguments such as \code{max\_cvar=} or \code{transaction\_costs=}. In that
+style the factor book would look roughly like this:
+\begin{lstlisting}
+MeanRisk(objective="max_return", risk_measure="volatility", max_volatility=0.10,
+         budget=0.0, max_leverage=2.0, factor_exposure_bounds={"market": (0, 0)},
+         prior=FactorModel(...))
+\end{lstlisting}
+This is easy to discover, since every option appears in one docstring, and easy to
+search over with a grid. It has two costs. The constructor has to know about every
+feature in advance, so adding a constraint means adding a parameter and a branch, and
+the signature keeps growing. More importantly, the parameters cannot compose: there is
+one \code{max\_volatility}, so a separate cap on factor risk and on specific risk, or
+CVaR limits on two scenario sets, needs new parameters each time. In moFinOpt each of
+these is just another object in the list. A one-class API also has nowhere natural to
+put the answer to ``which of my rules is binding'': there are no constraint objects to
+attach prices to.
+
+\subsection{An expression language}
+
+CVXPY, and Fusion itself, let the user write the mathematics:
+\begin{lstlisting}
+w, y = cp.Variable(n), cp.Variable(k)
+problem = cp.Problem(cp.Maximize(mu @ w),
+    [cp.sum(w) == 0, cp.norm1(w) <= 2, y == B.T @ w, y[0] == 0,
+     cp.norm(cp.hstack([L.T @ y, cp.multiply(np.sqrt(d), w)])) <= 0.10])
+\end{lstlisting}
+This is the most general option, and for research on new formulations it is the right
+one. But the model now carries the user's choices about formulation (whether $y$ is a
+variable, how the absolute value is written), and the portfolio meaning is lost.
+\code{cp.norm(...) <= 0.10} is a cone, not a volatility limit. Nothing connects it to
+the factor model, and its dual is reported per row. moFinOpt treats this level as the
+output of the library, through \code{to\_fusion} and \code{Custom}, rather than its
+input.
+
+\subsection{Free-standing risk limits}
+
+The obvious alternative is a constraint such as
+\code{constraint.MaxVolatility(covariance, 0.10)}, which takes the risk data as an
+argument. That is simpler to explain, but it allows two covariances in one problem
+without any warning, and it means every constraint that concerns risk has to accept
+every kind of risk model. Making limits methods of the model
+(\code{model.max\_volatility(0.10)}) keeps the data in one place. It also lets each
+model offer only the limits it supports: \code{exposure\_bounds} exists only where
+there are factors. The one exception is deliberate. \code{max\_cvar} may refer to a
+different scenario model with the same assets, because a CVaR limit under a stress
+scenario set, beside the base set, is a common regulatory requirement.
+
+\subsection{A fluent builder}
+
+A chained builder reads well in a notebook:
+\begin{lstlisting}
+Portfolio(model).cash_neutral().max_leverage(2).max_volatility(0.10) \
+    .neutral_to("market").maximize_return(mu)
+\end{lstlisting}
+The chain suggests that order matters, although it does not (moFinOpt applies
+constraints in stages anyway), and it makes the problem harder to reuse in parts. A
+list of constraint objects can be stored, filtered, extended, logged and compared. The
+infeasibility diagnosis relies on exactly this: it re-solves with subsets of the list.
+
+\subsection{A persistent problem object}
+
+\code{optimize} builds and discards a model on every call. The alternative keeps a
+built \code{Problem} alive and lets the user change data between solves, which saves
+the build time in a backtest. moFinOpt already does this internally where the gain is
+clear: \code{frontier} builds once and sweeps a Fusion \code{Parameter}. Exposing it
+in general would mean giving up immutability. Then the question ``which problem
+produced this result'' gets harder to answer, and the result's shadow prices and
+attribution would refer to an object that has changed since. The one-shot function is
+the safer default. A parametrised problem is a candidate for an explicit, separate
+API (below).
+
+\subsection{pandas in, pandas out}
+
+Returning a \code{pandas.Series} of weights would save many users one line. moFinOpt
+accepts any mapping, a \code{Series} included, but returns plain dictionaries so that
+pandas is not a dependency, and so that results can be serialised and compared without
+index subtleties. This is a matter of taste more than principle, and a thin adapter
+layer would remove the cost.
+
+\subsection{Solver independence}
+
+Supporting several solvers widens the audience, removes the licence barrier and gives
+a fallback when one solver fails. It also forces the library down to what all
+solvers share. Duals of conic constraints, Farkas certificates, primal-violation
+checks and an exact export of the model all differ from solver to solver, or do not
+exist at all. moFinOpt chose depth on one solver. The cost is the licence, discussed
+in Section~\ref{sec:scope}.
+
+\subsection{Ideas that build on the current design}
+
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Declarative specifications.} Objectives and constraints are frozen
+        dataclasses whose \code{repr} already reads like the call that made them. A
+        JSON or YAML schema for the same objects would let a service, a configuration
+        file or a language model describe a portfolio problem that is validated
+        before anything is solved. That is safer than generating Fusion code.
+  \item \textbf{Parametrised problems for backtests.} An explicit
+        \code{Problem.parametrise(expected\_returns=..., holdings=...)} that builds
+        once and re-solves with new data, using Fusion parameters as \code{frontier}
+        does. The result would record which parameter values produced it.
+  \item \textbf{Named rule sets.} Mandates come in reusable groups, such as ``UCITS
+        diversification'' or ``client restrictions''. A named group of constraints
+        that shows up as one entry in shadow prices and conflict reports, and can be
+        expanded into its members, would match how compliance teams think.
+  \item \textbf{Sensitivity beyond the first order.} Shadow prices are local. A call
+        such as \code{result.explain(constraint, range)}, which re-solves along a parameter and
+        reports where the active set changes, would answer ``how far can I relax this
+        before something else binds''. The frontier machinery already sweeps one
+        parameter.
+  \item \textbf{Units on limits.} Volatility, variance, CVaR and turnover limits are
+        plain floats. Annualised or per-period, percent or fraction: mistakes here are
+        silent. Light unit tags, checked against the risk model's frequency, would
+        catch the most common error in practice.
+\end{itemize}
+
+% ==========================================================================
+\section{Scope: what moFinOpt solves, and what it should not}
+\label{sec:scope}
+
+It helps to say plainly where the library ends. The boundary has three parts:
+problems that fit, problems that do not fit but that MOSEK still solves, and
+problems that belong to other tools whatever the solver.
+
+\subsection{What fits}
+
+\emph{Anything that allocates weights across items, under convex rules plus integer
+restrictions.} The items need not be stocks. An informal check of 25 recent economics
+papers that solve optimisation problems, drawn from five fields, found that the
+problems that fit come from all of them: power-plant fuel mixes, crop allocation,
+central-bank reserves, net-zero portfolios with carbon budgets, sparse and ESG
+portfolios, and estimation of a stochastic discount factor by elastic net or minimum
+entropy. Eleven of the 25 could be solved: eight with built-in objects and three with
+\code{Custom}. Three more could be solved in part, usually as a one-period version of
+a dynamic model.
+
+The same check pointed to what was missing. A log-growth (Kelly) objective, a general
+block of linear constraints, and CVaR limits over several scenario sets have since been
+added, together with planning on a scenario tree with recourse. The current scope,
+in brief:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item risk as variance or volatility under sample, factor, robust factor and Gaussian
+        mixture models, or as a scenario measure: CVaR, EVaR, entropic risk,
+        semi-deviation, MAD, the drawdown family, Gini, Wasserstein-robust CVaR;
+  \item objectives from maximum return and mean--risk utilities to the Sharpe ratio,
+        maximum diversification, expected log-growth and variance risk parity;
+  \item implementation rules: budgets, bounds, groups, leverage, turnover, tracking
+        error, cash and self-financing budgets, cardinality, minimum position and
+        trade sizes, round lots, and proportional, tiered, fixed and market-impact
+        costs;
+  \item several periods, on one path or on a scenario tree.
+\end{itemize}
+
+\subsection{Solvable with MOSEK, but not with moFinOpt}
+
+Of the eleven papers in the sample that could not be solved, eight were still convex
+problems that MOSEK solves directly, one of them already with MOSEK. They fall into two
+groups.
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Problems that are not about weights.} Auctions, matching, information
+        design, maximum-likelihood estimation of logit models and optimal taxation all
+        have convex formulations, and some of them are exponential-cone problems
+        that suit MOSEK well. But they have no portfolio, so a portfolio vocabulary
+        adds nothing. Fusion is the right tool for these, and \code{to\_fusion} is
+        a way to start.
+  \item \textbf{Dynamic problems with recourse at scale.} A scenario tree grows
+        exponentially with the number of stages. moFinOpt solves the deterministic
+        equivalent of a small tree in one model. Life-cycle consumption--saving
+        models, multi-stage debt management with many stages, and continuous-time
+        control call for dynamic programming, decomposition or the
+        Hamilton--Jacobi--Bellman equation, not for one large conic programme.
+\end{itemize}
+
+\subsection{Not convex, so out of reach on purpose}
+
+Some popular portfolio problems are not convex, and the library does not try to hide
+that:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Value at risk as an objective or a limit} on scenarios is a
+        chance-constrained, non-convex problem. Its convex upper bound, CVaR, is
+        available. An exact big-M formulation would be possible but scales badly, and
+        it would invite the user to optimise a measure that rewards hiding losses in
+        the tail.
+  \item \textbf{The Sharpe ratio with rules that do not scale}, such as a fixed
+        minimum position size or a fixed cost, has no conic form. moFinOpt refuses
+        the combination by name instead of solving a different problem without saying
+        so.
+  \item \textbf{Hierarchical and heuristic allocations} (HRP, HERC, naive risk parity
+        on clusters) are algorithms rather than optimisation problems. They belong in
+        a library such as skfolio.
+\end{itemize}
+
+\subsection{What belongs to other tools}
+
+moFinOpt solves one optimisation problem very carefully. It deliberately does not
+estimate in a pipeline with cross-validation, run backtests, plot, manage market data
+or schedule execution. These concerns change at a different speed from the
+optimisation and have good libraries of their own. The interface between them is
+plain arrays and mappings: a covariance or an entropy-pooling posterior from another
+library can be passed straight into a moFinOpt risk model. The library also supports
+only MOSEK. That is a real cost, since a licence is needed even for small problems,
+but it is what makes the duals, the certificates, the check of
+Section~\ref{sec:check} and the \code{to\_fusion} export possible.
+
+\subsection{What should come next}
+
+Within the convex boundary, some extensions follow directly from the existing
+machinery:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Risk budgeting beyond variance.} The log-barrier formulation used for
+        variance risk parity \citep{maillard2010} extends to any positively
+        homogeneous convex risk measure \citep{roncalli2013}, CVaR included, and the
+        scenario measures already have the required conic forms.
+  \item \textbf{Power utility over scenarios.} Expected log-growth is the limit
+        $\gamma \to 1$ of constant relative risk aversion. Other values of $\gamma$
+        lead to power cones, which the library already uses for market impact.
+  \item \textbf{Larger scenario trees.} Here the honest answer may be ``not in this
+        library''. Decomposition methods are a project of their own, and the
+        scenario-tree interface should make it easy to hand a tree to one.
+\end{itemize}
+
+% ==========================================================================
+\section{Conclusion}
+
+moFinOpt is a thin, strict layer. It is thin because each object writes one
+documented conic formulation, and the whole model can be printed as Fusion code. It
+is strict because labels are checked, limits are bound to the model that made them,
+and constraints that do not fit an objective are refused by name. The factor model
+shows both at once. Keeping $B^\top w$ as its own variable is a small, deliberate
+modelling decision. It keeps the cone small, it makes factor and specific risk
+separately controllable, and it makes the shadow price of a market-neutrality rule
+something the user can read off the result. The library's scope is narrower than
+MOSEK's and its depth greater than a general modelling layer's, and that is
+intentional.
+
+\bibliographystyle{plainnat}
+\bibliography{mofinopt}
+
+\end{document}

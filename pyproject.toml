@@ -16,7 +16,7 @@ authors = [
 ]
 requires-python = ">=3.11"
 dependencies = [
-    "mosek>=11.2.9",
+    "mosek>=11.2.11",
     "numpy>=2.0",
 ]
 

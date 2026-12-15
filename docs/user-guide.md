@@ -532,8 +532,8 @@ True
 ```
 
 The script holds the model and nothing else that `optimize` computes around the
-solve. It doesn't diagnose infeasibility, re-solve with presolve off, report
-statistics, or return `constraint.SelfFinancing`'s cost overpayment to cash. Ratio
+solve. It doesn't diagnose infeasibility, check the solution's primal violation,
+report statistics, or return `constraint.SelfFinancing`'s cost overpayment to cash. Ratio
 objectives (`MaximizeSharpe`, `MaximizeDiversification`) read back `y / z`. A
 `constraint.Custom` or `objective.Custom` shows up as the Fusion calls its function made. `frontier`,
 `risk_budgeting`, `multiperiod.optimize` and `multiperiod.optimize_tree` have no export yet.

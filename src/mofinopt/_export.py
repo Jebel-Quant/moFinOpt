@@ -572,8 +572,8 @@ def to_fusion(
     solved here.
 
     The model is all of it: what ``optimize`` computes around the solve is not. The
-    script does not diagnose infeasibility, re-solve with presolve off (#129), report
-    statistics or settle ``constraint.SelfFinancing``'s cost overpayment; ratio
+    script does not diagnose infeasibility, check the reported solution's violation,
+    report statistics or settle ``constraint.SelfFinancing``'s cost overpayment; ratio
     objectives (``MaximizeSharpe``, ``MaximizeDiversification``) get their ``y / z``
     rescaling. ``constraint.Custom`` and ``objective.Custom`` appear as the Fusion calls
     their functions made.

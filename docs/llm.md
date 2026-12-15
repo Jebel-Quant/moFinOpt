@@ -80,8 +80,8 @@ limit or MIP gap) is also not "optimal".
 `accept_feasible=True`. `result.status` and `result.mip_gap` say which one you
 got. It also re-checks every reported solution against MOSEK's primal violation.
 That check exists because MOSEK 11.2.9's presolve once reported contradictory
-parallel rows as optimal (issue #129), so even the solver's word deserves
-checking.
+parallel rows as optimal (issue #129, fixed in 11.2.11), so even the solver's word
+deserves checking.
 
 ### Numbers that didn't come from the solver
 

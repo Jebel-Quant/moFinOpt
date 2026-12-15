@@ -15,7 +15,7 @@ levels:
   solver (Clarabel by default, MOSEK if installed), and much of the library is
   about model selection and backtesting rather than the optimisation itself.
 
-Versions compared: moFinOpt on `main`, MOSEK 11.2.9 and skfolio 1.15.13.
+Versions compared: moFinOpt on `main`, MOSEK 11.2.11 and skfolio 1.15.13.
 
 ## At a glance
 
@@ -184,8 +184,7 @@ variable levels and duals, indexed by position.
   their constants by $z$, and those that can't are refused by name.
 - **Solving.** `frontier` builds once and re-solves with a Fusion `Parameter`.
   `multiperiod` puts one `Problem` per period into one model. Every solution is
-  checked against MOSEK's primal violation and, if it fails, re-solved with presolve
-  off.
+  checked against MOSEK's primal violation, and one that fails raises an error.
 - **Plain data.** Inputs are arrays or mappings aligned by asset label, and results
   are `{label: float}` dicts. pandas is not a dependency.
 

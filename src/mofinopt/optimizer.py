@@ -85,23 +85,11 @@ def _run(model: mf.Model) -> None:
 def _solve(model: mf.Model) -> None:
     """Solve ``model``, and make sure a solution it reports satisfies the constraints.
 
-    MOSEK 11.2.9's presolve can call a conic problem with two parallel equality rows
-    of different right-hand sides optimal, returning a point that violates one of them
-    (#129). When the reported solution violates a row, bound or cone by more than
-    :data:`_VIOLATION_TOLERANCE`, the model is solved again without presolve, which
-    reports such a problem infeasible. A solution that still violates its constraints
-    then raises :class:`OptimizationError` rather than being returned.
+    A reported solution that violates a row, bound or cone by more than
+    :data:`_VIOLATION_TOLERANCE` raises :class:`OptimizationError` rather than being
+    returned. MOSEK 11.2.9's conic presolve once called two contradictory parallel
+    equality rows optimal (#129, fixed in 11.2.11); the check stays as a safety net.
     """
-    _run(model)
-    reported = _primal_violation(model)
-    if reported <= _VIOLATION_TOLERANCE:
-        return
-    _log.warning(
-        "the solver's solution violates the constraints by %.3g; solving again without presolve (#129)",
-        reported,
-        extra=fields("resolve_without_presolve", violation=reported),
-    )
-    model.setSolverParam("presolveUse", "off")
     _run(model)
     violation = _primal_violation(model)
     if violation > _VIOLATION_TOLERANCE:
@@ -119,10 +107,11 @@ def _primal_violation(model: mf.Model) -> float:
         return 0.0
     if task.getsolsta(soltype) not in _PRIMAL_SOLUTION:
         return 0.0
-    queries = [(task.getnumcon(), task.getpviolcon), (task.getnumvar(), task.getpviolvar)]
-    # MOSEK 11.2.9 fails an internal assertion on getpviolacc for an integer solution.
-    if soltype != mosek.soltype.itg:
-        queries.append((task.getnumacc(), task.getpviolacc))
+    queries = [
+        (task.getnumcon(), task.getpviolcon),
+        (task.getnumvar(), task.getpviolvar),
+        (task.getnumacc(), task.getpviolacc),
+    ]
     worst = 0.0
     for count, query in queries:
         if count:

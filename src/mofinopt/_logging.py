@@ -7,7 +7,7 @@ fields for structured handlers:
 
 - ``run_id``: one id per call of ``optimize``, ``frontier``, ``risk_budgeting`` or
   ``multiperiod.optimize``, shared by all its records and set on its results;
-- ``event``: what happened (``"build"``, ``"solve"``, ``"resolve_without_presolve"``,
+- ``event``: what happened (``"build"``, ``"solve"``, ``"diagnosis"``,
   ...), plus fields of its own.
 
 Records never contain results such as weights; MOSEK's log (logger

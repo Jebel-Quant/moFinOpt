@@ -7,7 +7,6 @@ import logging
 import numpy as np
 import pytest
 
-import mofinopt.optimizer as optimizer_module
 from mofinopt import OptimizationError, constraint, frontier, multiperiod, objective, optimize, risk, risk_budgeting
 from mofinopt._logging import _SolverLog, current_run_id, fields, run
 
@@ -132,18 +131,6 @@ class TestWarningsAndDiagnosis:
         with caplog.at_level(logging.DEBUG, logger="mofinopt"), pytest.raises(OptimizationError):
             multiperiod.optimize(periods, initial_weights=[1 / 3, 1 / 3, 1 / 3])
         assert any(record.name == "mofinopt.multiperiod" for record in _records(caplog, "diagnosis_solve"))
-
-    def test_resolve_without_presolve_is_a_warning(
-        self, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """A violated solution (#129) is logged before the second solve."""
-        violations = iter([0.5, 0.0])
-        monkeypatch.setattr(optimizer_module, "_primal_violation", lambda model: next(violations))
-        with caplog.at_level(logging.WARNING, logger="mofinopt"):
-            optimize(MODEL, objective.MinimizeRisk(), BOOK)
-        (record,) = _records(caplog, "resolve_without_presolve")
-        assert record.levelno == logging.WARNING
-        assert record.violation == 0.5
 
     def test_accepting_a_feasible_solution_is_a_warning(self, caplog: pytest.LogCaptureFixture) -> None:
         """accept_feasible returns the unproven solution and says so."""

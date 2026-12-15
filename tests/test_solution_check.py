@@ -1,13 +1,14 @@
-"""Contradictory rows and MOSEK's conic presolve (#129).
+"""Contradictory rows and the check of every reported solution (#129, #193).
 
-MOSEK 11.2.9's presolve can call a conic problem with two parallel equality rows of
-different right-hand sides optimal. moFinOpt refuses contradictory budgets when the
-problem is built, and checks every reported solution against its constraints,
-solving again without presolve when one is violated.
+MOSEK 11.2.9's conic presolve called a problem with two parallel equality rows of
+different right-hand sides optimal; 11.2.11 fixed it. moFinOpt refuses contradictory
+budgets when the problem is built, and checks every reported solution against its
+constraints, raising when one is violated.
 """
 
 from __future__ import annotations
 
+import mosek
 import mosek.fusion as mf
 import numpy as np
 import pytest
@@ -23,7 +24,7 @@ MODEL = risk.SampleCovariance(COV, assets=ASSETS)
 OBJECTIVE = objective.MeanVariance(MU, 1.0)
 
 
-def _two_budgets(model: mf.Model, presolve: str) -> mf.ProblemStatus:
+def _two_budgets(model: mf.Model) -> mf.ProblemStatus:
     """Solve the plain-Fusion reproduction of #129: ``sum(w) = 1`` and ``sum(w) = 0.9`` with a cone."""
     n = len(ASSETS)
     g = np.linalg.cholesky(COV)
@@ -33,7 +34,6 @@ def _two_budgets(model: mf.Model, presolve: str) -> mf.ProblemStatus:
     model.constraint(mf.Expr.sum(w), mf.Domain.equalsTo(0.9))
     model.constraint(mf.Expr.vstack(t, mf.Expr.constTerm(0.5), mf.Expr.mul(g.T, w)), mf.Domain.inRotatedQCone())
     model.objective(mf.ObjectiveSense.Maximize, mf.Expr.sub(mf.Expr.dot(MU, w), t))
-    model.setSolverParam("presolveUse", presolve)
     model.solve()
     return model.getProblemStatus()
 
@@ -62,19 +62,10 @@ class TestBudgets:
 class TestSolutionCheck:
     """A reported solution that violates its constraints is never returned."""
 
-    def test_the_reproduction_is_either_infeasible_or_flagged(self) -> None:
-        """With presolve, MOSEK reports the reproduction infeasible or returns a point the check flags.
-
-        Which one depends on the platform: MOSEK 11.2.9 on macOS (arm64) calls it optimal
-        with ``sum(w) = 0.9`` violated by 0.1, on Linux (x86-64) it reports it infeasible.
-        Without presolve it is infeasible everywhere, which is what ``_solve`` falls back to.
-        """
+    def test_the_reproduction_is_infeasible(self) -> None:
+        """MOSEK 11.2.11 reports the plain-Fusion reproduction of #129 infeasible, with presolve on."""
         with mf.Model() as model:
-            status = _two_budgets(model, "on")
-            if status != mf.ProblemStatus.PrimalInfeasible:
-                assert optimizer_module._primal_violation(model) > 0.05
-        with mf.Model() as model:
-            assert _two_budgets(model, "off") == mf.ProblemStatus.PrimalInfeasible
+            assert _two_budgets(model) == mf.ProblemStatus.PrimalInfeasible
 
     def test_custom_rows_are_caught_and_named(self) -> None:
         """A Custom budget repeating FullyInvested with another total reaches MOSEK, and is reported infeasible."""
@@ -99,23 +90,46 @@ class TestSolutionCheck:
             )
 
     def test_correct_solutions_are_solved_once(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Without a violation, presolve stays on and the model is solved once."""
+        """A solution within tolerance is returned after one solve."""
         runs = []
         original = optimizer_module._run
         monkeypatch.setattr(optimizer_module, "_run", lambda model: (runs.append(model), original(model)))
         optimize(MODEL, OBJECTIVE, [constraint.LongOnly(), constraint.FullyInvested()])
         assert len(runs) == 1
 
-    def test_a_violation_that_survives_the_re_solve_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """If the solution still violates its constraints without presolve, nothing is returned."""
+    def test_a_violated_solution_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A reported solution that violates its constraints is never returned, nor solved again."""
+        runs = []
+        original = optimizer_module._run
+        monkeypatch.setattr(optimizer_module, "_run", lambda model: (runs.append(model), original(model)))
         monkeypatch.setattr(optimizer_module, "_primal_violation", lambda model: 0.5)
         with pytest.raises(OptimizationError, match=r"violates the constraints by 0\.5"):
             optimize(MODEL, OBJECTIVE, [constraint.LongOnly(), constraint.FullyInvested()])
+        assert len(runs) == 1
+
+    def test_integer_solutions_have_their_cones_checked(self) -> None:
+        """Getpviolacc works on an integer solution since MOSEK 11.2.11, so cones are checked there too."""
+        with mf.Model() as model:
+            n = len(ASSETS)
+            g = np.linalg.cholesky(COV)
+            w = model.variable(n, mf.Domain.inRange(0.0, 1.0))
+            y = model.variable(n, mf.Domain.binary())
+            t = model.variable(1)
+            model.constraint(mf.Expr.sum(w), mf.Domain.equalsTo(1.0))
+            model.constraint(mf.Expr.sub(w, y), mf.Domain.lessThan(0.0))
+            model.constraint(mf.Expr.sum(y), mf.Domain.lessThan(3.0))
+            model.constraint(mf.Expr.vstack(t, mf.Expr.constTerm(0.5), mf.Expr.mul(g.T, w)), mf.Domain.inRotatedQCone())
+            model.objective(mf.ObjectiveSense.Maximize, mf.Expr.sub(mf.Expr.dot(MU, w), t))
+            model.solve()
+            task = model.getTask()
+            assert task.solutiondef(mosek.soltype.itg)
+            assert task.getnumacc() > 0
+            assert optimizer_module._primal_violation(model) <= optimizer_module._VIOLATION_TOLERANCE
 
     def test_no_solution_means_no_violation(self) -> None:
         """An infeasible solve has no primal solution to check."""
         with mf.Model() as model:
-            _two_budgets(model, "off")
+            _two_budgets(model)
             assert optimizer_module._primal_violation(model) == 0.0
 
     def test_an_unsolved_model_has_nothing_to_check(self) -> None:

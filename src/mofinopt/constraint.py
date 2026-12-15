@@ -975,7 +975,8 @@ class GrossExposure(Constraint):
             # single-binary form, eq. 9.9-9.10), MOSEK 11.2.9's mixed-integer optimizer returned
             # solutions it called integer-optimal that broke this row by up to 0.6: in a sweep
             # of 216 random problems, 197 were wrong. This form was right in all of them and in
-            # 360 more, exact, minimum and band (#113).
+            # 360 more, exact, minimum and band (#113). MOSEK 11.2.11 fixed a presolve bug (#129),
+            # but not confirmed this one, so the robust form stays: it costs nothing.
             gross = mf.Expr.add(mf.Expr.mul(2.0, mf.Expr.sum(short)), mf.Expr.sum(problem.weights))
         bounded(problem, gross, limits)
 

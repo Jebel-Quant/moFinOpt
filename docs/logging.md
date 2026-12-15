@@ -22,7 +22,7 @@ They all sit under `mofinopt`, so one setting covers them all:
 |---|---|
 | `DEBUG` | one per constraint (rows, variables and integer variables it added), one per build (the model's size), one per re-solve while diagnosing infeasibility; on `mofinopt.solver`, MOSEK's log |
 | `INFO` | one per solve: status, solver time and size; the start of an infeasibility diagnosis |
-| `WARNING` | recoverable surprises: a solution that violated its constraints and is solved again without presolve (#129), an integer solution accepted without proof of optimality (`accept_feasible=True`), trading costs the solver overpaid and that were returned to cash |
+| `WARNING` | recoverable surprises: an integer solution accepted without proof of optimality (`accept_feasible=True`), trading costs the solver overpaid and that were returned to cash |
 
 Errors are raised as `OptimizationError` (or `LicenseError`), not logged, so you
 handle or report them once, where you catch them.
@@ -38,14 +38,13 @@ Every record carries `extra` fields, for JSON or other structured handlers:
 | Field | On | Meaning |
 |---|---|---|
 | `run_id` | every record | one id per call of `optimize`, `frontier`, `risk_budgeting` or `multiperiod.optimize` |
-| `event` | every record | `apply`, `build`, `solve`, `diagnosis`, `diagnosis_solve`, `resolve_without_presolve`, `accept_feasible`, `overpayment_returned`, `solver_log` |
+| `event` | every record | `apply`, `build`, `solve`, `diagnosis`, `diagnosis_solve`, `accept_feasible`, `overpayment_returned`, `solver_log` |
 | `status` | `solve` | `optimal`, `feasible`, or MOSEK's problem status (`PrimalInfeasible`, ...) |
 | `solve_seconds` | `solve` | MOSEK's optimizer time |
 | `mip_gap` | `solve`, `accept_feasible` | relative gap for integer problems, else `None` |
 | `variables`, `constraints`, `cones`, `integer_variables` | `build`, `solve`, `apply` | model size (for `apply`: what the constraint added) |
 | `constraint` | `apply` | the constraint's class name |
 | `objective`, `assets` | `build` | the objective's class name, the number of assets |
-| `violation` | `resolve_without_presolve` | the largest violation in the first solution |
 | `overpaid` | `overpayment_returned` | the amount returned to cash |
 
 The same `run_id` is on every result: `PortfolioResult.run_id`. A `frontier` call's

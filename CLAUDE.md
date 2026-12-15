@@ -162,7 +162,8 @@ src/mofinopt/      # the package (src layout)
                   #   infeasible error when an exact Budget has no Cash; Modeling Cookbook 9.1.10),
                   #   GrossExposure(value | minimum=, maximum=) (sum|w| exact or at
                   #   least, Modeling Cookbook 9.1.7: position_indicator binaries, linear when the bounds fix every sign;
-                  #   written as 2 sum(short) + sum(w), since the sum(long + short) form broke on MOSEK 11.2.9, #113),
+                  #   written as 2 sum(short) + sum(w), since the sum(long + short) form broke on MOSEK 11.2.9, #113;
+                  #   kept as the robust form),
                   #   Collateral (shorts <= ratio * longs, ratio in [0, 1]); Cash (risk-free position, applied
                   #   first: budgets count it via Problem.total_weight, objectives earn it via Problem.expected_return)
                   #   SelfFinancing (weights + cash + costs = total; needs Cash; result charges the exact cost and
@@ -180,8 +181,8 @@ src/mofinopt/      # the package (src layout)
                   #   OptimizationError on failure. frontier(..., risk_aversions= | max_volatilities=) builds once
                   #   and re-solves with the value as a Fusion parameter (Problem.parameters).
                   #   Every solve goes through _solve: a reported solution violating a row/bound/cone by > 1e-4
-                  #   (_primal_violation, MOSEK's getpviol*) is re-solved with presolve off (MOSEK 11.2.9 conic
-                  #   presolve calls contradictory parallel rows optimal, #129); Budget refuses a second total.
+                  #   (_primal_violation, MOSEK's getpviol*, integer solutions included) raises OptimizationError
+                  #   (a safety net since MOSEK 11.2.11 fixed the presolve bug of #129, #193); Budget refuses a second total.
                   #   Both take time_limit= (s, optimizerMaxTime), mip_gap= (mioTolRelGap) and accept_feasible=;
                   #   results carry status ("optimal" | "feasible") and mip_gap (None without integer variables),
                   #   shadow_prices ({repr: gain per unit relaxation}, from the duals of Problem.limits; None with
@@ -206,7 +207,7 @@ src/mofinopt/      # the package (src layout)
                   #   Variables are named by the nearest Problem.cached key, expressions by the innermost library
                   #   function. Arrays are named from data=, else by the input field holding them (with a
                   #   "# Type.field" comment). Ratio objectives read back y / z. Not exported: what happens around
-                  #   the solve (diagnosis, presolve re-solve, overpayment); frontier/risk_budgeting/multiperiod.
+                  #   the solve (diagnosis, violation check, overpayment); frontier/risk_budgeting/multiperiod.
                   #   tests/test_export.py re-exports every companion optimize call and compares weights to 1e-7.
   multiperiod.py  # Period(risk_model, objective, constraints) and optimize(periods, *, initial_weights, terminal_weights)
                   #   -> Plan(periods=(PortfolioResult, ...), .first); one Fusion model, one Problem per period
@@ -240,7 +241,7 @@ src/mofinopt/      # the package (src layout)
                   #   fields(event, ...) builds the structured extra, model_size, and the MOSEK log stream for
                   #   logger mofinopt.solver (attached only when it is enabled for DEBUG). __init__ adds a NullHandler
                   #   and nothing else. Levels: DEBUG build/apply/diagnosis re-solves, INFO one record per solve,
-                  #   WARNING presolve re-solve (#129), accept_feasible, overpayment returned; never log results
+                  #   WARNING accept_feasible, overpayment returned; never log results
                   #   (weights); errors are raised, not logged. docs/logging.md documents fields and recipes
   portfolio.py    # long-only Markowitz (risk-aversion objective)
   factor.py       # cash-neutral, vol-capped (<=10%), leverage-capped (<=5) portfolio under a factor model;

@@ -34,11 +34,6 @@ def mean_variance(model: risk.SampleCovariance, mean: dict, result: PortfolioRes
     return float(values(mean) @ w - 0.5 * risk_aversion * model.variance(w))
 
 
-def presolve_off(context: constraint.FusionContext) -> None:
-    """Switch MOSEK's presolve off for a reference solve (see the brute-force test)."""
-    context.model.setSolverParam("presolveUse", "off")
-
-
 def long_short() -> list[constraint.Constraint]:
     """Fully invested, every weight in ``[-BOUND, BOUND]``."""
     return [constraint.FullyInvested(), constraint.PositionBounds(-BOUND, BOUND)]
@@ -119,8 +114,7 @@ class TestSolve:
         """The mixed-integer optimum equals the best of all 2^n orthants, each solved continuously.
 
         In an orthant whose signs are all equal, the gross exposure row is parallel to the
-        budget row, and MOSEK 11.2.9's presolve calls that infeasible pair optimal. So the
-        orthants are solved with presolve off, and any answer off the target is rejected.
+        budget row, so most orthants are infeasible; any answer off the target is rejected.
         """
         n = 5
         model, mean = sample_model(seed=seed, n=n)
@@ -130,7 +124,7 @@ class TestSolve:
         for signs in product((1.0, -1.0), repeat=n):
             s = np.array(signs)
             orthant = constraint.PositionBounds(np.where(s > 0, 0.0, -BOUND), np.where(s > 0, BOUND, 0.0))
-            budget = [constraint.FullyInvested(), orthant, constraint.Custom(presolve_off)]
+            budget = [constraint.FullyInvested(), orthant]
             try:
                 point = optimize(model, goal, [*budget, constraint.GrossExposure(value)])
             except OptimizationError:

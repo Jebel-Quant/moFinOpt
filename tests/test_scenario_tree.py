@@ -9,24 +9,26 @@ import pytest
 from mofinopt import constraint, multiperiod, objective, optimize, risk
 from mofinopt.errors import OptimizationError
 
-RNG = np.random.default_rng(189)
 
+def random_tree(n: int = 3, seed: int = 189) -> multiperiod.ScenarioTree:
+    """An unbalanced three-stage tree with its own returns at every node (some leaves at depth 2).
 
-def random_tree(n: int = 3) -> multiperiod.ScenarioTree:
-    """An unbalanced three-stage tree with its own returns at every node (some leaves at depth 2)."""
+    Its own generator, so the tree doesn't depend on which tests ran before it on a worker.
+    """
+    rng = np.random.default_rng(seed)
     parents = [-1, 0, 0, 0, 1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6]
     # node 3 -> 8 is a leaf at depth 2; nodes 7 and 8 are leaves; 9..14 at depth 3
     size = len(parents)
-    returns = np.vstack([np.zeros(n), RNG.normal(0.02, 0.12, size=(size - 1, n))])
+    returns = np.vstack([np.zeros(n), rng.normal(0.02, 0.12, size=(size - 1, n))])
     returns[:, 0] = np.r_[0.0, np.full(size - 1, 0.005)]  # a riskless asset
     probabilities = np.ones(size)
     children: dict[int, list[int]] = {}
     for k, p in enumerate(parents[1:], start=1):
         children.setdefault(p, []).append(k)
     for kids in children.values():
-        weights = RNG.uniform(0.5, 1.5, len(kids))
+        weights = rng.uniform(0.5, 1.5, len(kids))
         probabilities[kids] = weights / weights.sum()
-    flows = np.r_[0.0, RNG.normal(0.0, 0.05, size - 1)]
+    flows = np.r_[0.0, rng.normal(0.0, 0.05, size - 1)]
     return multiperiod.ScenarioTree(parents, returns, probabilities, flows, assets=["cash", "a", "b"][:n])
 
 
@@ -244,11 +246,12 @@ class TestOptimizeTree:
         assert plan.expected_wealth - risk_aversion * cvar == pytest.approx(value, abs=1e-6)
         for result in plan.nodes.values():
             assert sum(result.weights.values()) == pytest.approx(1.0, abs=1e-7)
-            assert max(result.weights.values()) <= upper + 1e-7
+            # holdings / wealth: the solver's ~1e-7 row tolerance, divided by the node's wealth
+            assert max(result.weights.values()) <= upper + 1e-6
 
     def test_one_stage_mean_cvar_equals_optimize(self) -> None:
         """A one-period tree is the single-period MeanCVaR on the same scenarios."""
-        scenarios = RNG.normal(0.01, 0.1, size=(40, 3))
+        scenarios = np.random.default_rng(256).normal(0.01, 0.1, size=(40, 3))
         tree = multiperiod.ScenarioTree.from_stages([scenarios])
         plan = multiperiod.optimize_tree(tree, multiperiod.MeanCVaR(2.0, 0.9), [constraint.LongOnly()])
         model = risk.ScenarioRiskModel(scenarios)
@@ -261,7 +264,7 @@ class TestOptimizeTree:
 
     def test_one_stage_log_equals_kelly(self) -> None:
         """A one-period tree's expected log wealth is objective.MaximizeGrowth."""
-        scenarios = RNG.normal(0.03, 0.2, size=(30, 2))
+        scenarios = np.random.default_rng(269).normal(0.03, 0.2, size=(30, 2))
         tree = multiperiod.ScenarioTree.from_stages([scenarios])
         plan = multiperiod.optimize_tree(tree, multiperiod.ExpectedLogWealth(), [constraint.LongOnly()])
         single = optimize(
@@ -269,7 +272,10 @@ class TestOptimizeTree:
             objective.MaximizeGrowth(),
             [constraint.LongOnly(), constraint.FullyInvested()],
         )
-        np.testing.assert_allclose(list(plan.root.weights.values()), list(single.weights.values()), atol=1e-5)
+        # log growth is flat at its optimum: equal values to ~1e-8 leave the weights ~1e-4 apart
+        growth = np.mean(np.log1p(scenarios @ np.array(list(single.weights.values()))))
+        assert plan.objective_value == pytest.approx(growth, abs=1e-7)
+        np.testing.assert_allclose(list(plan.root.weights.values()), list(single.weights.values()), atol=1e-4)
         expected_log = sum(
             p * np.log(w) for p, w in zip(plan.leaf_probabilities.values(), plan.terminal_wealth.values(), strict=True)
         )

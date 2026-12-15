@@ -9,8 +9,6 @@ import pytest
 from mofinopt import constraint, multiperiod, objective, optimize, risk
 from mofinopt.errors import OptimizationError
 
-RNG = np.random.default_rng(189)
-
 
 def random_tree(n: int = 3, seed: int = 189) -> multiperiod.ScenarioTree:
     """An unbalanced three-stage tree with its own returns at every node (some leaves at depth 2).
@@ -253,7 +251,7 @@ class TestOptimizeTree:
 
     def test_one_stage_mean_cvar_equals_optimize(self) -> None:
         """A one-period tree is the single-period MeanCVaR on the same scenarios."""
-        scenarios = RNG.normal(0.01, 0.1, size=(40, 3))
+        scenarios = np.random.default_rng(256).normal(0.01, 0.1, size=(40, 3))
         tree = multiperiod.ScenarioTree.from_stages([scenarios])
         plan = multiperiod.optimize_tree(tree, multiperiod.MeanCVaR(2.0, 0.9), [constraint.LongOnly()])
         model = risk.ScenarioRiskModel(scenarios)
@@ -266,7 +264,7 @@ class TestOptimizeTree:
 
     def test_one_stage_log_equals_kelly(self) -> None:
         """A one-period tree's expected log wealth is objective.MaximizeGrowth."""
-        scenarios = RNG.normal(0.03, 0.2, size=(30, 2))
+        scenarios = np.random.default_rng(269).normal(0.03, 0.2, size=(30, 2))
         tree = multiperiod.ScenarioTree.from_stages([scenarios])
         plan = multiperiod.optimize_tree(tree, multiperiod.ExpectedLogWealth(), [constraint.LongOnly()])
         single = optimize(
@@ -274,7 +272,10 @@ class TestOptimizeTree:
             objective.MaximizeGrowth(),
             [constraint.LongOnly(), constraint.FullyInvested()],
         )
-        np.testing.assert_allclose(list(plan.root.weights.values()), list(single.weights.values()), atol=1e-5)
+        # log growth is flat at its optimum: equal values to ~1e-8 leave the weights ~1e-4 apart
+        growth = np.mean(np.log1p(scenarios @ np.array(list(single.weights.values()))))
+        assert plan.objective_value == pytest.approx(growth, abs=1e-7)
+        np.testing.assert_allclose(list(plan.root.weights.values()), list(single.weights.values()), atol=1e-4)
         expected_log = sum(
             p * np.log(w) for p, w in zip(plan.leaf_probabilities.values(), plan.terminal_wealth.values(), strict=True)
         )

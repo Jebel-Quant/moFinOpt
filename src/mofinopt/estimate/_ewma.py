@@ -231,8 +231,8 @@ def _precision_factor(covariance: NDArray[np.float64]) -> NDArray[np.float64]:
 
     """
     try:
-        np.linalg.cholesky(covariance)
-        return np.asarray(np.linalg.cholesky(np.linalg.inv(covariance)), dtype=np.float64)
+        root_inverse = np.linalg.solve(np.linalg.cholesky(covariance), np.eye(covariance.shape[0]))
+        return np.asarray(np.linalg.cholesky(root_inverse.T @ root_inverse), dtype=np.float64)
     except np.linalg.LinAlgError:
         msg = (
             "cm_iewma: a candidate IEWMA covariance is singular (fewer effective periods than assets); "
@@ -364,7 +364,8 @@ def cm_iewma(
         raise ValueError(msg)
     final = [_precision_factor(_iewma(x, vol, cor, clip, "cm_iewma")) for vol, cor in betas]
     weights = np.ones(1) if len(final) == 1 else _combination_weights(x, betas, window, clip)
-    inverse = np.linalg.inv(sum(w * f for w, f in zip(weights, final, strict=True)))
+    factor = sum(w * f for w, f in zip(weights, final, strict=True))
+    inverse = np.linalg.solve(factor, np.eye(factor.shape[0]))
     sigma = inverse.T @ inverse
     return CombinedCovariance((sigma + sigma.T) / 2, weights, pairs, assets=names)
 

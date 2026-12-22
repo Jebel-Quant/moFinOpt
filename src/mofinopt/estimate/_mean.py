@@ -191,6 +191,19 @@ def james_stein(
     eigenvalues are too spread out), so the estimate is the sample mean and
     ``shrinkage`` is 0. ``effective_dimension`` reports the unadjusted ``N_eff``.
 
+    Five assets with the same true mean of 1%: the estimates move towards each other.
+
+    >>> import numpy as np
+    >>> from mofinopt import estimate
+    >>> returns = np.random.default_rng(0).normal(0.01, 0.05, size=(60, 5))
+    >>> returns.mean(axis=0).round(3).tolist()
+    [0.009, 0.005, 0.016, -0.006, 0.017]
+    >>> mu = estimate.james_stein(returns, assets=["a", "b", "c", "d", "e"])
+    >>> {asset: round(value, 3) for asset, value in mu.items()}
+    {'a': 0.009, 'b': 0.005, 'c': 0.016, 'd': -0.006, 'e': 0.017}
+    >>> round(mu.shrinkage, 2)
+    0.04
+
     Raises:
         ValueError: As :func:`sample`, if ``target`` does not match the assets, or if
             ``Sigma`` is not positive definite.
@@ -240,6 +253,18 @@ def jorion(
     ``Sigma`` is ``(T - 1) / (T - n - 2)`` times the sample covariance, which needs
     ``T > n + 2``, unless ``covariance`` gives one (an ``n x n`` array or a risk model
     with the same assets), which is then used as it is.
+
+    >>> import numpy as np
+    >>> from mofinopt import estimate
+    >>> rng = np.random.default_rng(0)
+    >>> returns = rng.normal([0.01, 0.02, 0.03, 0.04, 0.05], 0.05, size=(60, 5))
+    >>> returns.mean(axis=0).round(3).tolist()
+    [0.009, 0.015, 0.036, 0.024, 0.057]
+    >>> mu = estimate.jorion(returns, assets=["a", "b", "c", "d", "e"])
+    >>> {asset: round(value, 3) for asset, value in mu.items()}
+    {'a': 0.012, 'b': 0.017, 'c': 0.034, 'd': 0.024, 'e': 0.051}
+    >>> round(mu.shrinkage, 2)
+    0.19
 
     Raises:
         ValueError: As :func:`sample`, if ``T <= n + 2`` without a ``covariance``, or if
@@ -302,6 +327,12 @@ def implied_returns(
     ``covariance`` is a risk model (whose assets label the result) or an ``n x n`` array
     labelled by ``assets`` (default ``0 .. n-1``); ``market_weights`` is a mapping matched
     by label or an array in asset order.
+
+    >>> from mofinopt import estimate
+    >>> covariance = [[0.04, 0.01], [0.01, 0.09]]
+    >>> pi = estimate.implied_returns(covariance, {"a": 0.6, "b": 0.4}, 2.5, assets=["a", "b"])
+    >>> {asset: round(value, 4) for asset, value in pi.items()}
+    {'a': 0.07, 'b': 0.105}
 
     Raises:
         ValueError: If ``risk_aversion`` is not positive, or the shapes or labels disagree.
@@ -369,6 +400,19 @@ def black_litterman(
       means a view held with certainty, which the posterior then satisfies exactly.
 
     Without views the posterior is the prior.
+
+    A view that ``b`` returns 8% pulls its prior of 10.5% down, and ``a`` a little with it:
+
+    >>> from mofinopt import estimate
+    >>> mu = estimate.black_litterman(
+    ...     prior={"a": 0.07, "b": 0.105},
+    ...     prior_covariance=[[0.002, 0.0005], [0.0005, 0.0045]],
+    ...     views=[{"b": 1.0}],
+    ...     view_returns=[0.08],
+    ...     view_covariance=[0.0045],
+    ... )
+    >>> {asset: round(value, 4) for asset, value in mu.items()}
+    {'a': 0.0686, 'b': 0.0925}
 
     Raises:
         ValueError: If shapes or labels disagree, a covariance is not symmetric, a

@@ -36,7 +36,6 @@ dev = [
     "pandas>=2.2.3",
     "plotly>=7.2.0",
     "scipy>=1.13",
-    "skfolio>=1.17.11",
 ]
 test = [
     "pytest>=9.1.1",
@@ -47,7 +46,7 @@ test = [
 # The book's mkdocstrings needs to import mofinopt (src layout), so install the project
 # into the docs build environment alongside the default plugin.
 mkdocs-extra-packages = ["mkdocstrings[python]", "."]
-# scipy (dev only: the tests' chi-square reference, and skfolio) is BSD-3-Clause. Its licence text also
+# scipy (dev only: the tests' chi-square reference) is BSD-3-Clause. Its licence text also
 # lists the runtime libraries its wheels bundle: libgfortran (GPL-3.0 WITH GCC-exception-3.1)
 # and libquadmath (LGPL-2.1). The license gate's partial "GPL" match fires on that text.
 license-ignore-packages = ["scipy"]

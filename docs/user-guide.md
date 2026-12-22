@@ -105,6 +105,31 @@ True
 
 ```
 
+Two more kinds of views can be combined with `mean_view`:
+
+- `variance_view(asset, value, mean, relation="==")` sets or bounds the expected squared
+  distance of an asset's return from `mean`. With a `mean_view` that fixes the same mean,
+  this is the asset's variance.
+- `probability_view(mask, relation, value)` sets or bounds the probability of an event,
+  given as one boolean per scenario.
+
+Here asset 0 returns 2% on average with a variance of at most 0.0003, and asset 1 loses
+money with a probability of at least 35%. Before the views, its probability was 25%:
+
+```pycon
+>>> pooled = estimate.entropy_pooling(
+...     returns,
+...     views=[
+...         estimate.mean_view(0, "==", 0.02),
+...         estimate.variance_view(0, 0.0003, mean=0.02, relation="<="),
+...         estimate.probability_view(returns[:, 1] < 0, ">=", 0.35),
+...     ],
+... )
+>>> [round(float(p), 2) for p in pooled.probabilities]
+[0.28, 0.06, 0.35, 0.31]
+
+```
+
 ## Objectives (`objective`)
 
 - **Return and risk:** `MaximizeReturn(mu)`, `MinimizeRisk()`, `MeanVariance(mu,

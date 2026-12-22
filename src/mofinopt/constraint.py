@@ -429,6 +429,15 @@ class LinearConstraints(Constraint):
     Regulatory ratios, a carbon budget ``q' w <= Q``, or dense overlapping groups:
     ``LinearConstraints([[1, 1, 0], [0, 1, 1]], upper=0.6, names=["ab", "bc"])``.
     :class:`GroupLimits` and :class:`BetaBounds` are special cases.
+
+    >>> from mofinopt import constraint
+    >>> carbon = [[120.0, 40.0, 300.0]]
+    >>> constraint.LinearConstraints(carbon, upper=150.0, names=["carbon"])
+    LinearConstraints(lower=None, upper=150.0, names=('carbon',))
+    >>> constraint.LinearConstraints(carbon, lower=200.0, upper=150.0)
+    Traceback (most recent call last):
+        ...
+    ValueError: LinearConstraints: row 0: lower bound 200.0 exceeds upper bound 150.0
     """
 
     A: ArrayLike = field(repr=False)
@@ -517,6 +526,14 @@ class MaxTurnover(Constraint):
     Needs the current holdings: pass ``initial_weights=`` to :func:`mofinopt.optimize`.
     Turnover counts buys and sells, so moving 10% from one asset to another is 0.2.
     ``MaxTurnover(0)`` keeps the current portfolio.
+
+    >>> from mofinopt import constraint
+    >>> constraint.MaxTurnover(0.2)
+    MaxTurnover(limit=0.2)
+    >>> constraint.MaxTurnover(-0.1)
+    Traceback (most recent call last):
+        ...
+    ValueError: MaxTurnover: limit must be non-negative
     """
 
     limit: float
@@ -540,6 +557,13 @@ class MaxShort(Constraint):
     ``MaxShort(0)`` is :class:`LongOnly`; with :class:`FullyInvested`,
     ``MaxShort(0.3)`` gives a 130/30 portfolio (MOSEK Portfolio Cookbook, section
     2.2.3.2).
+
+    >>> from mofinopt import constraint
+    >>> long_short = [constraint.FullyInvested(), constraint.MaxShort(0.3)]  # 130/30
+    >>> constraint.MaxShort(-0.3)
+    Traceback (most recent call last):
+        ...
+    ValueError: MaxShort: limit must be finite and non-negative
     """
 
     limit: float
@@ -602,6 +626,15 @@ class PositionBounds(Constraint):
     Each bound is a scalar for all assets, or per asset: a mapping from asset to bound
     (matched by label, every asset required) or an array in asset order. ``None``
     leaves that side open.
+
+    >>> from mofinopt import constraint
+    >>> constraint.PositionBounds(upper=0.05)
+    PositionBounds(lower=None, upper=0.05)
+    >>> per_asset = constraint.PositionBounds(lower=0.0, upper={"AAPL": 0.10, "XOM": 0.05})
+    >>> constraint.PositionBounds(lower=0.05, upper=0.02)
+    Traceback (most recent call last):
+        ...
+    ValueError: PositionBounds: lower bound 0.05 exceeds upper bound 0.02
     """
 
     lower: float | Vector | None = None
@@ -652,6 +685,14 @@ class GroupLimits(Constraint):
     in the sequence. ``bounds`` maps a group to ``(lower, upper)``, either side
     ``None`` for open, e.g.
     ``GroupLimits({"AAPL": "Tech", "XOM": "Energy"}, {"Tech": (None, 0.30), "Energy": (0, 0)})``.
+
+    >>> from mofinopt import constraint
+    >>> sectors = {"AAPL": "Tech", "MSFT": "Tech", "XOM": "Energy"}
+    >>> limits = constraint.GroupLimits(sectors, {"Tech": (None, 0.30), "Energy": (0.05, 0.20)})
+    >>> constraint.GroupLimits(sectors, {"Utilities": (None, 0.10)})
+    Traceback (most recent call last):
+        ...
+    ValueError: GroupLimits: group 'Utilities' has no assets
     """
 
     groups: Mapping[Hashable, Hashable] | Sequence[Hashable]

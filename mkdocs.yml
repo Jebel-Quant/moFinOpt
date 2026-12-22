@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 INHERIT: docs/mkdocs-base.yml
 
 site_name: "moFinOpt"

@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 # Consumer-owned setup hook (not synced from rhiza).
 #
 # Two jobs: the MOSEK license below, and, for the BOOK build only, compiling the two LaTeX

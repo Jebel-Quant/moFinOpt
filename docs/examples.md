@@ -26,6 +26,27 @@ For a guided tour from first principles, read *Optimising Portfolios*
 ([PDF](introduction/introduction.pdf)), an introduction to optimisation and moFinOpt.
 Its runnable examples are in `docs/introduction/examples`.
 
+## Scripts
+
+Plain Python scripts in the repository's
+[`examples/`](https://github.com/Jebel-Quant/moFinOpt/tree/main/examples) folder. Run one
+from a clone of the repository; all of them need a MOSEK license:
+
+```bash
+uv run python examples/min_variance.py
+```
+
+To write your own risk model, start with `min_variance.py`: it defines one next to two
+built-in models of the same covariance matrix, and all three give the same weights.
+
+| Script | What it shows |
+|---|---|
+| [`min_variance.py`](https://github.com/Jebel-Quant/moFinOpt/blob/main/examples/min_variance.py) | A minimum-variance function that works with any risk model, including one you write yourself. |
+| [`long_only_markowitz.py`](https://github.com/Jebel-Quant/moFinOpt/blob/main/examples/long_only_markowitz.py) | The cone-level function `long_only_markowitz` rebuilt with the high-level API, and compared with it. |
+| [`cash_neutral_factor.py`](https://github.com/Jebel-Quant/moFinOpt/blob/main/examples/cash_neutral_factor.py) | The same for `cash_neutral_factor_portfolio`. |
+| [`compare_factor_formulations.py`](https://github.com/Jebel-Quant/moFinOpt/blob/main/examples/compare_factor_formulations.py) | Problem size and solve time of the two factor-model formulations, for models of growing size. |
+| [`frontier_timing.py`](https://github.com/Jebel-Quant/moFinOpt/blob/main/examples/frontier_timing.py) | The time for an efficient frontier: one `optimize` call per point against a single `frontier` call. |
+
 ## Portfolio Optimization Cookbook
 
 The examples of MOSEK's

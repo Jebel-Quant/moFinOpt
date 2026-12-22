@@ -5,6 +5,44 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com),
 and entries are generated from [Conventional Commits](https://www.conventionalcommits.org).
 
+## [0.6.0] - 2026-12-22
+
+### New Features
+- Objective.Custom, a user's own Fusion objective (#179) (#184)
+- CVaR limits on other scenario sets and their weighted average (#181) (#186)
+- Expose entropy pooling's view multipliers (#187)
+- General linear constraints and per-asset MinPosition sizes (#185)
+- Log-growth (Kelly, also Wasserstein-robust) and entropic-risk objectives (#178) (#188)
+- Scenario-tree planning with recourse (#189) (#191)
+
+### Bug Fixes
+- Derive missing position bounds from the budget for integer constraints (#190)
+- *(estimate)* Replace np.linalg.inv with solves in cm_iewma (#198)
+- Patch docutils advisories and add a security policy (#200)
+- Refuse NaN and infinite expected returns and holdings by name (#208) (#213)
+- Keep other threads' problems out of to_fusion (#217)
+
+### Documentation
+- A paper on the design of moFinOpt's API (#195)
+- Add contributing guidelines (#202)
+- Add the OpenSSF Best Practices badge to the README (#203)
+- Add governance, roadmap, architecture and security design (#204)
+- Explain how to rebuild a release bit for bit (#207)
+- Show variance and probability views in the user guide (#210) (#215)
+- Runnable examples for five constraints (#209) (#214)
+- List the example scripts on the examples page (#211) (#216)
+
+### Dependencies
+- *(deps)* Require MOSEK 11.2.11 (#194)
+
+### Maintenance
+- Chore(deps-dev)(deps-dev): Bump marimo from 0.26.0 to 0.26.1 in the python-dependencies group (#192)
+- Drop the MOSEK 11.2.9 presolve workaround (#193) (#196)
+- Update rhiza to v1.15.3 (#197)
+- Chore(deps-dev)(deps-dev): Bump skfolio from 1.15.13 to 1.17.1 in the python-dependencies group (#199)
+- Update rhiza to v1.15.4 (#201)
+- Add licence headers and document code review (#205)
+
 ## [0.5.0] - 2026-12-14
 
 ### New Features

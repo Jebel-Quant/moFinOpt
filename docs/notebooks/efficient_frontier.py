@@ -4,7 +4,7 @@
 # /// script
 # requires-python = ">=3.11"
 # dependencies = [
-#     "cvxcla>=2.7.1",
+#     "cvxcla>=4.0.0",
 #     "marimo>=0.26.0",
 #     "numpy>=2.0",
 #     "pandas>=2.2.3",

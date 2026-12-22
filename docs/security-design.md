@@ -2,7 +2,8 @@
 
 What you can and can't expect from moFinOpt in terms of security, and why we believe it
 holds. To report a vulnerability, see
-[SECURITY.md](https://github.com/Jebel-Quant/moFinOpt/blob/main/SECURITY.md).
+[SECURITY.md](https://github.com/Jebel-Quant/moFinOpt/blob/main/SECURITY.md). The latest
+check against this page is the [security review](security-review.md).
 
 ## What moFinOpt promises
 

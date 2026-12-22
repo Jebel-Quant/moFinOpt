@@ -23,4 +23,5 @@ nav:
   - Development:
       - Architecture: architecture.md
       - Security design: security-design.md
+      - Security review: security-review.md
       - Rhiza: development/rhiza.md

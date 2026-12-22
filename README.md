@@ -12,6 +12,7 @@ A Pythonic interface to the MOSEK optimization solver.
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
 [![CodeFactor](https://www.codefactor.io/repository/github/Jebel-Quant/moFinOpt/badge)](https://www.codefactor.io/repository/github/Jebel-Quant/moFinOpt)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Jebel-Quant/moFinOpt/badge)](https://scorecard.dev/viewer/?uri=github.com/Jebel-Quant/moFinOpt)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18541/badge)](https://www.bestpractices.dev/projects/18541)
 [![Rhiza](https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fjebel-quant%2FmoFinOpt%2Fmain%2F.rhiza%2Ftemplate.yml&query=%24.ref&label=rhiza)](https://github.com/jebel-quant/rhiza)
 
 moFinOpt builds portfolios with [MOSEK](https://www.mosek.com) without writing a single

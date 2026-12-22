@@ -80,25 +80,31 @@ def check_labels(given: Iterable[Hashable], assets: Labels, name: str) -> None:
         raise ValueError(msg)
 
 
-def align(values: Vector, assets: Labels, name: str) -> NDArray[np.float64]:
+def align(values: Vector, assets: Labels, name: str, *, finite: bool = False) -> NDArray[np.float64]:
     """Return ``values`` as a float array ordered like ``assets``.
 
     A mapping (``{"AAPL": 0.05, ...}``, or anything with ``keys()`` such as a
     ``pd.Series``) is matched by label and must cover exactly the same assets; an
-    array is taken positionally and must have one entry per asset.
+    array is taken positionally and must have one entry per asset. ``finite`` refuses
+    NaN and infinite entries; leave it off where infinity is meaningful (open bounds).
 
     Raises:
-        ValueError: If labels are missing or unexpected, or the length is wrong.
+        ValueError: If labels are missing or unexpected, the length is wrong, or an
+            entry is not finite although ``finite`` asks for it.
 
     """
     if is_mapping(values):
         mapping = as_dict(values)
         check_labels(mapping, assets, name)
-        return np.array([mapping[asset] for asset in assets], dtype=np.float64)
-
-    array = np.asarray(values, dtype=np.float64)
-    if array.shape != (len(assets),):
-        msg = f"{name} must have one entry per asset ({len(assets)}), got shape {array.shape}"
+        array = np.array([mapping[asset] for asset in assets], dtype=np.float64)
+    else:
+        array = np.asarray(values, dtype=np.float64)
+        if array.shape != (len(assets),):
+            msg = f"{name} must have one entry per asset ({len(assets)}), got shape {array.shape}"
+            raise ValueError(msg)
+    if finite and not np.isfinite(array).all():
+        first = int(np.flatnonzero(~np.isfinite(array))[0])
+        msg = f"{name} must be finite, got {array[first]} for {assets[first]!r}"
         raise ValueError(msg)
     return array
 
@@ -203,7 +209,7 @@ class ProblemCore:
         self.assets = risk_model.assets
         self.initial: NDArray[np.float64] | None = None
         if initial_weights is not None:
-            self.initial = self.align(initial_weights, "initial_weights")
+            self.initial = self.align(initial_weights, "initial_weights", finite=True)
         self.weights = model.variable(self.name("w"), len(self.assets), mf.Domain.unbounded())
         #: Fusion parameters swept by ``frontier``, by name (``"risk_aversion"``, ``"max_volatility"``).
         self.parameters: dict[str, mf.Parameter] = {}
@@ -391,9 +397,9 @@ class ProblemCore:
             self._cache[key] = build()
         return self._cache[key]
 
-    def align(self, values: Vector, name: str) -> NDArray[np.float64]:
+    def align(self, values: Vector, name: str, *, finite: bool = False) -> NDArray[np.float64]:
         """Align ``values`` onto this problem's assets; see :func:`align`."""
-        return align(values, self.assets, name)
+        return align(values, self.assets, name, finite=finite)
 
     def add_cash(self, rate: float, lower: float | None, upper: float | None) -> None:
         """Create the cash position, ``lower <= cash <= upper`` (``None`` leaves a side open), earning ``rate``."""

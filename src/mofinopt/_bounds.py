@@ -82,26 +82,36 @@ def bounded(
         problem.constrain(expr, "<=", float(upper), labels=labels, gradient=slope)
 
 
+def _check_finite(name: str, values: NDArray[np.float64]) -> None:
+    """Refuse NaN and infinite entries, naming the input."""
+    if not np.isfinite(values).all():
+        msg = f"{name} must be finite (no NaN or infinity)"
+        raise ValueError(msg)
+
+
 def check_exposures(b: NDArray[np.float64], n_assets: int | None = None) -> None:
-    """Require a non-empty ``(assets x factors)`` matrix, with ``n_assets`` rows if given."""
+    """Require a non-empty, finite ``(assets x factors)`` matrix, with ``n_assets`` rows if given."""
     if b.ndim != 2 or 0 in b.shape or (n_assets is not None and b.shape[0] != n_assets):
         rows = "" if n_assets is None else f" with {n_assets} rows"
         msg = f"exposures must be a non-empty (assets x factors) matrix{rows}, got shape {b.shape}"
         raise ValueError(msg)
+    _check_finite("exposures", b)
 
 
 def check_factor_covariance(f: NDArray[np.float64], n_factors: int) -> None:
-    """Require a ``(factors x factors)`` matrix; symmetry and PSD are ``psd_factor``'s job."""
+    """Require a finite ``(factors x factors)`` matrix; symmetry and PSD are ``psd_factor``'s job."""
     if f.shape != (n_factors, n_factors):
         msg = f"factor_covariance must have shape ({n_factors}, {n_factors}), got {f.shape}"
         raise ValueError(msg)
+    _check_finite("factor_covariance", f)
 
 
 def check_specific_variance(d: NDArray[np.float64], n_assets: int) -> None:
-    """Require one non-negative specific variance per asset."""
+    """Require one finite, non-negative specific variance per asset."""
     if d.shape != (n_assets,):
         msg = f"specific_variance must have shape ({n_assets},), got {d.shape}"
         raise ValueError(msg)
+    _check_finite("specific_variance", d)
     if not np.all(d >= 0):
         msg = "specific_variance must be non-negative"
         raise ValueError(msg)

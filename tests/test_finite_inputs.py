@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Jebel-Quant
 # SPDX-License-Identifier: MIT
-"""NaN and infinite expected returns and holdings are refused by name, before MOSEK sees them (#208)."""
+"""NaN and infinite inputs are refused by name, before MOSEK sees them (#208, #225)."""
 
 from __future__ import annotations
 
@@ -57,3 +57,17 @@ def test_infinite_bounds_still_leave_a_side_open(mosek_license: None) -> None:
     bounds = constraint.PositionBounds(upper={"a": np.inf, "b": 0.2, "c": np.inf})
     result = optimize(MODEL, objective.MinimizeRisk(), [*BUDGET, bounds])
     assert result.weights["b"] <= 0.2 + 1e-6
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf])
+@pytest.mark.parametrize("name", ["exposures", "factor_covariance", "specific_variance"])
+def test_factor_model_refuses_its_inputs(name: str, bad: float) -> None:
+    """One bad entry in any of the three inputs is refused when the model is created."""
+    inputs = {
+        "exposures": np.array([[1.0, 0.2], [0.8, -0.1], [1.1, 0.3]]),
+        "factor_covariance": np.diag([0.04, 0.01]),
+        "specific_variance": np.array([0.02, 0.03, 0.01]),
+    }
+    inputs[name].flat[0] = bad
+    with pytest.raises(ValueError, match=rf"^{name} must be finite \(no NaN or infinity\)$"):
+        risk.FactorRiskModel(**inputs)

@@ -191,18 +191,19 @@ def james_stein(
     eigenvalues are too spread out), so the estimate is the sample mean and
     ``shrinkage`` is 0. ``effective_dimension`` reports the unadjusted ``N_eff``.
 
-    Five assets with the same true mean of 1%: the estimates move towards each other.
+    Five assets with the same true mean of 1%: the estimates are closer together than the
+    sample means.
 
     >>> import numpy as np
     >>> from mofinopt import estimate
-    >>> returns = np.random.default_rng(0).normal(0.01, 0.05, size=(60, 5))
-    >>> returns.mean(axis=0).round(3).tolist()
-    [0.009, 0.005, 0.016, -0.006, 0.017]
+    >>> returns = np.random.default_rng(0).normal(0.01, 0.05, size=(500, 5))
+    >>> returns.mean(axis=0).round(4).tolist()
+    [0.0068, 0.0058, 0.0122, 0.006, 0.0119]
     >>> mu = estimate.james_stein(returns, assets=["a", "b", "c", "d", "e"])
-    >>> {asset: round(value, 3) for asset, value in mu.items()}
-    {'a': 0.009, 'b': 0.005, 'c': 0.016, 'd': -0.006, 'e': 0.017}
+    >>> [round(value, 4) for value in mu.values()]
+    [0.0071, 0.0062, 0.0117, 0.0063, 0.0114]
     >>> round(mu.shrinkage, 2)
-    0.04
+    0.14
 
     Raises:
         ValueError: As :func:`sample`, if ``target`` does not match the assets, or if

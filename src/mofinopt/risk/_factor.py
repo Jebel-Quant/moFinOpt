@@ -31,6 +31,17 @@ if TYPE_CHECKING:
 class FactorRiskModel(RiskModel):
     """Risk from a factor model ``Sigma = B F B' + diag(d)``.
 
+    >>> from mofinopt import risk
+    >>> model = risk.FactorRiskModel(
+    ...     exposures=[[1.0], [0.5]],
+    ...     factor_covariance=[[0.04]],
+    ...     specific_variance={"a": 0.01, "b": 0.02},
+    ...     assets=["a", "b"],
+    ...     factors=["market"],
+    ... )
+    >>> model.covariance().round(4).tolist()
+    [[0.05, 0.02], [0.02, 0.03]]
+
     Args:
         exposures: Factor exposures ``B``, an ``n x k`` array (assets x factors).
         factor_covariance: Factor covariance ``F`` (``k x k``, in ``factors`` order),

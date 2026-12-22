@@ -22,6 +22,13 @@ if TYPE_CHECKING:
 class SampleCovariance(RiskModel):
     """Risk from a full covariance matrix.
 
+    >>> from mofinopt import risk
+    >>> model = risk.SampleCovariance([[0.04, 0.01], [0.01, 0.09]], assets=["a", "b"])
+    >>> model.assets
+    ('a', 'b')
+    >>> model.covariance().tolist()
+    [[0.04, 0.01], [0.01, 0.09]]
+
     Args:
         covariance: The ``n x n`` covariance matrix, symmetric PSD.
         assets: Labels for its rows (and columns), e.g. tickers; ``0 .. n-1`` if omitted.

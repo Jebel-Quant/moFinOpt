@@ -38,6 +38,14 @@ class L1Penalty(Penalty):
     ``strength`` is the cost per unit traded, on buys and sells alike. ``target`` is a
     mapping from asset to weight (matched by label, every asset required) or an array
     in asset order.
+
+    >>> from mofinopt import objective
+    >>> objective.L1Penalty(0.01)
+    L1Penalty(strength=0.01, target=None)
+    >>> objective.L1Penalty(-0.01)
+    Traceback (most recent call last):
+        ...
+    ValueError: L1Penalty: strength must be finite and non-negative
     """
 
     strength: float
@@ -64,6 +72,14 @@ class L2Penalty(Penalty):
     covariance towards the identity (ridge regularisation). With a target it pulls the
     portfolio towards it. ``target`` is a mapping from asset to weight (matched by
     label, every asset required) or an array in asset order.
+
+    >>> from mofinopt import objective
+    >>> objective.L2Penalty(0.5, target={"a": 0.6, "b": 0.4})
+    L2Penalty(strength=0.5, target={'a': 0.6, 'b': 0.4})
+    >>> objective.L2Penalty(-0.5)
+    Traceback (most recent call last):
+        ...
+    ValueError: L2Penalty: strength must be finite and non-negative
     """
 
     strength: float
@@ -168,6 +184,15 @@ class TradingCost(Penalty):
     As a penalty the cost is charged in the objective, in the same units as returns
     (MOSEK Portfolio Cookbook, section 6.1). To pay it out of the portfolio instead,
     pass it to ``constraint.SelfFinancing``.
+
+    >>> import math
+    >>> from mofinopt import objective
+    >>> objective.TradingCost([(0.02, 0.001), (math.inf, 0.003)])
+    TradingCost(buy=((0.02, 0.001), (inf, 0.003)), sell=None)
+    >>> objective.TradingCost(-0.001)
+    Traceback (most recent call last):
+        ...
+    ValueError: TradingCost: buy must be finite and non-negative
     """
 
     buy: float | Vector | Tiers
@@ -237,6 +262,14 @@ class FixedTradingCost(Penalty):
     budget); ``optimize`` raises
     ``ValueError`` if either is missing. As a penalty it is charged in the objective;
     to pay it out of the portfolio instead, pass it to ``constraint.SelfFinancing``.
+
+    >>> from mofinopt import objective
+    >>> objective.FixedTradingCost(0.0005)
+    FixedTradingCost(buy=0.0005, sell=None)
+    >>> objective.FixedTradingCost(-0.0005)
+    Traceback (most recent call last):
+        ...
+    ValueError: FixedTradingCost: buy must be finite and non-negative
     """
 
     buy: float | Vector
@@ -293,6 +326,14 @@ class MarketImpact(Penalty):
     Each asset's cost is a power cone (MOSEK Portfolio Cookbook, section 6.3). As a
     penalty it is charged in the objective; to pay it out of the portfolio instead,
     pass it to ``constraint.SelfFinancing``.
+
+    >>> from mofinopt import objective
+    >>> objective.MarketImpact(0.1)
+    MarketImpact(coefficient=0.1, exponent=1.5)
+    >>> objective.MarketImpact(0.1, exponent=1)
+    Traceback (most recent call last):
+        ...
+    ValueError: MarketImpact: exponent must be finite and above 1 (use TradingCost for a linear cost)
     """
 
     coefficient: float | Vector

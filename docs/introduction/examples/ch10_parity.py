@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Portfolios without expected returns: risk parity and maximum diversification."""
 
 # start

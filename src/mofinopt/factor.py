@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Cash-neutral, volatility-capped portfolio under a factor risk model, with MOSEK Fusion.
 
 The covariance is never formed. It is given by a factor model

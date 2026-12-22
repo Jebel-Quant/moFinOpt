@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Scenario-tree planning: stochastic programming with recourse (#189).
 
 ``multiperiod.optimize`` plans one path of portfolios, fixed in advance. On a

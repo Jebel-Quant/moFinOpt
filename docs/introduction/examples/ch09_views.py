@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Black-Litterman: start from the returns the market implies, then add one view."""
 
 # start

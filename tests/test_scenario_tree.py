@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Scenario-tree planning (#189): multiperiod.ScenarioTree and multiperiod.optimize_tree."""
 
 from __future__ import annotations

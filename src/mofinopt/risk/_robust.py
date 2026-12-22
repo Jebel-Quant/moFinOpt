@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """``RobustFactorRiskModel``: a factor model with uncertain loadings and factor covariance (ch. 10.3)."""
 
 from __future__ import annotations

@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """The LaTeX companion's code runs, and each Fusion model and its moFinOpt version agree.
 
 ``docs/companion/companion.tex`` shows every Portfolio Cookbook model twice: hand-written

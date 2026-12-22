@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Chapter 7 with moFinOpt: maximise alpha with a 5% limit on the ex-ante tracking error."""
 
 # start

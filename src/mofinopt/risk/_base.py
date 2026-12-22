@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """The ``RiskModel`` base class and the volatility limits every model hands out."""
 
 from __future__ import annotations

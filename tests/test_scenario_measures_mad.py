@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for the deviation measures of cookbook 8.1.1 on risk.ScenarioRiskModel: MAD, alpha-shortfall, Huber."""
 
 from __future__ import annotations

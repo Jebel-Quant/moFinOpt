@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Uncertainty sets for expected returns, used as ``uncertainty.Box(0.01)`` etc.
 
 Robust optimisation (MOSEK Portfolio Cookbook, chapter 10) treats the expected

@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for scenario-based risk: risk.ScenarioRiskModel, CVaR limits and objectives (cookbook ch. 8)."""
 
 from __future__ import annotations

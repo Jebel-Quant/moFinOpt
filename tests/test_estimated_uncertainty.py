@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for uncertainty.Box.estimate / Ellipsoid.estimate and the chi-square quantile behind them (#150)."""
 
 from __future__ import annotations

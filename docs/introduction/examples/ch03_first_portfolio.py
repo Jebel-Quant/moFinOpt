@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """The first portfolio: mean-variance on eight stocks, long only and fully invested."""
 
 # start

@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """The entry points: ``optimize(risk_model, objective, constraints)``, ``frontier(...)`` and ``risk_budgeting(...)``."""
 
 from __future__ import annotations

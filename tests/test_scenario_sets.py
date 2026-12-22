@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """CVaR limits on scenario sets other than the optimised model, and their weighted average (#181).
 
 Wen, Peng, Liu, Sun and Bai (2013) cap the Basel III market-risk charge, a CVaR on each

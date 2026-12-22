@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for the short-sale limits: constraint.MaxShort and constraint.Collateral."""
 
 from __future__ import annotations

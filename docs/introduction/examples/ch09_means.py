@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Expected returns are hard to estimate, and the optimiser trusts every digit."""
 
 # start

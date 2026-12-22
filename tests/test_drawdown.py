@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for the maximum-drawdown limit on risk.ScenarioRiskModel (MOSEK Modeling Cookbook 2.2.7)."""
 
 from __future__ import annotations

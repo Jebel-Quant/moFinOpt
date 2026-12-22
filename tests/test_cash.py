@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for the cash position (``constraint.Cash``): budget, returns, result and frontier."""
 
 from __future__ import annotations

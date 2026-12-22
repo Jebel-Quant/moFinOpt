@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Shared fixtures: MOSEK license detection.
 
 MOSEK refuses to optimise without a license. Locally a missing license *skips* the

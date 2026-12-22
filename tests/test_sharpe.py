@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for ``objective.MaximizeSharpe`` (MOSEK Modeling Cookbook, section 3.3.4)."""
 
 from __future__ import annotations

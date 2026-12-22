@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Labelled test data shared by the high-level API tests."""
 
 from __future__ import annotations

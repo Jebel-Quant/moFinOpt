@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for ``constraint.GrossExposure``: exact or minimum ``sum(|w|)`` (Modeling Cookbook 9.1.7)."""
 
 from __future__ import annotations

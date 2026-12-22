@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for the trade-based mixed-integer constraints ``MaxTrades`` and ``MinTrade`` (cookbook 6.4, 6.5)."""
 
 from __future__ import annotations

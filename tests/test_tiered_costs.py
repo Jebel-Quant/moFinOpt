@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for tiered (convex piecewise-linear) trading costs, ``objective.TradingCost`` with tiers (issue #111)."""
 
 from __future__ import annotations

@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Two assets: the feasible set as a curve, and the best point under a risk cap."""
 
 import numpy as np

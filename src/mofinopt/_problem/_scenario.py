@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Scenario risk measures of :class:`Problem`: CVaR, shortfalls, drawdowns, Gini, EVaR, entropic risk, growth."""
 
 from __future__ import annotations

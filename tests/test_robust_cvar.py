@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for the Wasserstein-robust CVaR on risk.ScenarioRiskModel (#150)."""
 
 from __future__ import annotations

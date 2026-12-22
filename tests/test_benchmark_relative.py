@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for benchmark-relative optimisation: tracking error and active risk (cookbook ch. 7)."""
 
 from __future__ import annotations

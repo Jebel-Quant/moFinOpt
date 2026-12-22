@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for the entropic value at risk on ``risk.ScenarioRiskModel`` (cookbook 8.2.3)."""
 
 from __future__ import annotations

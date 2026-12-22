@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for the factor / specific split of FactorRiskModel risk and its separate limits."""
 
 from __future__ import annotations

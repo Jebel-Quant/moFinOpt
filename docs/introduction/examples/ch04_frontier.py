@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """The efficient frontier: one model, re-solved for many risk aversions."""
 
 # start

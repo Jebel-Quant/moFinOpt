@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Time an efficient frontier: ``optimize`` per point against one ``frontier`` call.
 
 ``frontier`` builds the Fusion model once and re-solves it with the swept value as a

@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for the expected-return estimators (MOSEK Portfolio Cookbook, section 4.1).
 
 Each estimator is checked against a plain transcription of the cookbook's formula,

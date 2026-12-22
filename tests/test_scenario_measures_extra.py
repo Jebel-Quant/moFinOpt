@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for the worst realisation, first lower partial moment and Gini mean difference (#149)."""
 
 from __future__ import annotations

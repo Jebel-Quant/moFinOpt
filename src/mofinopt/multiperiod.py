@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Multi-period planning: one portfolio per period, traded off against the cost of getting there.
 
 The MOSEK Portfolio Cookbook's simplified multi-period model (chapter 11, eq. 11.5)

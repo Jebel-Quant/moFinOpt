@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for objective.MeanVolatility and constraint.MinReturn."""
 
 from __future__ import annotations

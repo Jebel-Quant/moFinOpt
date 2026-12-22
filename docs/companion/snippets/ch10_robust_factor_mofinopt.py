@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Section 10.3 with moFinOpt: minimum worst-case risk when the loadings are uncertain."""
 
 # start

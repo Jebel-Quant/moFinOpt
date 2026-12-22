@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for ``objective.FixedTradingCost``: a fixed cost per traded asset (cookbook 6.2)."""
 
 from __future__ import annotations

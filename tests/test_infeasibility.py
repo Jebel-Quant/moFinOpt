@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Naming the conflicting constraints of an infeasible problem (MOSEK Modeling Cookbook, sections 2.3 and 8.2).
 
 MOSEK's infeasibility certificate proposes the candidates; re-solving without each one

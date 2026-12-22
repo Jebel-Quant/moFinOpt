@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Drawdowns: read the scenarios as a path in time; limit the worst fall from a peak."""
 
 import numpy as np

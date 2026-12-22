@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """The user guide's examples run and print what the page says.
 
 rhiza-test runs the README's ``pycon`` blocks, but no CI job checks the ones in

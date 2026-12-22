@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Section 9.3.2 in Fusion: risk parity through the exponential cone, then rescaled."""
 
 # start

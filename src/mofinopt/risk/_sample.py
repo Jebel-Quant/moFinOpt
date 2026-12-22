@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """``SampleCovariance``: a risk model given by its covariance matrix."""
 
 from __future__ import annotations

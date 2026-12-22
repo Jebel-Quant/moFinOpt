@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Cash that earns interest, and costs paid out of the portfolio itself."""
 
 # start

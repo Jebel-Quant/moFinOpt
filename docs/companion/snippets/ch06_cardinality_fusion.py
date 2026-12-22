@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Sections 6.4 and 6.5 in Fusion: at most three holdings, each zero or at least 10%."""
 
 # start

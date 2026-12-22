@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for the drawdown family on risk.ScenarioRiskModel: average drawdown, CDaR, ulcer index and EDaR (#148)."""
 
 from __future__ import annotations

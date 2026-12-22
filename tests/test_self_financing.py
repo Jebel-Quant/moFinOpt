@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for constraint.SelfFinancing: transaction costs paid out of the portfolio."""
 
 from __future__ import annotations

@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """``to_fusion`` writes a Fusion script that solves to exactly what ``optimize`` returns (#175).
 
 The script rebuilds the model ``optimize`` builds, call for call, so the same solver on

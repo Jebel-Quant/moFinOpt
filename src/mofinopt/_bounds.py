@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Shared checks for ``(lower, upper)`` bounds and factor-model inputs (internal).
 
 Used by :mod:`mofinopt.constraint`, :mod:`mofinopt.risk` and :mod:`mofinopt.factor`, so

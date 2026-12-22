@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Round lots: trade whole blocks of shares in a 250,000 portfolio."""
 
 # start

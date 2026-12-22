@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for ``risk.GaussianMixture`` with expected utility and EVaR (cookbook 8.3)."""
 
 from __future__ import annotations

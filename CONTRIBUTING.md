@@ -42,6 +42,8 @@ forks, so its test jobs fail there; a maintainer checks those changes separately
 - **Sign-off:** every commit is signed off with `git commit -s`. This certifies the
   [Developer Certificate of Origin](https://developercertificate.org/): that you have the
   right to submit the change under the project's license.
+- **License header:** every Python file starts with the copyright and
+  `SPDX-License-Identifier: MIT` lines. Copy them from any existing file.
 - **Title:** it follows [Conventional Commits](https://www.conventionalcommits.org/)
   (`feat:`, `fix:`, `docs:`, ...), because it becomes the changelog entry.
 - **Template files:** files listed in `.rhiza/template.lock` come from
@@ -50,6 +52,28 @@ forks, so its test jobs fail there; a maintainer checks those changes separately
 
 Contributions are released under the project's
 [MIT license](https://github.com/Jebel-Quant/moFinOpt/blob/main/LICENSE).
+
+## How changes are reviewed
+
+Reviews happen in public, on the pull request. The maintainer reviews every contribution, and
+anyone else is welcome to comment. A maintainer's own changes are reviewed by another
+maintainer or contributor when one is available. Until then they are merged on passing CI.
+
+The reviewer checks that:
+
+- the change is worth having and fits the
+  [roadmap](https://github.com/Jebel-Quant/moFinOpt/blob/main/ROADMAP.md)
+- the formulation is correct, with a reference for the mathematics where it isn't obvious
+- the tests would fail without the change, and compare results with an independent calculation
+  or a published number where possible
+- wrong inputs raise a clear error, and nothing in the
+  [security design](https://jebel-quant.github.io/moFinOpt/security-design/) is weakened
+- the public API follows the existing names and conventions, and breaking changes are marked
+- the requirements above are met
+
+A change is acceptable when CI passes, the reviewer has approved it and every question raised in
+the review is settled. Automated reviews and AI assistance can help, but don't replace the
+approval of a person.
 
 ## How the project is run
 

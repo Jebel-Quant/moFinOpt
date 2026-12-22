@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for penalty terms on objectives (``objective - penalty``, ``objective + penalty``)."""
 
 from __future__ import annotations

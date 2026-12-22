@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Planning several periods at once when forecasts change and trading costs money."""
 
 # start

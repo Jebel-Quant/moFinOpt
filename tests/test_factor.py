@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for the cash-neutral factor-model portfolio.
 
 Tolerances: the objective is linear and the optimum sits on the boundary of the

@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Chi-square quantiles without scipy, for the estimated uncertainty sets (``uncertainty.*.estimate``).
 
 The chi-square distribution with ``k`` degrees of freedom has the CDF ``P(k/2, x/2)``,

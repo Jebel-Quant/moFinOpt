@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Section 4.2.1 with moFinOpt: a shrunk covariance estimated from returns, then used."""
 
 # start

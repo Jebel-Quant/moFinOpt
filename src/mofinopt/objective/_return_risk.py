@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Return, risk and benchmark objectives (mean-variance, mean-volatility, tracking)."""
 
 from __future__ import annotations

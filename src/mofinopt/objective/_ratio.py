@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Ratio objectives: the maximum Sharpe ratio and the maximum diversification ratio."""
 
 from __future__ import annotations

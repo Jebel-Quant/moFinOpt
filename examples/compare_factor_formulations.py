@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Compare the two factor-model formulations of ``cash_neutral_factor_portfolio``.
 
 For random factor models of growing size, with dense exposures (statistical

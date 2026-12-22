@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for estimate.entropy_pooling and its views (#150)."""
 
 from __future__ import annotations

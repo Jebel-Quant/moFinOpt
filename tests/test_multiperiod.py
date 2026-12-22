@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for multi-period planning (MOSEK Portfolio Cookbook, chapter 11)."""
 
 from __future__ import annotations

@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Shadow prices and constraint attribution in results (MOSEK Modeling Cookbook, sections 2.4.4 and 8.5.2).
 
 A shadow price is checked against a finite difference of the optimal objective: perturb

@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Portfolio objectives, used as ``objective.MaximizeReturn(mu)`` etc.
 
 An objective can carry penalty terms: subtract a penalty from an objective that is

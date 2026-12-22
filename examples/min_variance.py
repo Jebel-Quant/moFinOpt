@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Minimum-variance portfolio that works with any risk model.
 
 ``min_variance`` takes a ``risk.RiskModel`` and nothing model-specific, so the same

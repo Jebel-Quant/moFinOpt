@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Risk models estimated from returns, used as ``estimate.ledoit_wolf(returns)`` etc.
 
 Every estimator takes a ``T x n`` array of returns (one row per period, one column

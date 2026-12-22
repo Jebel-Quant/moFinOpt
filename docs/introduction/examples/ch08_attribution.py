@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Attribution: the unconstrained optimum, and how far each constraint pushed it."""
 
 # start

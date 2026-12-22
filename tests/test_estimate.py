@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for ``mofinopt.estimate``: risk models estimated from a returns table."""
 
 from __future__ import annotations

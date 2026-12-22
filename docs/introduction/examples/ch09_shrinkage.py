@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Covariance estimation: five years of monthly data, and what shrinkage buys."""
 
 # start

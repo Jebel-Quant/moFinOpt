@@ -67,7 +67,7 @@ class MaximizeSharpe(_Ratio):
 
     def _numerator(self, problem: Problem) -> NDArray[np.float64]:
         """The excess returns ``mu - risk_free``."""
-        return problem.align(self.expected_returns, "expected_returns") - self.risk_free
+        return problem.align(self.expected_returns, "expected_returns", finite=True) - self.risk_free
 
     def _infeasible_reason(self) -> str:
         """No allowed portfolio beats the risk-free rate."""

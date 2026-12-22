@@ -19,4 +19,6 @@ nav:
       - "Optimising Portfolios: an introduction": introduction/introduction.pdf
       - "Cookbook companion: Fusion and moFinOpt": companion/companion.pdf
   - Development:
+      - Architecture: architecture.md
+      - Security design: security-design.md
       - Rhiza: development/rhiza.md

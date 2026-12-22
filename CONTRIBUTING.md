@@ -1,6 +1,7 @@
 # Contributing to moFinOpt
 
-Bug reports, ideas and pull requests are welcome.
+Bug reports, ideas and pull requests are welcome. Everyone taking part follows the
+[code of conduct](https://github.com/Jebel-Quant/moFinOpt/blob/main/CODE_OF_CONDUCT.md).
 
 ## Reporting bugs and asking for features
 
@@ -33,10 +34,14 @@ forks, so its test jobs fail there; a maintainer checks those changes separately
 
 - **Tests:** new functionality must come with automated tests, and a bug fix with a test
   that fails without it. CI enforces a 90% coverage floor.
-- **Style:** `make fmt` passes. Public modules, classes and functions have docstrings, and
-  function arguments have type annotations.
+- **Style:** the code follows [PEP 8](https://peps.python.org/pep-0008/), with the exceptions
+  set in `ruff.toml`, and `make fmt` passes. Public modules, classes and functions
+  have docstrings, and function arguments have type annotations.
 - **Documentation:** user-visible changes are described in `docs/user-guide.md`, and in the
   README only if they change the overview.
+- **Sign-off:** every commit is signed off with `git commit -s`. This certifies the
+  [Developer Certificate of Origin](https://developercertificate.org/): that you have the
+  right to submit the change under the project's license.
 - **Title:** it follows [Conventional Commits](https://www.conventionalcommits.org/)
   (`feat:`, `fix:`, `docs:`, ...), because it becomes the changelog entry.
 - **Template files:** files listed in `.rhiza/template.lock` come from
@@ -45,3 +50,9 @@ forks, so its test jobs fail there; a maintainer checks those changes separately
 
 Contributions are released under the project's
 [MIT license](https://github.com/Jebel-Quant/moFinOpt/blob/main/LICENSE).
+
+## How the project is run
+
+- [GOVERNANCE.md](https://github.com/Jebel-Quant/moFinOpt/blob/main/GOVERNANCE.md): who decides what
+- [ROADMAP.md](https://github.com/Jebel-Quant/moFinOpt/blob/main/ROADMAP.md): what is planned
+- [Architecture](https://jebel-quant.github.io/moFinOpt/architecture/): how the code is organised

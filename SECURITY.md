@@ -49,6 +49,29 @@ uvx pypi-attestations verify pypi \
     pypi:mofinopt-0.5.0-py3-none-any.whl
 ```
 
+## Rebuilding a release
+
+The build is reproducible: the same source and the same version of
+[uv](https://docs.astral.sh/uv/) give the same files, bit for bit. So you can check that a
+package on PyPI was built from the source in this repository. For version 0.5.0:
+
+```bash
+# download the published wheel and see which uv version built it
+pip download mofinopt==0.5.0 --no-deps --dest published
+unzip -p published/mofinopt-0.5.0-py3-none-any.whl '*/WHEEL'   # Generator: uv 0.13.15
+
+# build the same tag with that version
+git clone --branch v0.5.0 https://github.com/Jebel-Quant/moFinOpt.git
+(cd moFinOpt && uvx uv@0.13.15 build --out-dir ../rebuilt)
+
+# compare the checksums
+shasum -a 256 published/*.whl rebuilt/*.whl
+```
+
+The uv version matters, because uv writes it into the wheel. With another version the package
+code is the same but the checksums differ. The source distribution can be compared in the same
+way, with the `.tar.gz` file from [PyPI](https://pypi.org/project/mofinopt/#files).
+
 ## Security design
 
 [Security design](https://jebel-quant.github.io/moFinOpt/security-design/) describes what the

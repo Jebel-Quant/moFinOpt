@@ -313,5 +313,5 @@ This repo follows `jebel-quant/rhiza` (pinned in `.rhiza/template.yml`, profile 
 - Tests live under `tests/`, named `test_*.py`. `pytest.ini` is strict (`--strict-markers --strict-config`) and needs pytest ≥ 9.1. Register custom markers in `tests/conftest.py` (`pytest_configure`), not in `pytest.ini`.
 - Every public module, class and function needs a docstring, because interrogate gates docstring coverage.
 - Give every dependency a lower bound (`uv add <pkg>` writes one).
-- Notebooks declare every package they import in their PEP 723 header, including numpy and pandas. Otherwise `marimo export --sandbox` tries to add them itself and fails. marimo and plotly are also in the `dev` group, so `make marimo-validate` and deptry can see them.
+- Notebooks declare every package they import in their PEP 723 header, including numpy and pandas. Otherwise `marimo export --sandbox` tries to add them itself and fails. marimo and plotly are also in the `dev` group, so `make marimo-validate` and deptry can see them. cvxcla is only in the header of `efficient_frontier.py` (deptry ignores it), so `make marimo-validate` fails for that notebook; run it with `uv run --script`.
 - README code examples are ```` ```pycon ```` doctests with `>>>` prompts, since `make docs-examples` checks them.

@@ -49,7 +49,7 @@ class MaximizeReturn(Objective):
 
     def _expression(self, problem: Problem) -> mf.Expression:
         """Return ``mu' w`` (plus ``rate * cash`` with a cash position), less the worst-case shortfall."""
-        mu = problem.align(self.expected_returns, "expected_returns")
+        mu = problem.align(self.expected_returns, "expected_returns", finite=True)
         return _worst_case_return(problem, mu, self.uncertainty)
 
 
@@ -237,7 +237,7 @@ class MeanVariance(Objective):
         Inside ``frontier(..., risk_aversions=...)``, ``gamma`` is the swept parameter
         instead of ``risk_aversion``.
         """
-        mu = problem.align(self.expected_returns, "expected_returns")
+        mu = problem.align(self.expected_returns, "expected_returns", finite=True)
         swept = problem.parameters.get("risk_aversion")
         if swept is None:
             penalty = mf.Expr.mul(0.5 * self.risk_aversion, problem.variance())
@@ -281,6 +281,6 @@ class MeanVolatility(Objective):
 
     def _expression(self, problem: Problem) -> mf.Expression:
         """Return the (worst-case) return ``mu' w`` less ``delta t``, with ``t >= volatility``."""
-        mu = problem.align(self.expected_returns, "expected_returns")
+        mu = problem.align(self.expected_returns, "expected_returns", finite=True)
         wc_return = _worst_case_return(problem, mu, self.uncertainty)
         return mf.Expr.sub(wc_return, mf.Expr.mul(float(self.risk_aversion), problem.volatility()))

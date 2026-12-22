@@ -138,7 +138,7 @@ class MeanMAD(Objective):
 
     def _expression(self, problem: Problem) -> mf.Expression:
         """Return ``mu' w - delta * mad_bound``; maximising makes the bound exact."""
-        mu = problem.align(self.expected_returns, "expected_returns")
+        mu = problem.align(self.expected_returns, "expected_returns", finite=True)
         mad = _scenario_model(problem, "MeanMAD")._mad(problem)
         return mf.Expr.sub(problem.expected_return(mu), mf.Expr.mul(float(self.risk_aversion), mad))
 
@@ -283,7 +283,7 @@ class MeanAlphaShortfall(Objective):
 
     def _expression(self, problem: Problem) -> mf.Expression:
         """Return ``mu' w - delta * shortfall_bound``; maximising makes the bound exact."""
-        mu = problem.align(self.expected_returns, "expected_returns")
+        mu = problem.align(self.expected_returns, "expected_returns", finite=True)
         shortfall = _scenario_model(problem, "MeanAlphaShortfall")._alpha_shortfall(problem, self.alpha)
         return mf.Expr.sub(problem.expected_return(mu), mf.Expr.mul(float(self.risk_aversion), shortfall))
 
@@ -435,7 +435,7 @@ class MeanCVaR(Objective):
 
     def _expression(self, problem: Problem) -> mf.Expression:
         """Return ``mu' w - delta * cvar_bound``; maximising makes the bound exact."""
-        mu = problem.align(self.expected_returns, "expected_returns")
+        mu = problem.align(self.expected_returns, "expected_returns", finite=True)
         cvar = _scenario_cvar(problem, self.confidence, "MeanCVaR")
         return mf.Expr.sub(problem.expected_return(mu), mf.Expr.mul(float(self.risk_aversion), cvar))
 
@@ -504,7 +504,7 @@ class MeanSemiDeviation(Objective):
 
     def _expression(self, problem: Problem) -> mf.Expression:
         """Return ``mu' w - delta * s``; maximising makes the bound ``s`` exact."""
-        mu = problem.align(self.expected_returns, "expected_returns")
+        mu = problem.align(self.expected_returns, "expected_returns", finite=True)
         bound = _scenario_semi_deviation(problem, self.target, "MeanSemiDeviation")
         return mf.Expr.sub(problem.expected_return(mu), mf.Expr.mul(float(self.risk_aversion), bound))
 
@@ -572,7 +572,7 @@ class MeanLowerPartialMoment(Objective):
 
     def _expression(self, problem: Problem) -> mf.Expression:
         """Return ``mu' w - delta * lpm``; maximising makes the bound exact."""
-        mu = problem.align(self.expected_returns, "expected_returns")
+        mu = problem.align(self.expected_returns, "expected_returns", finite=True)
         model = _scenario_model(problem, "MeanLowerPartialMoment")
         bound = model._lower_partial_moment(problem, self.target)
         return mf.Expr.sub(problem.expected_return(mu), mf.Expr.mul(float(self.risk_aversion), bound))

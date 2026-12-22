@@ -353,7 +353,7 @@ class MinReturn(Constraint):
 
     def _apply(self, problem: Problem) -> None:
         """Add ``mu' w (+ rate * cash) - shortfall >= target``."""
-        mu = problem.align(self.expected_returns, "MinReturn.expected_returns")
+        mu = problem.align(self.expected_returns, "MinReturn.expected_returns", finite=True)
         wc_return = _worst_case_return(problem, mu, self.uncertainty)
         # Without uncertainty the return is linear in the weights, with gradient mu.
         rows = mu[None, :]

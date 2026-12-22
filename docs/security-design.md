@@ -19,10 +19,14 @@ moFinOpt is a library that runs inside your Python process with your permissions
 
 ## What it doesn't promise
 
+- **No separation of users.** moFinOpt is made for one user per process. An application that
+  serves several users needs a separate process for each of them.
 - **No sandbox.** Functions passed to `constraint.Custom` and `objective.Custom` are your
   code and run with your permissions. Never take them from someone you don't trust.
 - **No resource limits by default.** Large or integer problems can use a lot of time and
-  memory. Set `time_limit=` and limit the problem size if others choose the inputs.
+  memory. Set `time_limit=` and limit the problem size if others choose the inputs. The time
+  limit applies to each solve, and explaining an infeasible problem takes several, so limit
+  the total time in your application too.
 - **No judgement of your data.** Plausible but wrong inputs give wrong portfolios.
 - **No access control.** Deciding who may run an optimisation or see its result is up to
   your application.
@@ -31,13 +35,15 @@ moFinOpt is a library that runs inside your Python process with your permissions
 ## Threat model
 
 What needs protecting is the process moFinOpt runs in, the confidentiality of positions and
-estimates, the integrity of the results, and the package you install.
+estimates, the integrity of the results, the package you install, and the MOSEK license (your
+license file, and the one this project uses in CI).
 
 | Threat | Countermeasure |
 |---|---|
 | Crafted input data runs code | Inputs are numbers and labels. The library has no `eval`, `exec`, deserialisation or subprocess calls. Scripts made by `to_fusion` quote labels as string literals |
 | Malformed input gives a wrong result without warning | Arguments are checked for shape, sign, labels and finite values where they are used, and MOSEK refuses invalid numbers that remain. Solutions are checked against their constraints |
 | Confidential figures leak | No results in the logs. From `INFO` up they hold sizes, timings and status. Inputs appear only at `DEBUG` and in error messages, see [below](#what-logs-and-errors-contain) |
+| The project's MOSEK license leaks from CI | It is stored as a GitHub Actions secret and written only for the jobs that run the solver. Pull requests from forks can't use it. moFinOpt itself never opens your license file, only MOSEK does |
 | Someone tampers with a release | Releases are built in GitHub Actions and published with signed provenance that [you can verify](https://github.com/Jebel-Quant/moFinOpt/blob/main/SECURITY.md#verifying-a-release) |
 | A dependency is vulnerable or replaced | Two runtime dependencies. The development lock file records hashes, Dependabot proposes updates and OpenSSF Scorecard checks for known vulnerabilities |
 | A malicious change is merged | Changes to `main` need a pull request and passing CI. The organisation requires two-factor authentication |

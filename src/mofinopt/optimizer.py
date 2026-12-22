@@ -303,7 +303,9 @@ def optimize(
             required) or an array in asset order. Trade-based constraints such as
             ``constraint.MaxTurnover`` measure ``w - initial_weights``, and the result
             reports the turnover.
-        time_limit: Stop the solver after this many seconds (wall clock).
+        time_limit: Stop the solver after this many seconds (wall clock). The limit applies
+            to each solve: explaining an infeasible problem solves it several more times,
+            so the whole call can take longer.
         mip_gap: Relative optimality gap at which a problem with integer variables
             (``constraint.MaxPositions``, ``constraint.MinPosition``) counts as solved;
             MOSEK's default is ``1e-4``.

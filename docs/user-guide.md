@@ -234,6 +234,10 @@ relative gap at which an integer problem counts as solved (MOSEK's default is
 raises `OptimizationError` with the gap reached; `accept_feasible=True` takes that
 solution instead, with `status="feasible"`. Continuous problems are unaffected.
 
+The time limit applies to each solve, not to the whole call. `frontier` solves once per
+point, and `optimize` solves an infeasible problem several more times to find out which
+constraints are in conflict.
+
 ## More examples
 
 The examples below continue from the README's quick start:

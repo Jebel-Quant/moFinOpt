@@ -194,6 +194,10 @@ make all       # every gate CI runs
 
 `make help` lists every target.
 
+Report bugs and suggest features in the [issue tracker](https://github.com/Jebel-Quant/moFinOpt/issues).
+[CONTRIBUTING.md](https://github.com/Jebel-Quant/moFinOpt/blob/main/CONTRIBUTING.md) explains how to
+contribute a change.
+
 ## License
 
 [MIT](LICENSE)

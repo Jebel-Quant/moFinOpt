@@ -50,3 +50,23 @@ chapter in the [MOSEK guide](guide.md).
 | [Chapter 10: robust optimization](notebooks/cookbook_robust.html) | 10.5 robust mean-variance (10.17): frontiers and weights as the ellipsoid's radius grows, compared rather than asserted (the chapter prints no numbers); the worst-case return floor (10.9) with a box against an ellipsoid; 10.3 a robust one-factor model with uncertain loadings. |
 | [Chapter 11: multi-period optimization](notebooks/cookbook_multiperiod.html) | 11.3 the example (eq. 11.8) planned over six periods with a rotating forecast: the plan against trading one period at a time, the periods decoupling without costs, turnover falling as costs rise, and 11.2 a terminal portfolio (eq. 11.6) reached in one jump or spread out by market impact. The chapter prints no numbers, so the notebook checks properties of the plan. |
 | [Chapter 12: regularization](notebooks/cookbook_regularization.html) | 12.2 the ridge, LASSO and 3/2 penalties on the trade, attached to a mean-variance problem (the tracking objective of 12.3 is not covered). |
+
+## Standalone scripts
+
+Five runnable scripts live in `examples/`. Run any of them with `uv run python` (a
+MOSEK license is needed to run them):
+
+```bash
+uv run python examples/long_only_markowitz.py
+```
+
+| Script | What it shows |
+|---|---|
+| `examples/long_only_markowitz.py` | Rebuilds `long_only_markowitz` with the high-level API and compares the weights. |
+| `examples/cash_neutral_factor.py` | Rebuilds `cash_neutral_factor_portfolio` with the high-level API and compares the results. |
+| `examples/min_variance.py` | Minimum-variance portfolio that works with any `risk.RiskModel`, including a custom risk model you write yourself, comparing three equivalent representations. |
+| `examples/compare_factor_formulations.py` | Compares the two factor-model formulations of `cash_neutral_factor_portfolio` on dense and sparse random models (problem size, median solve time and expected return). |
+| `examples/frontier_timing.py` | Times an efficient frontier computed with one `optimize` call per point against a single `frontier` call over growing random factor models, and checks the largest weight difference. |
+
+If you want to implement your own `risk.RiskModel`, start with
+`examples/min_variance.py`.

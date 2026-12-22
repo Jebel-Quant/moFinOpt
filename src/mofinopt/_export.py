@@ -9,7 +9,9 @@ table from each object's ``id`` to the statement that made it. It patches the pu
 static functions of ``Expr``, ``Domain``, ``Var`` and ``Matrix``, the building methods of
 ``Model`` and the slicing methods of Fusion objects, and skips the calls Fusion makes
 internally (a depth counter). The patches are process-wide, so one lock serialises
-tracing; they are removed before ``to_fusion`` returns.
+tracing, and calls from any thread but the exporting one go straight to the original:
+another thread's problem never ends up in the script. The patches are removed before
+``to_fusion`` returns.
 
 Each recorded call is a statement whose arguments are a small tree: other statements,
 constants, named arrays. Pure statements (expressions and domains) used once are inlined
@@ -165,6 +167,8 @@ class _Tracer:
     def __init__(self, model: mf.Model, arrays: dict[str, np.ndarray], imported: frozenset[str]) -> None:
         """Trace calls on ``model``; name ``arrays`` by their key, ``imported`` ones come from a module."""
         self.model = model
+        #: The exporting thread: calls from any other one are not recorded.
+        self.thread = threading.get_ident()
         self.arrays = arrays
         self.imported = imported
         self.used_arrays: dict[str, np.ndarray] = {}
@@ -179,6 +183,10 @@ class _Tracer:
         self.names: dict[int, str] = {}
 
     # -- recording --------------------------------------------------------------------
+
+    def is_foreign(self) -> bool:
+        """Whether the caller runs in another thread than the export."""
+        return threading.get_ident() != self.thread
 
     def bind(self, obj: Any, statement: int) -> None:
         """Remember that ``obj`` is the result of ``statement``."""
@@ -376,8 +384,8 @@ def _wrap(
     function = original.__func__ if static else original
 
     def traced(*args: Any, **kwargs: Any) -> Any:
-        """Call the original; record the call unless Fusion made it."""
-        if tracer.depth:
+        """Call the original; record the call unless Fusion or another thread made it."""
+        if tracer.is_foreign() or tracer.depth:
             return function(*args, **kwargs)
         tracer.depth += 1
         try:
@@ -599,7 +607,8 @@ def to_fusion(
     Raises:
         TypeError: If an argument is not a risk model, objective or constraint.
         ValueError: If labelled inputs do not match the risk model's assets, a solver
-            setting is out of range, or ``data_module`` is given without ``data``.
+            setting is out of range, or ``data_module`` is given without ``data`` or is
+            not the dotted name of a module.
         NotImplementedError: If the model holds a Fusion object the exporter cannot write.
 
     """
@@ -627,6 +636,11 @@ def _checked_data(data: Mapping[str, Any] | None, data_module: str | None) -> di
     """The user's ``data`` as float arrays, after checking the names (and that a module has some)."""
     if data_module is not None and not data:
         msg = "data_module needs data: the names to import from it"
+        raise ValueError(msg)
+    if data_module is not None and not all(
+        part.isidentifier() and not keyword.iskeyword(part) for part in data_module.split(".")
+    ):
+        msg = f"data_module {data_module!r} is not the dotted name of a module"
         raise ValueError(msg)
     named = {name: np.asarray(value, dtype=np.float64) for name, value in (data or {}).items()}
     for name in named:
@@ -661,13 +675,14 @@ def _commenting(
     @contextlib.contextmanager
     def owned_by(self: ProblemCore, owner: object) -> Iterator[None]:
         """Comment on the block, then attribute its rows as usual."""
-        tracer.comment(_describe(owner, arrays, assets))
+        if not tracer.is_foreign():
+            tracer.comment(_describe(owner, arrays, assets))
         with original_owned_by(self, owner):
             yield
 
     def apply(self: Objective, problem: Problem) -> None:
         """Comment (for the exported objective, not one it wraps), then apply it."""
-        if self is objective:
+        if self is objective and not tracer.is_foreign():
             tracer.comment(f"objective: {_describe(self, arrays, assets)}")
         return original_apply(self, problem)
 

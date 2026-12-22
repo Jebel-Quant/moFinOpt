@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for log growth (Kelly) and entropic risk on ``risk.ScenarioRiskModel`` (#178)."""
 
 from __future__ import annotations

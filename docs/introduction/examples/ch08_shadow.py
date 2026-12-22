@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Shadow prices: what each limit costs, checked by relaxing it a little."""
 
 # start

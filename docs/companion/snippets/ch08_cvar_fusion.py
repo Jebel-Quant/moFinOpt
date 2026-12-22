@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Eq. 8.14 in Fusion: minimise the 95% CVaR of the loss over return scenarios (an LP)."""
 
 # start

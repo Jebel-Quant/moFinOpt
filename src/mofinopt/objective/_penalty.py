@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Penalty terms: L1 / L2 penalties, trading costs, fixed costs and market impact."""
 
 from __future__ import annotations

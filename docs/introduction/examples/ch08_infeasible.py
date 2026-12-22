@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """When no portfolio satisfies every rule: the error names the rules that conflict."""
 
 # start

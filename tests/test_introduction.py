@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """The LaTeX introduction's examples run, and the numbers and figures it quotes are current.
 
 ``docs/introduction/introduction.tex`` shows each file of ``docs/introduction/examples``

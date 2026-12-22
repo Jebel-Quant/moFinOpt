@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for mofinopt.optimize: inputs, labels, results and failures."""
 
 from __future__ import annotations

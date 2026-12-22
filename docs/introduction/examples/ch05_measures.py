@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Three risk measures on the same scenarios, and the portfolio each one prefers."""
 
 # start

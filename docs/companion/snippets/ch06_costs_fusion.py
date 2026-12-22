@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Sections 6.1 and 6.3 in Fusion: mean-variance less linear costs and market impact."""
 
 # start

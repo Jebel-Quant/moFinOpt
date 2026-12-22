@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for ``mofinopt.risk_budgeting`` and ``RiskModel.risk_contributions`` (cookbook ch. 9)."""
 
 from __future__ import annotations

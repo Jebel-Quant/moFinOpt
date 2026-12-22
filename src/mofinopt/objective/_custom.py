@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """``objective.Custom``: your own MOSEK Fusion objective, the counterpart of ``constraint.Custom`` (#179)."""
 
 from __future__ import annotations

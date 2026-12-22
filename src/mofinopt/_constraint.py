@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """The ``Constraint`` base class, apart from the constraints themselves.
 
 ``risk`` builds its risk limits on this class, and ``constraint`` imports ``objective``

@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Sample covariance, Ledoit-Wolf and OAS shrinkage, and PCA factor models (ch. 4.2, 5.2.2)."""
 
 from __future__ import annotations

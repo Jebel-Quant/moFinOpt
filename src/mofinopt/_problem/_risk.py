@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Risk building blocks of :class:`Problem`: norms, volatility, tracking error, mixtures."""
 
 from __future__ import annotations

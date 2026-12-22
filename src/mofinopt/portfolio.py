@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Long-only mean-variance portfolio optimisation with MOSEK Fusion.
 
 The problem solved is the classic Markowitz trade-off

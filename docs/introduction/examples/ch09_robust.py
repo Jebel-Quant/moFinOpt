@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Robust optimisation: plan for the worst expected returns in an uncertainty set."""
 
 # start

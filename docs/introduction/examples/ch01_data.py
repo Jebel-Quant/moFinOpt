@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """The book's data: eight stocks, their means, volatilities and correlations."""
 
 # start

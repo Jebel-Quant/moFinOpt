@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for current holdings (``optimize(..., initial_weights=...)``) and MaxTurnover."""
 
 from __future__ import annotations

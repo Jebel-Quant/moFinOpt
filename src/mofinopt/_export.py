@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Export a problem as a standalone MOSEK Fusion script (``to_fusion``, #175).
 
 ``optimize`` builds a real Fusion model; ``to_fusion`` builds the same one while a

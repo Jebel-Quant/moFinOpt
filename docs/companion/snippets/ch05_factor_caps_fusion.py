@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Eq. 5.3 in Fusion: maximise return with caps on factor and specific volatility."""
 
 # start

@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Eq. 11.5 in Fusion: three periods planned at once, linked by trading costs."""
 
 # start

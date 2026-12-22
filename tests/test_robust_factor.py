@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for the robust factor model (MOSEK Portfolio Cookbook, section 10.3)."""
 
 from __future__ import annotations

@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for the linear tracking-error measures of cookbook 7.4.3 on risk.ScenarioRiskModel."""
 
 from __future__ import annotations

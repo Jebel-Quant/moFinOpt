@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """``FactorRiskModel``: covariance ``B F B' + diag(d)``, with factor exposure and volatility limits."""
 
 from __future__ import annotations

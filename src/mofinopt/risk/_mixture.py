@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """``GaussianMixture``: a mixture of normal regimes, with its certainty equivalent and EVaR (ch. 8.3)."""
 
 from __future__ import annotations

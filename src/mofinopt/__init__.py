@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """moFinOpt: portfolio optimisation with MOSEK, without writing cones.
 
 High-level API::

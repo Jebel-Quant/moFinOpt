@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """The least risky portfolio, and the equal-weight portfolio for comparison."""
 
 # start

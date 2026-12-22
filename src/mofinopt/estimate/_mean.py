@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Expected-return estimates (ch. 4.1): James-Stein, Jorion, implied returns and Black-Litterman."""
 
 from __future__ import annotations

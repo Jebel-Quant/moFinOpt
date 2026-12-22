@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Eq. 2.3 with moFinOpt: the mean-variance trade-off with risk aversion delta."""
 
 # start

@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for ``estimate.nearest_psd`` (Higham 1988, 2002)."""
 
 from __future__ import annotations

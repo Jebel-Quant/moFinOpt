@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Mixed-integer building blocks of :class:`Problem`: position and trade indicators, round lots."""
 
 from __future__ import annotations

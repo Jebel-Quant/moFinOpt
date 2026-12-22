@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Exceptions raised by the portfolio API."""
 
 from __future__ import annotations

@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Section 4.3 with moFinOpt: mean-variance with a 2-norm (ridge) penalty on the weights."""
 
 # start

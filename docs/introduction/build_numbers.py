@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 r"""Run every example of the introduction and write the numbers and figure data it quotes.
 
 Each example in ``examples/`` leaves ``NUMBERS = {name: (value, decimals)}`` and,

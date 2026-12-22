@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """``ScenarioRiskModel``: risk measured on return scenarios (CVaR, EVaR, MAD, drawdown, ...; ch. 7.4.3, 8)."""
 
 from __future__ import annotations

@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """General linear rows ``lower <= A w <= upper`` (``LinearConstraints``) and per-asset ``MinPosition`` sizes (#180).
 
 ``GroupLimits`` and ``BetaBounds`` are special cases of ``LinearConstraints``, so the

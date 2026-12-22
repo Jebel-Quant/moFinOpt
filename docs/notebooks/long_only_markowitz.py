@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
+
 # /// script
 # requires-python = ">=3.11"
 # dependencies = [

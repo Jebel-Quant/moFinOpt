@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """A market-neutral long-short book: no exposure to the factor, leverage capped."""
 
 # start

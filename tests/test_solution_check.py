@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Contradictory rows and the check of every reported solution (#129, #193).
 
 MOSEK 11.2.9's conic presolve called a problem with two parallel equality rows of

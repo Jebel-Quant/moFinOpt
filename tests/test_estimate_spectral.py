@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for the spectral estimators ``estimate.nonlinear_shrinkage`` and ``estimate.denoise``."""
 
 from __future__ import annotations

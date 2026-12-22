@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Eq. 10.17 with moFinOpt: robust mean-variance, expected returns in an ellipsoid."""
 
 # start

@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """The tangency portfolio: the best ratio of excess return to volatility."""
 
 # start

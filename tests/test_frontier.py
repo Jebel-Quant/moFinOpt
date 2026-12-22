@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for mofinopt.frontier: one model re-solved over risk aversions or volatility limits."""
 
 from __future__ import annotations

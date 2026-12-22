@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Eq. 12.18 in Fusion: least-squares index tracking, penalties on the trade."""
 
 # start

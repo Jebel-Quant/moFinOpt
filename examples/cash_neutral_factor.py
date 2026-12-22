@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """``cash_neutral_factor_portfolio`` rebuilt with the high-level API, and compared with it.
 
 uv run python examples/cash_neutral_factor.py

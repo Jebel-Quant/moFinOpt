@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Data shared by the introduction's examples.
 
 The expected returns and covariance are the MOSEK Portfolio Optimization Cookbook's

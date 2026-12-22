@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Entropy pooling: reweight the scenarios as little as possible to meet a view."""
 
 # start

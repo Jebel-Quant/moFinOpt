@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Eigenvalue methods: ``nearest_psd``, ``nonlinear_shrinkage``, ``denoise`` and ``condition_regularized``."""
 
 from __future__ import annotations

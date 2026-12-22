@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """``long_only_markowitz`` rebuilt with the high-level API, and compared with it.
 
 uv run python examples/long_only_markowitz.py

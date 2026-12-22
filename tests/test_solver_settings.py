@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for the solver settings of ``optimize``/``frontier``: time limit, MIO gap, unproven solutions (#78)."""
 
 from __future__ import annotations

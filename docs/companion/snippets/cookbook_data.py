@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Data shared by the companion's snippets.
 
 The expected returns and covariance are the Portfolio Cookbook's section 2.4 example

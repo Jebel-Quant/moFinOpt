@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """The high-level API reproduces the two cone-level examples exactly."""
 
 from __future__ import annotations

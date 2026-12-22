@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for mofinopt.risk: evaluation, validation and the risk-model limits."""
 
 from __future__ import annotations

@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Position bounds implied by a budget, the big-M values of the integer constraints."""
 
 from __future__ import annotations

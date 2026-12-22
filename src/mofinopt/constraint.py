@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Generic portfolio constraints, used as ``constraint.CashNeutral()`` etc.
 
 Each name is called like a function and returns a :class:`Constraint` to put in the

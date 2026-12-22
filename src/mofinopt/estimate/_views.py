@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Entropy pooling (Meucci 2008): scenario probabilities that satisfy views at least relative entropy."""
 
 from __future__ import annotations

@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Objectives over a scenario risk model (CVaR, drawdowns, MAD, ...) or a Gaussian mixture."""
 
 from __future__ import annotations

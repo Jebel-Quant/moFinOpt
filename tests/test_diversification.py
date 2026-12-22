@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for ``objective.MaximizeDiversification``: the most-diversified portfolio (#149)."""
 
 from __future__ import annotations

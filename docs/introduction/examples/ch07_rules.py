@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Rules of practice: position caps, sector limits and a turnover budget."""
 
 # start

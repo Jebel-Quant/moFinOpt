@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """The objective and penalty base classes, the ratio base and :class:`Penalized`."""
 
 from __future__ import annotations

@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for ``estimate.ewma`` and ``estimate.iewma`` (RiskMetrics; Johansson et al. 2023)."""
 
 from __future__ import annotations

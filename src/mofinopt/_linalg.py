@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Linear-algebra helpers shared by the optimisation models."""
 
 from __future__ import annotations

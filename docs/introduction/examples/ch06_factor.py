@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """A single-factor model: split risk into market and specific parts, and limit each."""
 
 # start

@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for ``estimate.cm_iewma``, the combined iterated EWMA (Johansson et al. 2023, section 3.2)."""
 
 from __future__ import annotations

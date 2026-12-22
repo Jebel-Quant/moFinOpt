@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Internal optimisation context shared by risk models, objectives and constraints.
 
 This module and ``RiskModel._risk_vector`` are the only places that know about cones.

@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Logging for moFinOpt: named loggers, structured fields, a run id, and MOSEK's own log.
 
 The library emits records and never configures logging: ``mofinopt/__init__.py`` adds

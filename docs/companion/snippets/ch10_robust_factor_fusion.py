@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Section 10.3 in Fusion, one factor: a long-only book's worst loading is b0 + rho."""
 
 # start

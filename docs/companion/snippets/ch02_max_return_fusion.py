@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Section 2.4.1, eq. 2.10 in Fusion: maximise return, variance at most 0.05."""
 
 # start

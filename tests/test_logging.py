@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Logging: named loggers, levels, structured fields, the run id and MOSEK's own log."""
 
 from __future__ import annotations

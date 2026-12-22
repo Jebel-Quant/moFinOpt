@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for ``estimate.ewma_mean``, ``estimate.detone`` and ``estimate.gerber`` (#151)."""
 
 from __future__ import annotations

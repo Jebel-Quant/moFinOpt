@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Trading costs: a proportional fee and market impact make the optimiser trade less."""
 
 # start

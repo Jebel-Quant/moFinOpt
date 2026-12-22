@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Tests for well-conditioned estimates: ``nearest_psd(min_eigenvalue=)`` and ``condition_regularized``.
 
 Both are numpy-only in the library. The references here are the MOSEK Modeling

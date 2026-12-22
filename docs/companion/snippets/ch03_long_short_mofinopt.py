@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 """Section 3.3.3 with moFinOpt: a dollar-neutral book with gross leverage at most 2."""
 
 # start

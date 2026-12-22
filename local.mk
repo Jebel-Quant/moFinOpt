@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 ## Repo-specific targets, included by the rhiza Makefile. Keep template targets out of here.
 
 COMPANION_DIR := docs/companion

@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 # The examples are printed in docs/introduction/introduction.tex, where about 88
 # characters fit on a line; everything else follows the repository's ruff settings.
 extend = "../../../ruff.toml"

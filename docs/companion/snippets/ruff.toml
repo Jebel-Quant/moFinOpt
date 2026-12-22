@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
 # The snippets are printed in docs/companion/companion.tex, where about 92 characters
 # fit on a line; everything else follows the repository's ruff settings.
 extend = "../../../ruff.toml"

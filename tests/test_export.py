@@ -13,6 +13,7 @@ from __future__ import annotations
 import ast
 import runpy
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -22,7 +23,7 @@ import numpy as np
 import pytest
 
 import mofinopt
-from mofinopt import constraint, objective, risk, uncertainty
+from mofinopt import constraint, objective, optimizer, risk, uncertainty
 
 to_fusion = mofinopt.to_fusion
 
@@ -304,6 +305,29 @@ def test_solver_settings_are_written() -> None:
     assert "M.setSolverParam('mioTolRelGap', 0.001)" in source
 
 
+def test_other_threads_are_not_recorded() -> None:
+    """A problem built in another thread while ``to_fusion`` runs leaves no trace in the script."""
+
+    def build_another() -> None:
+        """Build a different problem, as an ``optimize`` call in another thread would."""
+        with mf.Model("other") as model:
+            limits = [*BUDGET, constraint.PositionBounds(0.0, 0.777)]
+            optimizer._build(model, SAMPLE, objective.MeanVariance(MU, 4.0), limits, None)
+
+    def script(*, busy: bool) -> str:
+        """Export a problem, with or without another thread at work half-way through."""
+
+        def add_nothing(_ctx: Any) -> None:
+            """Let the other thread run while the export is recording."""
+            if busy:
+                with ThreadPoolExecutor(1) as pool:
+                    pool.submit(build_another).result()
+
+        return to_fusion(SAMPLE, objective.MeanVariance(MU, 4.0), [*BUDGET, constraint.Custom(add_nothing)])
+
+    assert script(busy=True) == script(busy=False)
+
+
 def test_fusion_is_left_unpatched() -> None:
     """Tracing restores every Fusion function it wrapped, even after an error."""
     before = (mf.Expr.__dict__["sum"], mf.Model.__dict__["constraint"])
@@ -317,6 +341,9 @@ def test_fusion_is_left_unpatched() -> None:
     ("kwargs", "match"),
     [
         ({"data_module": "inputs"}, "data_module needs data"),
+        ({"data": {"MU": MU}, "data_module": "os\nprint(1)\nfrom os"}, "not the dotted name of a module"),
+        ({"data": {"MU": MU}, "data_module": "inputs.class"}, "not the dotted name of a module"),
+        ({"data": {"MU": MU}, "data_module": ""}, "not the dotted name of a module"),
         ({"data": {"np": MU}}, "not usable"),
         ({"data": {"1x": MU}}, "not usable"),
     ],

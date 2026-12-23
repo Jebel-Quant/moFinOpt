@@ -35,3 +35,14 @@ books: ## build both LaTeX books with tectonic beside their sources, where the d
 		(cd docs/$$book && tectonic $$book.tex >/dev/null) || exit 1; \
 		echo "[INFO] docs/$$book/$$book.pdf"; \
 	done
+
+NOTEBOOKS_OUT := build/notebooks
+
+.PHONY: notebooks
+notebooks: ## run every notebook in the environment its own header declares, as CI does, four at a time
+	@mkdir -p $(NOTEBOOKS_OUT)
+	@ls docs/notebooks/*.py | xargs -P 4 -I {} sh -c ' \
+		name=$$(basename "$$1" .py); log=$(NOTEBOOKS_OUT)/$$name.log; \
+		if uv run --script "$$1" >"$$log" 2>&1; then echo "[INFO] ok      $$name"; \
+		else echo "[ERROR] failed  $$name, see $$log"; tail -20 "$$log"; exit 1; fi' sh {} \
+		|| { echo "[ERROR] at least one notebook failed"; exit 1; }

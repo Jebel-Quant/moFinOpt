@@ -32,9 +32,7 @@ Repository = "https://github.com/Jebel-Quant/moFinOpt"
 
 [dependency-groups]
 dev = [
-    "marimo>=0.26.0",
     "pandas>=2.2.3",
-    "plotly>=7.2.0",
 ]
 test = [
     "pytest>=9.1.1",
@@ -47,8 +45,8 @@ test = [
 mkdocs-extra-packages = ["mkdocstrings[python]", "."]
 
 [tool.deptry.per_rule_ignores]
-# Declared in the header (PEP 723) of the one notebook that uses it, efficient_frontier.py.
-DEP001 = ["cvxcla"]
+# Only the notebooks use these, and each notebook declares them in its own header (PEP 723).
+DEP001 = ["cvxcla", "marimo", "plotly"]
 
 [tool.bumpversion]
 current_version = "0.6.0"

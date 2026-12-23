@@ -3,3 +3,10 @@ ref: "v1.16.0"
 
 profiles:
   - github-project
+
+# No conda support here. The release workflow still has a conda job, which the Actions
+# variable PUBLISH_CONDA=false turns off.
+exclude:
+  - .github/workflows/rhiza_conda_recipe.yml
+  - .rhiza/scripts/conda_recipe.py
+  - .rhiza/scripts/grayskull-requirements.txt

@@ -98,8 +98,8 @@ src/mofinopt/      # the package (src layout)
                   #   nonlinear_shrinkage (analytical Ledoit-Wolf 2020, transcribed from the authors' Matlab; T >= 13)
                   #   and denoise (Marchenko-Pastur clipping of correlation eigenvalues, sample variances kept); detone
                   #   (largest correlation eigenvalues zeroed, rescaled; singular) and gerber (Gerber et al. 2022 PSD statistic,
-                  #   thresholds on the population std as in skfolio, sample variances kept): tests compare both with skfolio,
-                  #   a dev dependency; ewma_mean (ewma weights) -> MeanEstimate
+                  #   thresholds on the population std as in skfolio, sample variances kept): tests compare both with skfolio's
+                  #   results, stored in tests/skfolio_reference.py; ewma_mean (ewma weights) -> MeanEstimate
                   #   expected returns (ch. 4.1), in _mean: james_stein (target mean of means by default,
                   #   N_eff - 1 as in 4.5, alpha clipped to [0, 1]: positive part, 0 when N_eff too low), jorion
                   #   (Sigma (T-1)/(T-n-2) S unless given), black_litterman (eq. 4.1, Q in full, views as matrix or
@@ -313,5 +313,5 @@ This repo follows `jebel-quant/rhiza` (pinned in `.rhiza/template.yml`, profile 
 - Tests live under `tests/`, named `test_*.py`. `pytest.ini` is strict (`--strict-markers --strict-config`) and needs pytest ≥ 9.1. Register custom markers in `tests/conftest.py` (`pytest_configure`), not in `pytest.ini`.
 - Every public module, class and function needs a docstring, because interrogate gates docstring coverage.
 - Give every dependency a lower bound (`uv add <pkg>` writes one).
-- Notebooks declare every package they import in their PEP 723 header, including numpy and pandas. Otherwise `marimo export --sandbox` tries to add them itself and fails. marimo and plotly are also in the `dev` group, so `make marimo-validate` and deptry can see them.
+- Notebooks declare every package they import in their PEP 723 header, including numpy and pandas. Otherwise `marimo export --sandbox` tries to add them itself and fails. marimo and plotly are also in the `dev` group, so `make marimo-validate` and deptry can see them. cvxcla is only in the header of `efficient_frontier.py` (deptry ignores it), so `make marimo-validate` fails for that notebook; run it with `uv run --script`.
 - README code examples are ```` ```pycon ```` doctests with `>>>` prompts, since `make docs-examples` checks them.

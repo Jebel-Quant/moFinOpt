@@ -8,7 +8,7 @@ import math
 
 import numpy as np
 import pytest
-from skfolio.moments import DetoneCovariance, EmpiricalCovariance, GerberCovariance
+from skfolio_reference import detoned_covariance, gerber_correlation
 
 from mofinopt import estimate, risk
 
@@ -90,10 +90,7 @@ def test_detone_removes_the_market_direction() -> None:
 def test_detone_matches_skfolio(components: int) -> None:
     """Detoning matches skfolio's DetoneCovariance on the sample covariance, without its PSD repair."""
     x = _returns()
-    reference = DetoneCovariance(
-        covariance_estimator=EmpiricalCovariance(nearest=False), n_markets=components, nearest=False
-    )
-    expected = reference.fit(x).covariance_
+    expected = detoned_covariance(components)
     assert np.allclose(estimate.detone(x, components).covariance(), expected, rtol=1e-10, atol=1e-18)
 
 
@@ -154,9 +151,8 @@ def test_gerber_matches_the_loop(threshold: float) -> None:
 def test_gerber_matches_skfolio(threshold: float) -> None:
     """The correlation equals skfolio's GerberCovariance (PSD variant); the variances are the sample ones."""
     x = _returns(t=120)
-    reference = GerberCovariance(threshold=threshold, nearest=False).fit(x).covariance_
     ours = estimate.gerber(x, threshold).covariance()
-    assert np.allclose(_correlation_of(ours), _correlation_of(reference), rtol=0.0, atol=1e-12)
+    assert np.allclose(_correlation_of(ours), gerber_correlation(threshold), rtol=0.0, atol=1e-12)
     assert np.diag(ours) == pytest.approx(x.var(axis=0, ddof=1), rel=1e-12)
 
 

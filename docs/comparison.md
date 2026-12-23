@@ -350,5 +350,5 @@ model.
 
 They combine. skfolio estimators return plain arrays, so a skfolio covariance or
 `EntropyPooling` prior can feed a moFinOpt `SampleCovariance` or
-`ScenarioRiskModel`. The repository's test suite already uses skfolio as a reference
-for the detone and Gerber estimators.
+`ScenarioRiskModel`. The repository's test suite already uses skfolio's results as a
+reference for the detone and Gerber estimators.

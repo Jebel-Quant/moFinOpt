@@ -1,7 +1,7 @@
-sha: 1c631691ea69731543057eddf9e694d264c20ebe
+sha: b10b07fe951e96aa0fd56e1fdda2d2117e3a564f
 repo: jebel-quant/rhiza
 host: github
-ref: v1.16.0
+ref: v1.17.0
 include: []
 exclude:
 - .github/workflows/rhiza_conda_recipe.yml
@@ -43,5 +43,5 @@ files:
 - ruff.toml
 - tests/test_rhiza_imports.py
 - tests/test_rhiza_packaging.py
-synced_at: '2026-12-23T10:56:04Z'
+synced_at: '2026-12-23T19:29:35Z'
 strategy: merge

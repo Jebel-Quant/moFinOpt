@@ -5,11 +5,12 @@
 from __future__ import annotations
 
 import math
+from statistics import NormalDist
 
 import numpy as np
 import pandas as pd
 import pytest
-from scipy import stats
+from chi_square_reference import CDF, QUANTILES
 
 from mofinopt import constraint, objective, optimize, risk, uncertainty
 from mofinopt._stats import chi2_cdf, chi2_quantile, regularized_gamma
@@ -25,19 +26,19 @@ def _returns(t: int, rng: np.random.Generator) -> np.ndarray:
 
 
 class TestChiSquare:
-    """The chi-square quantile agrees with scipy without depending on it."""
+    """The chi-square quantile agrees with scipy's stored values."""
 
-    @pytest.mark.parametrize("degrees", [1, 2, 3, 4, 7, 20, 100, 500])
-    @pytest.mark.parametrize("probability", [1e-6, 0.01, 0.3, 0.5, 0.9, 0.95, 0.99, 1 - 1e-6])
+    @pytest.mark.parametrize("degrees", QUANTILES)
+    @pytest.mark.parametrize("probability", QUANTILES[1])
     def test_quantile_matches_scipy(self, degrees: int, probability: float) -> None:
         """Relative error below 1e-10 across small and large degrees and both tails."""
-        assert chi2_quantile(probability, degrees) == pytest.approx(stats.chi2.ppf(probability, degrees), rel=1e-10)
+        assert chi2_quantile(probability, degrees) == pytest.approx(QUANTILES[degrees][probability], rel=1e-10, abs=0.0)
 
-    @pytest.mark.parametrize("degrees", [1, 5, 50])
+    @pytest.mark.parametrize("degrees", CDF)
     def test_cdf_matches_scipy(self, degrees: int) -> None:
         """The CDF on both sides of the series / continued-fraction switch."""
-        for x in [0.01, 0.5, degrees / 2, degrees, 2 * degrees + 5, 4 * degrees + 40]:
-            assert chi2_cdf(x, degrees) == pytest.approx(stats.chi2.cdf(x, degrees), rel=1e-12, abs=1e-300)
+        for x, expected in CDF[degrees].items():
+            assert chi2_cdf(x, degrees) == pytest.approx(expected, rel=1e-12, abs=1e-300)
 
     def test_gamma_at_zero(self) -> None:
         """P(a, 0) = 0."""
@@ -57,7 +58,7 @@ class TestEstimate:
         """z_{(1+c)/2} s_i / sqrt(T) per asset."""
         x = _returns(80, np.random.default_rng(0))
         box = uncertainty.Box.estimate(x, 0.9)
-        z = stats.norm.ppf(0.95)
+        z = NormalDist().inv_cdf(0.95)
         assert np.allclose(box.radius, z * x.std(axis=0, ddof=1) / math.sqrt(80), rtol=1e-10)
 
     def test_ellipsoid_is_the_chi_square_set(self) -> None:
@@ -65,7 +66,7 @@ class TestEstimate:
         x = _returns(80, np.random.default_rng(0))
         ellipsoid = uncertainty.Ellipsoid.estimate(x, 0.9)
         assert np.allclose(ellipsoid.covariance, np.cov(x, rowvar=False) / 80)
-        assert ellipsoid.radius == pytest.approx(math.sqrt(stats.chi2.ppf(0.9, 4)), rel=1e-10)
+        assert ellipsoid.radius == pytest.approx(math.sqrt(QUANTILES[4][0.9]), rel=1e-10)
         assert ellipsoid.assets is None
 
     def test_one_asset(self) -> None:

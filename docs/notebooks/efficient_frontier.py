@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.12"
 # dependencies = [
 #     "cvxcla>=4.0.0",
 #     "marimo>=0.26.0",

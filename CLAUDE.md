@@ -2,7 +2,7 @@
 
 Guidance for Claude Code sessions in this repository.
 
-moFinOpt is a Pythonic interface to the MOSEK optimization solver. Python ≥ 3.11, managed with `uv`, built with `uv_build`.
+moFinOpt is a Pythonic interface to the MOSEK optimization solver. Python ≥ 3.12, managed with `uv`, built with `uv_build`.
 
 ## Commands
 

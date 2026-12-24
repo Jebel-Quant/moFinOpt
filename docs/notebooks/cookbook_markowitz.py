@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.12"
 # dependencies = [
 #     "marimo>=0.26.0",
 #     "numpy>=2.0",

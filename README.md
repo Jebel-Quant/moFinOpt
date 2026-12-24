@@ -5,7 +5,7 @@ A Pythonic interface to the MOSEK optimization solver.
 [![PyPI](https://img.shields.io/pypi/v/mofinopt?logo=pypi&logoColor=white)](https://pypi.org/project/mofinopt/)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Python versions](https://img.shields.io/badge/Python-3.11%20%E2%80%A2%203.12%20%E2%80%A2%203.13%20%E2%80%A2%203.14%20%E2%80%A2%203.15-blue?logo=python)](https://www.python.org/)
+[![Python versions](https://img.shields.io/badge/Python-3.12%20%E2%80%A2%203.13%20%E2%80%A2%203.14%20%E2%80%A2%203.15-blue?logo=python)](https://www.python.org/)
 [![CI](https://github.com/Jebel-Quant/moFinOpt/actions/workflows/rhiza_ci.yml/badge.svg?event=push)](https://github.com/Jebel-Quant/moFinOpt/actions/workflows/rhiza_ci.yml)
 [![Coverage](https://jebel-quant.github.io/moFinOpt/coverage-badge.svg)](https://jebel-quant.github.io/moFinOpt/reports/html-coverage/)
 [![Code style: ruff](https://img.shields.io/badge/code%20style-ruff-000000.svg?logo=ruff)](https://github.com/astral-sh/ruff)
@@ -39,7 +39,7 @@ Its formulations follow MOSEK's
 pip install mofinopt
 ```
 
-moFinOpt needs Python 3.11 or newer and a MOSEK license to solve. Point
+moFinOpt needs Python 3.12 or newer and a MOSEK license to solve. Point
 `MOSEKLM_LICENSE_FILE` at your `mosek.lic`, or place it at `~/mosek/mosek.lic`.
 [Academic and trial licenses](https://www.mosek.com/products/academic-licenses/) are
 free.

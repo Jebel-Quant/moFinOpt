@@ -281,6 +281,9 @@ docs/             # MkDocs sources; docs/index.md includes README.md
 examples/         # compare_factor_formulations.py: size + timing of both factor formulations (needs a license)
                   # frontier_timing.py: optimize per point vs one frontier() call (needs a license)
                   # min_variance.py: model-agnostic min-variance, incl. a user-defined RiskModel subclass
+                  # black_litterman/: the numerical examples of the Black-Litterman papers against their printed numbers
+                  #   (close(..., differs=True) marks a known disagreement, listed in its README; anything else is
+                  #   FAIL) and three back-tests on Ken French data cached in build/black_litterman
 ```
 
 ## High-level API rules

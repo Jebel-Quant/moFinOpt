@@ -38,6 +38,7 @@ class MeanEstimate(Mapping[Hashable, float]):
         target: NDArray[np.float64] | None = None,
         shrinkage: float | None = None,
         effective_dimension: float | None = None,
+        posterior_covariance: NDArray[np.float64] | None = None,
     ) -> None:
         """Store the estimate and its diagnostics."""
         self._mu = np.array(mu, dtype=np.float64)
@@ -47,6 +48,7 @@ class MeanEstimate(Mapping[Hashable, float]):
         self._target = None if target is None else dict(zip(assets, map(float, target), strict=True))
         self._shrinkage = shrinkage
         self._effective_dimension = effective_dimension
+        self._posterior_covariance = posterior_covariance
 
     def __getitem__(self, asset: Hashable) -> float:
         """The expected return of ``asset``."""
@@ -95,6 +97,17 @@ class MeanEstimate(Mapping[Hashable, float]):
     def effective_dimension(self) -> float | None:
         """``tr(Sigma) / lambda_max(Sigma)`` of the covariance used (:func:`james_stein` only)."""
         return self._effective_dimension
+
+    @property
+    def posterior_covariance(self) -> NDArray[np.float64] | None:
+        """The uncertainty of the expected returns after the views (a copy, in asset order).
+
+        This is the covariance of ``mu``, not of the returns: those have covariance
+        ``Sigma + posterior_covariance`` (He and Litterman 1999), so the matching risk model
+        is ``risk.SampleCovariance(sigma + estimate.posterior_covariance)``.
+        :func:`black_litterman` only, ``None`` otherwise.
+        """
+        return None if self._posterior_covariance is None else self._posterior_covariance.copy()
 
 
 def _covariance_for(
@@ -348,6 +361,8 @@ def black_litterman(
     view_returns: ArrayLike | None = None,
     view_covariance: ArrayLike | None = None,
     assets: Iterable[Hashable] | None = None,
+    *,
+    view_confidence: ArrayLike | None = None,
 ) -> MeanEstimate:
     """The Black-Litterman posterior mean: the prior ``pi`` updated by uncertain views.
 
@@ -367,33 +382,70 @@ def black_litterman(
     - ``view_returns``: ``q``, ``k`` numbers.
     - ``view_covariance``: ``V``, a ``k x k`` array or ``k`` variances (a diagonal). Zero
       means a view held with certainty, which the posterior then satisfies exactly.
+    - ``view_confidence``: instead of ``view_covariance``, one confidence in ``[0, 1]`` for
+      all views or one per view (Idzorek 2005). View ``b`` gets the variance
+      ``(1 - c) / c * b' Q b``, so that on its own it moves the posterior the fraction
+      ``c`` of the way it would if certain: 1 is certainty, 0 ignores the view.
 
+    The result's ``posterior_covariance`` is ``Q - M B Q``, the uncertainty left in ``mu``.
     Without views the posterior is the prior.
+
+    >>> import numpy as np
+    >>> from mofinopt import estimate
+    >>> half = estimate.black_litterman([0.05, 0.05], 0.01 * np.eye(2), [1, 0], 0.09, view_confidence=0.5)
+    >>> [round(mu, 4) for mu in half.values()]
+    [0.07, 0.05]
+    >>> half.posterior_covariance.round(4).tolist()
+    [[0.005, 0.0], [0.0, 0.01]]
 
     Raises:
         ValueError: If shapes or labels disagree, a covariance is not symmetric, a
-            variance is negative, or ``B Q B' + V`` is singular.
+            variance is negative, a confidence is outside ``[0, 1]``, both
+            ``view_covariance`` and ``view_confidence`` are given, or ``B Q B' + V`` is
+            singular.
 
     """
     pi, names = _vector_and_names(prior, assets, "black_litterman", "prior")
     n = len(names)
     q_matrix = _prior_covariance(prior_covariance, n)
     if views is None:
-        if view_returns is not None or view_covariance is not None:
-            msg = "black_litterman: view_returns and view_covariance need views"
+        if any(given is not None for given in (view_returns, view_covariance, view_confidence)):
+            msg = "black_litterman: view_returns, view_covariance and view_confidence need views"
             raise ValueError(msg)
-        return MeanEstimate(pi, names, target=pi)
+        return MeanEstimate(pi, names, target=pi, posterior_covariance=q_matrix.copy())
     b = _views_matrix(views, names)
-    if view_returns is None or view_covariance is None:
-        msg = "black_litterman: views need view_returns and view_covariance"
+    if view_returns is None or (view_covariance is None) == (view_confidence is None):
+        msg = "black_litterman: views need view_returns and either view_covariance or view_confidence"
         raise ValueError(msg)
-    q, v = _view_moments(view_returns, view_covariance, b.shape[0])
+    if view_confidence is not None:
+        confidence = _confidences(view_confidence, b.shape[0])
+        held = confidence > 0.0
+        spread = np.einsum("ij,jk,ik->i", b, q_matrix, b)
+        # A view held with no confidence has infinite variance: any finite one will do, as it is dropped below.
+        view_covariance = np.where(held, (1.0 - confidence) / np.where(held, confidence, 1.0) * spread, 0.0)
+    else:
+        held = np.ones(b.shape[0], dtype=bool)
+    q, v = _view_moments(view_returns, cast("ArrayLike", view_covariance), b.shape[0])
+    b, q, v = b[held], q[held], v[np.ix_(held, held)]
     try:
         m = np.linalg.solve(b @ q_matrix @ b.T + v, b @ q_matrix).T
     except np.linalg.LinAlgError:
         msg = "black_litterman: B Q B' + V is singular (are two views identical and both certain?)"
         raise ValueError(msg) from None
-    return MeanEstimate(pi + m @ (q - b @ pi), names, target=pi)
+    # Joseph's form of Q - M B Q: symmetric and positive semidefinite despite rounding.
+    left = np.eye(n) - m @ b
+    posterior = left @ q_matrix @ left.T + m @ v @ m.T
+    posterior = (posterior + posterior.T) / 2.0
+    return MeanEstimate(pi + m @ (q - b @ pi), names, target=pi, posterior_covariance=posterior)
+
+
+def _confidences(view_confidence: ArrayLike, k: int) -> NDArray[np.float64]:
+    """``k`` confidences in ``[0, 1]``, from one number or one per view."""
+    confidence = np.asarray(view_confidence, dtype=np.float64)
+    if confidence.shape not in {(), (k,)} or not np.all((confidence >= 0.0) & (confidence <= 1.0)):
+        msg = f"black_litterman: view_confidence must be one number in [0, 1], or {k} of them, one per view"
+        raise ValueError(msg)
+    return np.broadcast_to(confidence, (k,))
 
 
 def _mapped_views(views: Sequence[Mapping[Hashable, float]], names: tuple[Hashable, ...]) -> NDArray[np.float64]:

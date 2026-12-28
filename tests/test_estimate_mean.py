@@ -258,6 +258,13 @@ def test_black_litterman_views_as_mappings() -> None:
         ({"view_covariance": [-0.01, 0.01]}, "view_covariance"),
         ({"views": np.array([[1.0, 0, 0, 0, 0, 0]] * 2), "view_covariance": [0.0, 0.0]}, "singular"),
         ({"views": None}, "need views"),
+        ({"view_covariance": None}, "either view_covariance or view_confidence"),
+        ({"view_confidence": 0.5}, "either view_covariance or view_confidence"),
+        ({"view_covariance": None, "view_confidence": 1.1}, "view_confidence"),
+        ({"view_covariance": None, "view_confidence": [0.5, -0.1]}, "view_confidence"),
+        ({"view_covariance": None, "view_confidence": [0.5, np.nan]}, "view_confidence"),
+        ({"view_covariance": None, "view_confidence": [0.5]}, "view_confidence"),
+        ({"views": None, "view_returns": None, "view_covariance": None, "view_confidence": 0.5}, "need views"),
     ],
 )
 def test_black_litterman_rejects_bad_inputs(change: dict, match: str) -> None:
@@ -272,6 +279,89 @@ def test_black_litterman_rejects_a_non_finite_prior() -> None:
     """The prior must be finite."""
     with pytest.raises(ValueError, match="prior"):
         estimate.black_litterman([0.01, np.nan], np.eye(2))
+
+
+def test_black_litterman_posterior_covariance() -> None:
+    """The posterior covariance is the inverse of the summed precisions, and ``Q`` without views."""
+    pi, q_matrix, b, q, v = black_litterman_data()
+    result = estimate.black_litterman(pi, q_matrix, b, q, v)
+    expected = np.linalg.inv(np.linalg.inv(q_matrix) + b.T @ np.linalg.inv(v) @ b)
+    np.testing.assert_allclose(result.posterior_covariance, expected, rtol=1e-10, atol=1e-16)
+    np.testing.assert_array_equal(estimate.black_litterman(pi, q_matrix).posterior_covariance, q_matrix)
+    assert estimate.implied_returns(q_matrix, np.ones(6), 1.0).posterior_covariance is None
+
+
+def test_black_litterman_posterior_covariance_is_a_copy() -> None:
+    """Changing the returned matrix, or the caller's own, leaves the estimate alone."""
+    pi, q_matrix, *_ = black_litterman_data()
+    before = q_matrix.copy()
+    result = estimate.black_litterman(pi, q_matrix)
+    result.posterior_covariance[0, 0] = 1.0
+    q_matrix[0, 0] = 2.0
+    np.testing.assert_array_equal(result.posterior_covariance, before)
+
+
+def test_black_litterman_certain_views_leave_no_uncertainty() -> None:
+    """A certain view has zero posterior variance, and the matrix stays usable as a risk model."""
+    pi, q_matrix, b, q, _ = black_litterman_data()
+    posterior = estimate.black_litterman(pi, q_matrix, b, q, 0.0).posterior_covariance
+    np.testing.assert_allclose(b @ posterior @ b.T, 0.0, atol=1e-17)
+    np.testing.assert_array_equal(posterior, posterior.T)
+    risk.SampleCovariance(20 * q_matrix + posterior)
+
+
+@pytest.mark.parametrize("confidence", [0.0, 0.25, 0.65, 1.0])
+def test_black_litterman_confidence_is_the_share_of_the_certain_tilt(confidence: float) -> None:
+    """One view at confidence c moves the posterior c of the way to the certain one (Idzorek 2005)."""
+    pi, q_matrix, b, q, _ = black_litterman_data()
+    certain = estimate.black_litterman(pi, q_matrix, b[1], q[1:], 0.0).vector
+    result = estimate.black_litterman(pi, q_matrix, b[1], q[1:], view_confidence=confidence)
+    np.testing.assert_allclose(result.vector, pi + confidence * (certain - pi), rtol=REL)
+
+
+def test_black_litterman_confidence_per_view() -> None:
+    """Confidences equal their variances (1 - c) / c b'Qb, and a view at 0 is the same as leaving it out."""
+    pi, q_matrix, b, q, _ = black_litterman_data()
+    confidence = np.array([0.4, 0.8])
+    variances = (1 - confidence) / confidence * np.diag(b @ q_matrix @ b.T)
+    by_confidence = estimate.black_litterman(pi, q_matrix, b, q, view_confidence=confidence)
+    by_variance = estimate.black_litterman(pi, q_matrix, b, q, variances)
+    np.testing.assert_allclose(by_confidence.vector, by_variance.vector, rtol=REL)
+    ignored = estimate.black_litterman(pi, q_matrix, b, q, view_confidence=[0.4, 0.0])
+    alone = estimate.black_litterman(pi, q_matrix, b[0], q[:1], variances[:1])
+    np.testing.assert_allclose(ignored.vector, alone.vector, rtol=REL)
+    np.testing.assert_allclose(ignored.posterior_covariance, alone.posterior_covariance, rtol=REL, atol=1e-18)
+
+
+def test_black_litterman_reproduces_idzorek() -> None:
+    """Idzorek (2005): the full-confidence weights of table 7 and the tilt of each stated confidence."""
+    rows = [
+        [0.001005, 0.001328, -0.000579, -0.000675, 0.000121, 0.000128, -0.000445, -0.000437],
+        [0.001328, 0.007277, -0.001307, -0.000610, -0.002237, -0.000989, 0.001442, -0.001535],
+        [-0.000579, -0.001307, 0.059852, 0.027588, 0.063497, 0.023036, 0.032967, 0.048039],
+        [-0.000675, -0.000610, 0.027588, 0.029609, 0.026572, 0.021465, 0.020697, 0.029854],
+        [0.000121, -0.002237, 0.063497, 0.026572, 0.102488, 0.042744, 0.039943, 0.065994],
+        [0.000128, -0.000989, 0.023036, 0.021465, 0.042744, 0.032056, 0.019881, 0.032235],
+        [-0.000445, 0.001442, 0.032967, 0.020697, 0.039943, 0.019881, 0.028355, 0.035064],
+        [-0.000437, -0.001535, 0.048039, 0.029854, 0.065994, 0.032235, 0.035064, 0.079958],
+    ]
+    sigma = np.array(rows)
+    market = np.array([19.34, 26.13, 12.09, 12.09, 1.34, 1.34, 24.18, 3.49]) / 100
+    aversion = 0.03 / (market @ sigma @ market)
+    prior = estimate.implied_returns(sigma, market, aversion)
+    views = np.array([[0, 0, 0, 0, 0, 0, 1, 0], [-1, 1, 0, 0, 0, 0, 0, 0], [0, 0, 0.9, -0.9, 0.1, -0.1, 0, 0]])
+    q = np.array([0.0525, 0.0025, 0.02])
+
+    def weights(rows: np.ndarray, returns: np.ndarray, confidence: float) -> np.ndarray:
+        """The unconstrained optimum for some of the views."""
+        mean = estimate.black_litterman(prior, 0.025 * sigma, rows, returns, view_confidence=confidence)
+        return np.linalg.solve(aversion * sigma, mean.vector)
+
+    printed = [43.82, 1.65, 3.81, 20.37, 0.42, 2.26, 35.21, 3.49]
+    np.testing.assert_allclose(100 * weights(views, q, 1.0), printed, atol=0.0125)
+    for k, confidence in enumerate((0.25, 0.50, 0.65)):
+        tilt = weights(views[k], q[k : k + 1], 1.0) - market
+        np.testing.assert_allclose(weights(views[k], q[k : k + 1], confidence), market + confidence * tilt, atol=1e-12)
 
 
 # implied_returns and MeanEstimate

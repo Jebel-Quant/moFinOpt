@@ -192,14 +192,16 @@ def summary(monthly: pd.DataFrame, rf: pd.Series) -> pd.DataFrame:
 
 
 def sharpe_gap(a: pd.Series, b: pd.Series, rf: pd.Series, draws: int = 5000, block: int = 6) -> str:
-    """Difference of two annualised Sharpe ratios with a 95% circular block bootstrap interval."""
-    x = np.column_stack([(s - rf.reindex(s.index)).to_numpy() for s in (a, b)])
+    """Difference of two Sharpe ratios, as in ``summary``, with a 95% circular block bootstrap interval."""
+    x = np.column_stack([a, b, rf.reindex(a.index)])
     rng = np.random.default_rng(0)
     starts = rng.integers(len(x), size=(draws, -(-len(x) // block)))
     rows = ((starts[:, :, None] + np.arange(block)) % len(x)).reshape(draws, -1)[:, : len(x)]
 
     def gap(sample: np.ndarray) -> np.ndarray:
-        ratios = sample.mean(axis=-2) / sample.std(axis=-2, ddof=1) * np.sqrt(12)
+        annual = np.exp(12 * np.log1p(sample).mean(axis=-2)) - 1
+        vol = sample[..., :2].std(axis=-2, ddof=1) * np.sqrt(12)
+        ratios = (annual[..., :2] - annual[..., 2:]) / vol
         return ratios[..., 0] - ratios[..., 1]
 
     low, high = np.quantile(gap(x[rows]), [0.025, 0.975])

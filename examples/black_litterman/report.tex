@@ -1,0 +1,203 @@
+% Copyright (c) 2026 Jebel-Quant
+% SPDX-License-Identifier: MIT
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2cm]{geometry}
+\usepackage{amsmath,booktabs,tikz,listings}
+\usepackage[hidelinks]{hyperref}
+\setlength{\parskip}{0.35em}
+\setlength{\parindent}{0pt}
+\lstset{language=Python,basicstyle=\ttfamily\footnotesize,columns=fullflexible,
+  keepspaces=true,showstringspaces=false,frame=leftline,framerule=1.2pt,
+  xleftmargin=0.8em,aboveskip=0.5em,belowskip=0.5em}
+\title{\vspace{-1.6cm}Do the Black-Litterman experiments replicate?\\[0.2em]
+  \large Repeating the published examples, and what moFinOpt contributed}
+\author{}
+\date{28 December 2026}
+\begin{document}
+\maketitle
+\vspace{-1.6cm}
+
+\section*{Summary}
+We recomputed the printed examples of seven Black-Litterman papers and repeated three
+back-tests on public data.
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item \textbf{The method replicates; not every printed number does.} Idzorek's tables
+    and almost all of He and Litterman's charts are reproduced. The 1992 tables of Black
+    and Litterman are reproduced in pattern but mostly not entry by entry.
+  \item \textbf{The back-tests are mixed.} One main finding carries over to US industries,
+    one does so in part, and one does not.
+  \item \textbf{moFinOpt removed the optimisation programming.} The study's 3,900
+    portfolio problems were stated as a risk model, an objective and a list of
+    constraints. The saving is in the constrained problems. Data work, closed-form
+    algebra and checking against the papers were still our job.
+\end{itemize}
+
+\section*{The model}
+Black and Litterman start from the returns that make the market portfolio $w_m$ optimal,
+$\pi = \delta\Sigma w_m$, and blend them with views $P\mu \approx q$ of uncertainty $\Omega$:
+\[
+  \mu = \pi + \tau\Sigma P^\top (P\tau\Sigma P^\top + \Omega)^{-1}(q - P\pi).
+\]
+The posterior returns $\mu$ then go into a portfolio optimisation. The first step is
+algebra. The second needs a solver as soon as there are constraints.
+
+\section*{What replicated}
+\begin{center}\small
+\textbf{Table 1.} Printed examples, recomputed from the inputs in the papers\\[0.4em]
+\begin{tabular}{@{}ll@{}}
+\toprule
+Paper & Outcome \\ \midrule
+Idzorek 2005 & reproduced \\
+He and Litterman 1999 & reproduced, except the shifts in chart 1B \\
+Chen, Da and Schaumburg & reproduced; two rows need twice the stated $\Omega$ \\
+Park 2023 & consistent, but the printed covariance is too coarse for a strong test \\
+Meucci 2010 & five of six prior returns; the frontier only in part \\
+Florencio 2026 & prior and confidences; not the posterior \\
+Black and Litterman 1991/92 & pattern reproduced, most exact entries not \\ \bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{A hidden convention in Black and Litterman.} Taken at face value, the printed
+equilibrium premiums imply weights whose correlation with the market portfolio is
+$-0.11$. If the premiums of foreign bonds and equities include the currency premium, it
+is $0.51$, and our own premiums match the printed ones with correlation $0.999$. The
+paper does not say this; it is our inference. Rounding of the inputs does not explain the
+gaps that remain.
+
+\textbf{Back-tests.} The papers use licensed data. We used Ken French's US industries, so
+the comparison is of findings, not of numbers.
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item \emph{Bertsimas, Gupta and Paschalidis} hold one view fixed for a decade. Whether
+    an optimistic or a pessimistic view paid depended on the window. Figure~1 shows the
+    same reversal.
+  \item \emph{The CVaR study} (arXiv 1706.03287) finds that risk-minimising portfolios have
+    better risk-adjusted returns than the market. So do we. Blending in the market did not
+    visibly improve on plain risk minimisation.
+  \item \emph{Li and Hsieh} report a Sharpe ratio of 0.68 with Black-Litterman and 0.22
+    without. We find 0.28 to 0.46 with it and 0.88 without. The gap is within noise and
+    the universe differs, so this does not refute the paper.
+\end{itemize}
+
+\begin{center}
+\begin{tikzpicture}[x=0.29cm,y=0.31cm,font=\small]
+  \draw[gray] (-15,-5) -- (15,-5);
+  \draw[gray!60] (-15,0) -- (15,0);
+  \foreach \t in {-15,-10,-5,0,5,10,15} {\draw[gray] (\t,-5) -- (\t,-5.2); \node[below] at (\t,-5.2) {$\t$};}
+  \foreach \t in {-4,-2,0,2,4} {\node[left] at (-15.3,\t) {$\t$};}
+  \draw[thick,blue!60!black] plot[mark=*,mark size=1.6pt] coordinates
+    {(-15,3.76) (-10,4.09) (-5,4.13) (0,0.46) (5,-1.32) (10,-1.58) (15,-1.82)};
+  \draw[thick,orange!85!black] plot[mark=square*,mark size=1.6pt] coordinates
+    {(-15,-4.32) (-10,-3.84) (-5,-2.81) (0,-1.41) (5,2.73) (10,4.45) (15,4.92)};
+  \node[right,blue!60!black] at (15.4,-1.82) {June 1998 to 2009};
+  \node[right,orange!85!black] at (15.4,4.92) {Dec.\ 1999 to 2009};
+  \node at (0,-7.4) {view on the portfolio, \% a year};
+\end{tikzpicture}\\[0.2em]
+\textbf{Figure 1.} Mean excess return (\% a year) of the Black-Litterman portfolio by view
+\end{center}
+
+\section*{What moFinOpt simplified}
+\textbf{A new constraint is one more list item.} He and Litterman's charts 5 to 7 add a
+risk limit, then a budget, then a market beta of one. With the paper's \texttt{sigma},
+\texttt{market}, \texttt{views}, \texttt{q} and view variances \texttt{omega}, the whole
+calculation is:
+\begin{lstlisting}
+prior = estimate.implied_returns(sigma, market, 2.5).vector
+mean = estimate.black_litterman(prior, sigma, views, q, omega)
+
+model = risk.SampleCovariance(sigma)
+cap, budget = model.max_volatility(0.20), constraint.FullyInvested()
+neutral = constraint.BetaBounds(beta, lower=1.0, upper=1.0)
+
+chart5 = optimize(model, objective.MaximizeReturn(mean), [cap])
+chart6 = optimize(model, objective.MaximizeReturn(mean), [cap, budget])
+chart7 = optimize(model, objective.MaximizeReturn(mean), [cap, budget, neutral])
+\end{lstlisting}
+All three agree with the printed charts to within a percentage point of weight. This is
+the solver part of chart 7 written directly in MOSEK's Fusion interface, as exported by
+\texttt{to\_fusion}. It also needs a matrix square root \texttt{g} of the covariance,
+which moFinOpt computes:
+\begin{lstlisting}
+with Model("mofinopt") as M:
+    w = M.variable("w", 7, Domain.unbounded())
+    M.constraint(Expr.vstack([Expr.constTerm(0.2), Expr.mul(Matrix.dense(g.T), w)]),
+                 Domain.inQCone())
+    M.constraint(Expr.sum(w), Domain.equalsTo(1.0))
+    M.constraint(Expr.dot(beta, w), Domain.equalsTo(1.0))
+    M.objective(ObjectiveSense.Maximize, Expr.dot(expected_returns, w))
+    M.solve()
+    weights = np.array(w.level())
+\end{lstlisting}
+That is not long, but the author must know that a volatility limit is a quadratic cone.
+Table~2 counts both versions for the kinds of model used here.
+
+\begin{center}\small
+\textbf{Table 2.} The same model in moFinOpt and in Fusion\\[0.4em]
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+ & moFinOpt & \multicolumn{3}{c}{Fusion} \\ \cmidrule(l){3-5}
+Model & parts & calls & variables & constraints \\ \midrule
+Mean-variance, unconstrained & 2 & 19 & 2 & 1 \\
+Chart 5: risk limit & 3 & 15 & 1 & 1 \\
+Chart 6: and budget & 4 & 18 & 1 & 2 \\
+Chart 7: and beta & 5 & 21 & 1 & 3 \\
+CVaR study: mean less $z$ times volatility, long only & 4 & 23 & 2 & 3 \\
+Li and Hsieh: leverage and position limits & 4 & 34 & 3 & 6 \\ \bottomrule
+\end{tabular}\\[0.3em]
+\parbox{0.86\textwidth}{\footnotesize Parts: the risk model, the objective and each
+constraint. Calls: every call in the exported model block. Variables and constraints are
+the blocks declared. The two counts measure different things and are not a ratio of
+effort.}
+\end{center}
+
+\textbf{One interface for every study.} The seven-country tables, the CVaR study and the
+adaptive back-test use the same \texttt{optimize} call. The study's five scripts, not counting
+the one that measures this, have
+about 1,030 lines of code, of which 27 mention moFinOpt's estimators, models, objectives,
+constraints or solver. A solve of chart 7 takes about a millisecond, so the CVaR study's
+3,600 solves were no obstacle.
+
+\textbf{Infeasible problems explain themselves.} An early version of the Meucci example
+asked for less risk than a fully invested portfolio can have. The error named the
+conflicting constraints, so the mistake was found at once. The same happens with He and
+Litterman's data and a 10\% risk limit. The long-only constraint was also set, and is
+correctly left out:
+\begin{lstlisting}[language={}]
+No optimal portfolio: the constraints are infeasible:
+SampleCovariance.max_volatility(0.1) and FullyInvested() conflict.
+\end{lstlisting}
+
+\textbf{Results the papers do not give.} Every result carries shadow prices. In chart 7
+one more point of permitted risk is worth 0.33 points of expected return, against 0.47 in
+chart 5. The constraints cost little: expected return falls from 9.42\% to 9.26\%.
+
+\section*{Where it did not help}
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item \textbf{Problems with a formula.} Most printed examples have no constraints, and
+    one line of linear algebra solves them. The 2,000 rounding scenarios per table and the
+    Bertsimas study never call the solver.
+  \item \textbf{Mistakes in the inputs.} We first mistyped one weight of the Bertsimas
+    view, and the solver was content. Only a check against the paper caught it. The
+    currency convention above was found the same way.
+  \item \textbf{Missing pieces.} \texttt{estimate.black\_litterman} returns the posterior
+    mean only, so two studies compute the posterior covariance by hand. It also takes
+    view variances, not Idzorek's confidence levels. For a confidence $c$ the variance is
+    simply $\frac{1-c}{c}\,p^\top\tau\Sigma p$. Both would be small, useful additions.
+\end{itemize}
+We did not time the study with and without the library, so we make no claim about hours
+saved.
+
+\section*{Limits of this study}
+Several papers could not be obtained, among them Walters' surveys, Satchell and Scowcroft,
+and Kolm and Ritter. Eight recent papers based on proprietary, simulated or language-model
+data were only skimmed. Parts of the papers above are also left out, such as Park's
+skew-normal tables and the inverse-optimisation portfolios of Bertsimas et al. The
+\texttt{README} beside this report lists all of these, every disagreement with a paper,
+and links to the sources.
+
+\textbf{Reproducing it.} The scripts are in \texttt{examples/black\_litterman} and need a
+MOSEK license. \texttt{simplification.py} recomputes table 2, the shadow prices and the
+error message.
+\end{document}

@@ -8,7 +8,11 @@ uv run python examples/black_litterman/worked_examples.py   # six papers, printe
 uv run python examples/black_litterman/seven_countries.py   # Black and Litterman 1991/1992
 uv run python examples/black_litterman/data.py              # download Ken French's files
 uv run python examples/black_litterman/backtests.py         # three back-tests on that data
+uv run python examples/black_litterman/simplification.py    # moFinOpt against raw Fusion
 ```
+
+`report.tex` summarises the findings and shows what moFinOpt contributed. Build it with
+`pdflatex -output-directory build/black_litterman examples/black_litterman/report.tex`.
 
 All of them need a MOSEK license. The scripts compare each result with the printed
 number. `ok` means it agrees within the stated tolerance, `differs` marks a disagreement

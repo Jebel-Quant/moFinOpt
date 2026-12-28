@@ -103,7 +103,8 @@ src/mofinopt/      # the package (src layout)
                   #   expected returns (ch. 4.1), in _mean: james_stein (target mean of means by default,
                   #   N_eff - 1 as in 4.5, alpha clipped to [0, 1]: positive part, 0 when N_eff too low), jorion
                   #   (Sigma (T-1)/(T-n-2) S unless given), black_litterman (eq. 4.1, Q in full, views as matrix or
-                  #   {asset: coef} rows, V may be 0) and implied_returns (delta Sigma x_mkt) -> MeanEstimate, a read-only
+                  #   {asset: coef} rows, V may be 0, or view_confidence= c in [0, 1] (Idzorek: V_kk = (1 - c) / c b'Qb,
+                  #   0 drops the view); .posterior_covariance = Q - M B Q, of mu, not of the returns) and implied_returns (delta Sigma x_mkt) -> MeanEstimate, a read-only
                   #   {asset: mu} Mapping (.vector, .target, .shrinkage, .effective_dimension) usable as expected_returns
                   #   entropy_pooling(scenarios, prior=None, *, views) (#150, Meucci 2008; the one estimator that solves):
                   #   min sum q log(q/p) via _problem.relative_entropy (exp cones, own Fusion model), views are View

@@ -81,11 +81,32 @@ only (entropy pooling is the one that solves).
   `black_litterman(prior, prior_covariance, views, view_returns, view_covariance)`.
   Each returns a `MeanEstimate`, an `{asset: mu}` mapping that goes straight into an
   objective.
+- **Black-Litterman views by confidence:** `black_litterman(..., view_confidence=c)` takes
+  confidences from 0 to 1 (Idzorek 2005) instead of `view_covariance`. The result's
+  `posterior_covariance` is the uncertainty left in the expected returns.
 - **Views on scenarios:** `entropy_pooling(scenarios, prior_probabilities=None,
   views=[...])` (Meucci 2008) reweights scenarios as little as possible so that views
   such as `mean_view(asset, ">=", 0.01)` hold, and returns a `ScenarioRiskModel`.
 
-The posterior is the prior tilted by the views: `q_s ∝ p_s exp(sum_k λ_k a_{k,s})`,
+For Black-Litterman, a single view held with confidence `c` moves the expected returns the
+fraction `c` of the way a certain view would. Adding `posterior_covariance` to the
+covariance of the returns gives the risk model that goes with them (He and Litterman 1999):
+
+```pycon
+>>> import numpy as np
+>>> from mofinopt import estimate, risk
+>>> sigma = np.array([[0.04, 0.01], [0.01, 0.09]])
+>>> prior = estimate.implied_returns(sigma, [0.6, 0.4], 2.5, assets=["A", "B"])
+>>> views = [{"A": 1.0, "B": -1.0}]
+>>> tau = 0.05
+>>> mu = estimate.black_litterman(prior, tau * sigma, views, [0.02], view_confidence=0.5)
+>>> print({asset: round(value, 4) for asset, value in mu.items()})
+{'A': 0.0775, 'B': 0.085}
+>>> model = risk.SampleCovariance(sigma + mu.posterior_covariance, assets=mu.assets)
+
+```
+
+For entropy pooling, the posterior is the prior tilted by the views: `q_s ∝ p_s exp(sum_k λ_k a_{k,s})`,
 where `a_k` holds view `k`'s coefficients. `view_multipliers` returns the `λ`, one per
 view in the order given and `0.0` for a slack view. With every asset's mean excess
 return viewed `== 0`, they are the `θ` of the minimum-entropy stochastic discount

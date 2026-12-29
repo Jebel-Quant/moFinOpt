@@ -239,6 +239,8 @@ class TestSolve:
 class TestImpliedBounds:
     """A budget implies the bounds the binaries need, also when no integer constraint asks for them (#266)."""
 
+    #: Two solves of one problem may each carry the integrality noise.
+    SAME = 2 * INTEGRALITY_NOISE
     #: No upper bound is declared: it follows from the budget and the lower bounds.
     IMPLIED = (constraint.LongOnly(), constraint.FullyInvested())
 
@@ -252,7 +254,7 @@ class TestImpliedBounds:
         model, mean = sample_model(n=5)
         implied = optimize(model, self.costed(mean), self.IMPLIED, initial_weights=CURRENT)
         declared = optimize(model, self.costed(mean), LONG_ONLY, initial_weights=CURRENT)
-        np.testing.assert_allclose(values(implied.weights), values(declared.weights), atol=1e-6)
+        np.testing.assert_allclose(values(implied.weights), values(declared.weights), atol=self.SAME)
 
     def test_frontier(self) -> None:
         """Every point of a frontier gets the implied bounds."""
@@ -262,7 +264,7 @@ class TestImpliedBounds:
             for limits in (self.IMPLIED, LONG_ONLY)
         )
         for one, other in zip(implied, declared, strict=True):
-            np.testing.assert_allclose(values(one.weights), values(other.weights), atol=1e-6)
+            np.testing.assert_allclose(values(one.weights), values(other.weights), atol=self.SAME)
 
     def test_plan(self) -> None:
         """Every period of a plan gets them; a later period also needs those of the one before."""
@@ -272,7 +274,7 @@ class TestImpliedBounds:
             for limits in (self.IMPLIED, LONG_ONLY)
         )
         for one, other in zip(implied.periods, declared.periods, strict=True):
-            np.testing.assert_allclose(values(one.weights), values(other.weights), atol=1e-6)
+            np.testing.assert_allclose(values(one.weights), values(other.weights), atol=self.SAME)
 
     def test_plan_with_an_integer_constraint_in_a_later_period(self) -> None:
         """``MaxTrades`` in period two needs period one's bounds, which only a budget implies there."""

@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from api_data import sample_model, values
 
-from mofinopt import OptimizationError, constraint, frontier, objective, optimize, risk
+from mofinopt import OptimizationError, constraint, frontier, multiperiod, objective, optimize, risk
 
 #: MOSEK stops a mixed-integer search within a relative gap of 1e-4 by default.
 MIO_GAP = 1e-4
@@ -233,3 +233,63 @@ class TestSolve:
         goal = objective.MeanVariance(mean, 2.0) - objective.FixedTradingCost(1e-4)
         with pytest.raises(ValueError, match="FixedTradingCost needs a finite lower and upper bound"):
             optimize(model, goal, [constraint.LongOnly(), constraint.MaxLeverage(1.0)], initial_weights=CURRENT)
+
+
+@pytest.mark.usefixtures("mosek_license")
+class TestImpliedBounds:
+    """A budget implies the bounds the binaries need, also when no integer constraint asks for them (#266)."""
+
+    #: Two solves of one problem may each carry the integrality noise.
+    SAME = 2 * INTEGRALITY_NOISE
+    #: No upper bound is declared: it follows from the budget and the lower bounds.
+    IMPLIED = (constraint.LongOnly(), constraint.FullyInvested())
+
+    @staticmethod
+    def costed(mean: dict) -> objective.Objective:
+        """Mean-variance less a fixed cost: the only part of the problem with binaries."""
+        return objective.MeanVariance(mean, 2.0) - objective.FixedTradingCost(2e-4)
+
+    def test_optimize(self) -> None:
+        """The same portfolio as with the upper bound of 1 written out."""
+        model, mean = sample_model(n=5)
+        implied = optimize(model, self.costed(mean), self.IMPLIED, initial_weights=CURRENT)
+        declared = optimize(model, self.costed(mean), LONG_ONLY, initial_weights=CURRENT)
+        np.testing.assert_allclose(values(implied.weights), values(declared.weights), atol=self.SAME)
+
+    def test_frontier(self) -> None:
+        """Every point of a frontier gets the implied bounds."""
+        model, mean = sample_model(n=5)
+        implied, declared = (
+            frontier(model, self.costed(mean), limits, risk_aversions=[1.0, 4.0], initial_weights=CURRENT)
+            for limits in (self.IMPLIED, LONG_ONLY)
+        )
+        for one, other in zip(implied, declared, strict=True):
+            np.testing.assert_allclose(values(one.weights), values(other.weights), atol=self.SAME)
+
+    def test_plan(self) -> None:
+        """Every period of a plan gets them; a later period also needs those of the one before."""
+        model, mean = sample_model(n=5)
+        implied, declared = (
+            multiperiod.optimize([multiperiod.Period(model, self.costed(mean), limits)] * 2, initial_weights=CURRENT)
+            for limits in (self.IMPLIED, LONG_ONLY)
+        )
+        for one, other in zip(implied.periods, declared.periods, strict=True):
+            np.testing.assert_allclose(values(one.weights), values(other.weights), atol=self.SAME)
+
+    def test_plan_with_an_integer_constraint_in_a_later_period(self) -> None:
+        """``MaxTrades`` in period two needs period one's bounds, which only a budget implies there."""
+        model, mean = sample_model(n=5)
+        goal = objective.MeanVariance(mean, 2.0)
+        periods = [
+            multiperiod.Period(model, goal, self.IMPLIED),
+            multiperiod.Period(model, goal, [*self.IMPLIED, constraint.MaxTrades(2)]),
+        ]
+        plan = multiperiod.optimize(periods, initial_weights=CURRENT)
+        trade = np.abs(values(plan.periods[1].weights) - values(plan.periods[0].weights))
+        assert np.sum(trade > INTEGRALITY_NOISE) <= 2
+
+    def test_still_needs_a_budget(self) -> None:
+        """Without a budget nothing implies the upper bounds, and the error names the assets."""
+        model, mean = sample_model(n=5)
+        with pytest.raises(ValueError, match="FixedTradingCost needs a finite lower and upper bound"):
+            optimize(model, self.costed(mean), [constraint.LongOnly()], initial_weights=CURRENT)

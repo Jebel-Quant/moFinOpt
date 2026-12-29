@@ -369,6 +369,9 @@ class ProblemCore:
                     *added.values(),
                     extra=fields("apply", constraint=type(item).__name__, **added),
                 )
+        if not completed:
+            # The objective comes next, and FixedTradingCost needs the bounds as well (#266).
+            self.complete_bounds()
 
     def limit(
         self,

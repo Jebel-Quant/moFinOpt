@@ -40,6 +40,9 @@ test = [
 ]
 
 [tool.rhiza-task]
+# rhiza-task still defaults to 0.7.2; drop this pin once its default has caught up.
+pytest-rhiza = "pytest-rhiza==0.9.0"
+
 # The book's mkdocstrings needs to import mofinopt (src layout), so install the project
 # into the docs build environment alongside the default plugin.
 mkdocs-extra-packages = ["mkdocstrings[python]", "."]

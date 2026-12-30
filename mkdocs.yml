@@ -11,6 +11,22 @@ repo_name: "Jebel-Quant/moFinOpt"
 extra_css:
   - stylesheets/extra.css
 
+# The plugins of docs/mkdocs-base.yml (a list replaces the inherited one), plus the extension
+# that shows the >>> examples in docstrings as code.
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          options:
+            docstring_style: google
+            show_source: true
+            show_root_heading: true
+            show_symbol_type_heading: true
+            show_symbol_type_toc: true
+            extensions:
+              - docs/extensions/doctest_fences.py
+
 nav:
   - Home: index.md
   - User guide: user-guide.md

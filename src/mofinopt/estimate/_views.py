@@ -39,6 +39,13 @@ class View:
 
     Make one with :func:`mean_view`, :func:`variance_view` or :func:`probability_view`;
     a plain ``(coefficients, relation, value)`` tuple works too.
+
+    >>> from mofinopt import estimate
+    >>> view = estimate.mean_view("A", ">=", 0.01)
+    >>> isinstance(view, estimate.View)
+    True
+    >>> view.relation, view.value
+    ('>=', 0.01)
     """
 
     text: str
@@ -98,6 +105,14 @@ def variance_view(asset: Hashable, value: float, mean: float, relation: str = "=
     With ``mean`` the posterior mean (fix it with a :func:`mean_view` of the same value)
     this is the posterior variance; the view stays linear in the probabilities because
     ``mean`` is a number, not the unknown posterior mean (Meucci 2008, section 2).
+
+    >>> from mofinopt import estimate
+    >>> estimate.variance_view("A", 0.04, mean=0.01)
+    variance_view('A', 0.04, mean=0.01, relation='==')
+    >>> estimate.variance_view("A", -0.04, mean=0.01)
+    Traceback (most recent call last):
+        ...
+    ValueError: variance_view: value must be non-negative, got -0.04
     """
     rel = _relation("variance_view", relation)
     level = _finite("variance_view", value)
@@ -117,6 +132,12 @@ def probability_view(mask: ArrayLike, relation: str, value: float) -> View:
     """View: the posterior probability of the scenarios where ``mask`` is true is ``==``, ``>=`` or ``<=`` ``value``.
 
     ``mask`` has one boolean per scenario, e.g. ``returns[:, 0] < -0.05`` for a crash.
+
+    >>> import numpy as np
+    >>> from mofinopt import estimate
+    >>> returns = np.array([0.02, -0.06, 0.01, 0.04])
+    >>> estimate.probability_view(returns < -0.05, ">=", 0.1)
+    probability_view(<1 of 4 scenarios>, '>=', 0.1)
     """
     rel = _relation("probability_view", relation)
     level = _finite("probability_view", value)
@@ -168,6 +189,17 @@ class PosteriorScenarios(ScenarioRiskModel):
 
     It is a scenario model like any other; it also keeps the prior it was pooled from
     and the views' Lagrange multipliers (:attr:`view_multipliers`).
+
+    >>> import numpy as np
+    >>> from mofinopt import estimate
+    >>> returns = np.array([[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02], [0.04, 0.01]])
+    >>> model = estimate.entropy_pooling(returns, views=[estimate.probability_view(returns[:, 0] < 0, "==", 0.4)])
+    >>> model.prior_probabilities
+    array([0.25, 0.25, 0.25, 0.25])
+    >>> model.probabilities.round(3)
+    array([0.2, 0.4, 0.2, 0.2])
+    >>> round(model.relative_entropy, 4)
+    0.0541
     """
 
     def __init__(

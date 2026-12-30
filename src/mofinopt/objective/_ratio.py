@@ -91,6 +91,16 @@ class MaximizeDiversification(_Ratio):
     plans. The result reports its ``diversification_ratio``.
 
     ``sigma`` is taken from the risk model's ``covariance()``.
+
+    Two uncorrelated assets are held in inverse proportion to their volatilities, 10% and 30%:
+
+    >>> from mofinopt import constraint, objective, optimize, risk
+    >>> model = risk.SampleCovariance([[0.01, 0.0], [0.0, 0.09]], assets=["a", "b"])
+    >>> result = optimize(model, objective.MaximizeDiversification(), [constraint.FullyInvested()])
+    >>> {asset: round(weight, 3) for asset, weight in result.weights.items()}
+    {'a': 0.75, 'b': 0.25}
+    >>> round(result.diversification_ratio, 3)
+    1.414
     """
 
     _cash_reason = "cash has no volatility, so it adds nothing to the ratio's numerator or denominator"

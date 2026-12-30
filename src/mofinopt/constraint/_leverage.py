@@ -98,6 +98,14 @@ class Collateral(Constraint):
     ``sum(u) <= 0``. For a ratio above one the set of allowed portfolios is not convex:
     at ratio 1.5, ``(-1, 0.7)`` and ``(0.7, -1)`` are allowed but their midpoint
     ``(-0.15, -0.15)``, all short, is not. No conic solver can enforce that.
+
+    >>> from mofinopt import constraint
+    >>> constraint.Collateral(0.5)
+    Collateral(ratio=0.5)
+    >>> constraint.Collateral(1.5)  # doctest: +ELLIPSIS
+    Traceback (most recent call last):
+        ...
+    ValueError: Collateral: ratio must lie in [0, 1]; ...
     """
 
     ratio: float
@@ -140,6 +148,16 @@ class GrossExposure(Constraint):
     implied by a budget).
     When the bounds already fix every weight's sign (lower >= 0 or upper <= 0), the
     gross exposure is linear and no binaries are added. Cash does not count.
+
+    >>> from mofinopt import constraint
+    >>> constraint.GrossExposure(1.6)
+    GrossExposure(value=1.6, minimum=None, maximum=None)
+    >>> constraint.GrossExposure(minimum=1.5, maximum=1.7)
+    GrossExposure(value=None, minimum=1.5, maximum=1.7)
+    >>> constraint.GrossExposure(maximum=1.7)
+    Traceback (most recent call last):
+        ...
+    ValueError: GrossExposure: give value or minimum; for an upper limit alone use MaxLeverage
     """
 
     value: float | None = None

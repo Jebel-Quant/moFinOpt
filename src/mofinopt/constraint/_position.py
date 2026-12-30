@@ -20,7 +20,12 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class LongOnly(Constraint):
-    """No short positions: every weight is non-negative."""
+    """No short positions: every weight is non-negative.
+
+    >>> from mofinopt import constraint
+    >>> constraint.LongOnly()
+    LongOnly()
+    """
 
     _homogeneous: ClassVar[bool] = True
 

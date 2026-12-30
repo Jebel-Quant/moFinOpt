@@ -25,6 +25,17 @@ class Penalty(ABC):
     Penalties are non-negative costs. ``objective - penalty`` charges the cost to an
     objective that is maximised (such as ``MeanVariance``), ``objective + penalty`` to
     one that is minimised (``MinimizeRisk``).
+
+    A penalty with the wrong sign for the objective is refused:
+
+    >>> from mofinopt import objective
+    >>> isinstance(objective.L1Penalty(0.01), objective.Penalty)
+    True
+    >>> goal = objective.MinimizeRisk() + objective.L1Penalty(0.01)
+    >>> objective.MinimizeRisk() - objective.L1Penalty(0.01)
+    Traceback (most recent call last):
+        ...
+    TypeError: MinimizeRisk is minimised: add a penalty with +, not -
     """
 
     @abstractmethod
@@ -33,7 +44,16 @@ class Penalty(ABC):
 
 
 class Objective(ABC):
-    """What the optimiser aims for; build one with the names in this module."""
+    """What the optimiser aims for; build one with the names in this module.
+
+    >>> from mofinopt import objective
+    >>> isinstance(objective.MinimizeRisk(), objective.Objective)
+    True
+    >>> objective.MaximizeReturn({"a": 0.06, "b": 0.10}).expected_returns
+    {'a': 0.06, 'b': 0.1}
+    >>> objective.MinimizeRisk().expected_returns is None
+    True
+    """
 
     #: Expected returns, if the objective uses them (reported back in the result).
     expected_returns: Vector | None = None
@@ -153,6 +173,15 @@ class Penalized(Objective):
     ``objective + penalty`` (minimised); further penalties chain:
     ``objective.MeanVariance(mu, 2.0) - objective.L1Penalty(0.002, target=x0) -
     objective.L2Penalty(0.1)``.
+
+    >>> from mofinopt import objective
+    >>> goal = objective.MinimizeRisk() + objective.L1Penalty(0.01)
+    >>> type(goal).__name__
+    'Penalized'
+    >>> goal.objective
+    MinimizeRisk()
+    >>> len((goal + objective.L2Penalty(0.1)).penalties)
+    2
     """
 
     objective: Objective

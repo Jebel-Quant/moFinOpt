@@ -102,6 +102,12 @@ __all__ = [
 class Period:
     """One period of a plan: what :func:`mofinopt.optimize` would take, for that period's weights.
 
+    >>> from mofinopt import constraint, multiperiod, objective, risk
+    >>> model = risk.SampleCovariance([[0.04, 0.01], [0.01, 0.09]], assets=["a", "b"])
+    >>> period = multiperiod.Period(model, objective.MinimizeRisk(), [constraint.LongOnly()])
+    >>> period.constraints
+    (LongOnly(),)
+
     Args:
         risk_model: The period's risk model; every period must have the same assets.
         objective: The period's objective. All periods are maximised, or all minimised.
@@ -137,6 +143,15 @@ class Period:
 @dataclass(frozen=True)
 class Plan:
     """The optimal holdings for every period of a plan.
+
+    >>> from mofinopt import constraint, multiperiod, objective, risk
+    >>> model = risk.SampleCovariance([[0.04, 0.01], [0.01, 0.09]], assets=["a", "b"])
+    >>> period = multiperiod.Period(model, objective.MinimizeRisk(), [constraint.FullyInvested()])
+    >>> plan = multiperiod.optimize([period, period])
+    >>> len(plan.periods)
+    2
+    >>> {asset: round(weight, 3) for asset, weight in plan.first.weights.items()}
+    {'a': 0.727, 'b': 0.273}
 
     Attributes:
         periods: One result per period, in order. Period ``t``'s ``turnover`` is

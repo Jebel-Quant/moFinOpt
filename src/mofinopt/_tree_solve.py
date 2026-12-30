@@ -44,6 +44,15 @@ from mofinopt.risk import SampleCovariance
 class NodeResult:
     """The plan at one decision node.
 
+    >>> from mofinopt import constraint, multiperiod
+    >>> tree = multiperiod.ScenarioTree.from_stages([[[0.20, 0.01], [-0.10, 0.01]]], assets=["stock", "bond"])
+    >>> plan = multiperiod.optimize_tree(tree, multiperiod.ExpectedWealth(), [constraint.PositionBounds(0.0, 0.6)])
+    >>> node = plan.nodes[0]
+    >>> node.node, node.probability
+    (0, 1.0)
+    >>> {asset: round(weight, 2) for asset, weight in node.weights.items()}
+    {'stock': 0.6, 'bond': 0.4}
+
     Attributes:
         node: The node's index in the tree.
         probability: Its unconditional probability.
@@ -65,6 +74,14 @@ class NodeResult:
 @dataclass(frozen=True)
 class TreePlan:
     """The optimal plan on a scenario tree.
+
+    >>> from mofinopt import constraint, multiperiod
+    >>> tree = multiperiod.ScenarioTree.from_stages([[[0.20, 0.01], [-0.10, 0.01]]], assets=["stock", "bond"])
+    >>> plan = multiperiod.optimize_tree(tree, multiperiod.ExpectedWealth(), [constraint.LongOnly()])
+    >>> {leaf: round(wealth, 3) for leaf, wealth in plan.terminal_wealth.items()}
+    {1: 1.2, 2: 0.9}
+    >>> round(plan.cvar(0.5), 3)
+    0.1
 
     Attributes:
         nodes: The plan at every decision node, by node index.

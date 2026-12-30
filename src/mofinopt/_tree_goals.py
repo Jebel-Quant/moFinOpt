@@ -45,7 +45,14 @@ class _TreeBuild:
 
 
 class TreeObjective(ABC):
-    """What a scenario-tree plan optimises: a function of terminal wealth."""
+    """What a scenario-tree plan optimises: a function of terminal wealth.
+
+    >>> from mofinopt import multiperiod
+    >>> isinstance(multiperiod.ExpectedWealth(), multiperiod.TreeObjective)
+    True
+    >>> isinstance(multiperiod.MinimizeCVaR(), multiperiod.TreeObjective)
+    True
+    """
 
     @abstractmethod
     def _maximizes(self) -> bool:
@@ -57,7 +64,14 @@ class TreeObjective(ABC):
 
 
 class TreeLimit(ABC):
-    """A limit on terminal wealth in a scenario-tree plan."""
+    """A limit on terminal wealth in a scenario-tree plan.
+
+    >>> from mofinopt import multiperiod
+    >>> isinstance(multiperiod.MaxCVaR(0.05), multiperiod.TreeLimit)
+    True
+    >>> isinstance(multiperiod.MinWealth(0.9), multiperiod.TreeLimit)
+    True
+    """
 
     @abstractmethod
     def _apply(self, build: _TreeBuild) -> None:
@@ -74,7 +88,16 @@ def _confidence(value: float, who: str) -> float:
 
 @dataclass(frozen=True)
 class ExpectedWealth(TreeObjective):
-    """Maximise the expected terminal wealth ``sum_l pi_l W_l``."""
+    """Maximise the expected terminal wealth ``sum_l pi_l W_l``.
+
+    The stock's expected return is 5%, so a long-only plan puts everything in it:
+
+    >>> from mofinopt import constraint, multiperiod
+    >>> tree = multiperiod.ScenarioTree.from_stages([[[0.20, 0.01], [-0.10, 0.01]]], assets=["stock", "bond"])
+    >>> plan = multiperiod.optimize_tree(tree, multiperiod.ExpectedWealth(), [constraint.LongOnly()])
+    >>> round(plan.expected_wealth, 3)
+    1.05
+    """
 
     def _maximizes(self) -> bool:
         """Maximised."""
@@ -92,6 +115,14 @@ class MeanCVaR(TreeObjective):
     ``W_0`` is the root's wealth before it trades. The CVaR is Rockafellar and
     Uryasev's linear form over the leaves (MOSEK Portfolio Cookbook, eq. 8.14), so the
     plan is a linear program.
+
+    >>> from mofinopt import multiperiod
+    >>> multiperiod.MeanCVaR(risk_aversion=2.0, confidence=0.9)
+    MeanCVaR(risk_aversion=2.0, confidence=0.9)
+    >>> multiperiod.MeanCVaR(risk_aversion=-1.0)
+    Traceback (most recent call last):
+        ...
+    ValueError: multiperiod.MeanCVaR: risk_aversion must be finite and >= 0, got -1.0
     """
 
     risk_aversion: float
@@ -116,7 +147,14 @@ class MeanCVaR(TreeObjective):
 
 @dataclass(frozen=True)
 class MinimizeCVaR(TreeObjective):
-    """Minimise the CVaR of the terminal loss ``W_0 - W`` over the leaves."""
+    """Minimise the CVaR of the terminal loss ``W_0 - W`` over the leaves.
+
+    >>> from mofinopt import multiperiod
+    >>> multiperiod.MinimizeCVaR()
+    MinimizeCVaR(confidence=0.95)
+    >>> multiperiod.MinimizeCVaR(confidence=0.9)
+    MinimizeCVaR(confidence=0.9)
+    """
 
     confidence: float = 0.95
 
@@ -139,6 +177,15 @@ class ExpectedLogWealth(TreeObjective):
 
     One exponential cone per leaf of positive probability, which also keeps its
     terminal wealth non-negative.
+
+    An asset gains 20% or loses 10% with equal probability; with no limit on borrowing,
+    the growth-optimal plan holds 2.5 times the wealth in it:
+
+    >>> from mofinopt import multiperiod
+    >>> tree = multiperiod.ScenarioTree.from_stages([[[0.20, 0.0], [-0.10, 0.0]]], assets=["stock", "cash"])
+    >>> plan = multiperiod.optimize_tree(tree, multiperiod.ExpectedLogWealth())
+    >>> round(plan.root.weights["stock"], 2)
+    2.5
     """
 
     def _maximizes(self) -> bool:
@@ -153,7 +200,16 @@ class ExpectedLogWealth(TreeObjective):
 
 @dataclass(frozen=True)
 class MaxCVaR(TreeLimit):
-    """Cap the CVaR of the terminal loss ``W_0 - W`` at ``limit`` (money, like the wealth)."""
+    """Cap the CVaR of the terminal loss ``W_0 - W`` at ``limit`` (money, like the wealth).
+
+    >>> from mofinopt import multiperiod
+    >>> multiperiod.MaxCVaR(0.05)
+    MaxCVaR(limit=0.05, confidence=0.95)
+    >>> multiperiod.MaxCVaR(float("inf"))
+    Traceback (most recent call last):
+        ...
+    ValueError: multiperiod.MaxCVaR: limit must be finite, got inf
+    """
 
     limit: float
     confidence: float = 0.95
@@ -172,7 +228,16 @@ class MaxCVaR(TreeLimit):
 
 @dataclass(frozen=True)
 class MinWealth(TreeLimit):
-    """Require terminal wealth of at least ``floor`` at every leaf (a guaranteed minimum, or a liability)."""
+    """Require terminal wealth of at least ``floor`` at every leaf (a guaranteed minimum, or a liability).
+
+    >>> from mofinopt import multiperiod
+    >>> multiperiod.MinWealth(0.9)
+    MinWealth(floor=0.9)
+    >>> multiperiod.MinWealth(float("nan"))
+    Traceback (most recent call last):
+        ...
+    ValueError: multiperiod.MinWealth: floor must be finite, got nan
+    """
 
     floor: float
 

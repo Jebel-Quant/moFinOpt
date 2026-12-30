@@ -29,6 +29,14 @@ class ShrunkCovariance(SampleCovariance):
     Made by :func:`ledoit_wolf` and :func:`oas`. It is a
     :class:`~mofinopt.risk.SampleCovariance` with the shrinkage intensity and the
     target's name attached, so it works wherever a risk model does.
+
+    >>> from mofinopt import estimate
+    >>> returns = [[0.01, 0.03], [-0.02, 0.01], [0.02, -0.06], [0.00, 0.04]]
+    >>> model = estimate.ledoit_wolf(returns, assets=["a", "b"])
+    >>> model.target
+    'identity'
+    >>> 0 <= model.shrinkage <= 1
+    True
     """
 
     def __init__(
@@ -217,6 +225,17 @@ def pca_factor_model(returns: ArrayLike, factors: int, assets: Iterable[Hashable
     the diagonal, ``d = diag(S - B F B')``. With ``k = n`` it is the sample covariance;
     with ``k`` small it is well-conditioned even for ``n > T``. Factors are labelled
     ``"PC1"``, ``"PC2"``, ... (MOSEK Portfolio Cookbook, section 5.2.2).
+
+    >>> import numpy as np
+    >>> from mofinopt import estimate
+    >>> returns = np.random.default_rng(0).normal(0.0, 0.01, size=(50, 4))
+    >>> model = estimate.pca_factor_model(returns, factors=2, assets=["a", "b", "c", "d"])
+    >>> model.factors
+    ('PC1', 'PC2')
+    >>> estimate.pca_factor_model(returns, factors=5)
+    Traceback (most recent call last):
+        ...
+    ValueError: pca_factor_model: factors must be an integer from 1 to the number of assets (4), got 5
 
     Raises:
         ValueError: If ``factors`` is not an integer in ``1 .. n``, or bad ``returns``.

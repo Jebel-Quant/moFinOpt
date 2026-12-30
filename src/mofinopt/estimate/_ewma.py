@@ -75,6 +75,14 @@ def ewma(returns: ArrayLike, halflife: float, assets: Iterable[Hashable] | None 
     covariance in the strict sense. With ``halflife=math.inf`` every period counts the
     same and the result is the second-moment matrix ``R'R / T``.
 
+    With a half-life of one period, the last return counts twice as much as the one before:
+
+    >>> from mofinopt import estimate
+    >>> model = estimate.ewma([[0.01, 0.02], [0.03, 0.00]], halflife=1, assets=["a", "b"])
+    >>> (1e4 * model.covariance()).round(2)
+    array([[6.33, 0.67],
+           [0.67, 1.33]])
+
     Args:
         returns: ``T x n`` returns, oldest first.
         halflife: The half-life in periods, positive (``math.inf`` for equal weights).
@@ -121,6 +129,13 @@ def iewma(
 
     The returns are not demeaned (see :func:`ewma`). An infinite half-life weights
     every period the same.
+
+    >>> from mofinopt import estimate
+    >>> returns = [[0.01, 0.03], [-0.02, 0.01], [0.02, -0.06], [0.00, 0.04]]
+    >>> model = estimate.iewma(returns, volatility_halflife=2, correlation_halflife=4, assets=["a", "b"])
+    >>> (1e4 * model.covariance()).round(2)
+    array([[ 2.02, -3.58],
+           [-3.58, 17.63]])
 
     Args:
         returns: ``T x n`` returns, oldest first, ``T >= 2``.
@@ -180,6 +195,15 @@ class CombinedCovariance(SampleCovariance):
 
     It is a :class:`~mofinopt.risk.SampleCovariance` with the fitted mixture weights and
     the half-life pairs they belong to attached, so it works wherever a risk model does.
+
+    >>> import numpy as np
+    >>> from mofinopt import estimate
+    >>> returns = np.random.default_rng(0).normal(0.0, 0.01, size=(60, 2))
+    >>> model = estimate.cm_iewma(returns, [(5, 10), (20, 40)], assets=["a", "b"])
+    >>> model.halflife_pairs
+    ((5.0, 10.0), (20.0, 40.0))
+    >>> round(sum(model.weights), 6)
+    1.0
     """
 
     def __init__(
@@ -337,6 +361,15 @@ def cm_iewma(
 
     The returns are not demeaned (see :func:`ewma`). With a single pair the result is
     that pair's :func:`iewma`.
+
+    The fitted mix gives 60% to the pair with the shorter half-lives:
+
+    >>> import numpy as np
+    >>> from mofinopt import estimate
+    >>> returns = np.random.default_rng(4).normal(0.0, 0.01, size=(60, 2))
+    >>> model = estimate.cm_iewma(returns, [(5, 10), (20, 40)], assets=["a", "b"])
+    >>> [round(weight, 2) for weight in model.weights]
+    [0.6, 0.4]
 
     Args:
         returns: ``T x n`` returns, oldest first.

@@ -387,8 +387,7 @@ class _MaxRobustCVaR(_MaxVolatility):
         if not np.isfinite(limit):
             msg = "max_robust_cvar: limit must be finite"
             raise ValueError(msg)
-        self.model = model
-        self.limit = float(limit)
+        super().__init__(model, float(limit))
         self.confidence = _confidence("max_robust_cvar", confidence)
         self.radius = _radius("max_robust_cvar", radius)
         self.norm = _norm("max_robust_cvar", norm)

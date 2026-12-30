@@ -20,7 +20,7 @@ from mofinopt.uncertainty import _check_uncertainty, _repr, _worst_case_return
 if TYPE_CHECKING:
     from numpy.typing import ArrayLike, NDArray
 
-    from mofinopt._problem import Labels, Problem, Vector
+    from mofinopt._problem import Problem, Vector
     from mofinopt.uncertainty import UncertaintySet
 
 

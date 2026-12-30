@@ -551,6 +551,22 @@ def optimize_tree(
     written for a non-negative scale, so a plan that can't avoid ruin after a large
     outflow is infeasible.
 
+    A stock gains 20% or loses 10% in each of two periods, and a bond earns 1%. With no
+    loss allowed in the worst quarter of outcomes, the plan holds more of the stock after
+    a gain (node 1) and none after a loss (node 2):
+
+    >>> from mofinopt import constraint, multiperiod
+    >>> outcomes = [[0.20, 0.01], [-0.10, 0.01]]
+    >>> tree = multiperiod.ScenarioTree.from_stages([outcomes] * 2, assets=["stock", "bond"])
+    >>> plan = multiperiod.optimize_tree(
+    ...     tree,
+    ...     multiperiod.ExpectedWealth(),
+    ...     [constraint.LongOnly()],
+    ...     terminal_constraints=[multiperiod.MaxCVaR(0.0, 0.75)],
+    ... )
+    >>> [abs(round(plan.nodes[k].weights["stock"], 2)) for k in tree.decisions]
+    [0.18, 0.48, 0.0]
+
     Args:
         tree: The scenario tree.
         objective: ``multiperiod.ExpectedWealth()``, ``MeanCVaR(risk_aversion, confidence)``,

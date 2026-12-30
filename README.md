@@ -200,7 +200,8 @@ Report bugs and suggest features in the [issue tracker](https://github.com/Jebel
 contribute a change.
 See also the [roadmap](https://github.com/Jebel-Quant/moFinOpt/blob/main/ROADMAP.md), the
 [governance](https://github.com/Jebel-Quant/moFinOpt/blob/main/GOVERNANCE.md), the
-[architecture](https://jebel-quant.github.io/moFinOpt/architecture/) and the
+[architecture](https://jebel-quant.github.io/moFinOpt/architecture/), the
+[accessibility statement](https://github.com/Jebel-Quant/moFinOpt/blob/main/ACCESSIBILITY.md) and the
 [security policy](https://github.com/Jebel-Quant/moFinOpt/blob/main/SECURITY.md).
 
 ## License

@@ -1,0 +1,30 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
+name: Documentation or accessibility
+description: Something is wrong, unclear, missing or hard to access
+labels: ["documentation"]
+body:
+  - type: input
+    id: where
+    attributes:
+      label: Where is it?
+      description: A link, or the name of the page, notebook, book chapter or function.
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is the problem?
+      description: What you were trying to do, and what is wrong, unclear or missing.
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: What would help?
+      description: Optional. A better wording, an example or another format.
+  - type: input
+    id: technology
+    attributes:
+      label: Browser and assistive technology
+      description: Optional, for accessibility problems. For example "Firefox with NVDA" or "keyboard only". See also the [accessibility page](https://github.com/Jebel-Quant/moFinOpt/blob/main/ACCESSIBILITY.md).

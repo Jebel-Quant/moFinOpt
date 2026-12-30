@@ -79,4 +79,5 @@ approval of a person.
 
 - [GOVERNANCE.md](https://github.com/Jebel-Quant/moFinOpt/blob/main/GOVERNANCE.md): who decides what
 - [ROADMAP.md](https://github.com/Jebel-Quant/moFinOpt/blob/main/ROADMAP.md): what is planned
+- [ACCESSIBILITY.md](https://github.com/Jebel-Quant/moFinOpt/blob/main/ACCESSIBILITY.md): making the documentation work for everyone
 - [Architecture](https://jebel-quant.github.io/moFinOpt/architecture/): how the code is organised

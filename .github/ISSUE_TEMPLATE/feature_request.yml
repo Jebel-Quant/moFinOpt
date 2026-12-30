@@ -1,0 +1,33 @@
+# Copyright (c) 2026 Jebel-Quant
+# SPDX-License-Identifier: MIT
+name: Feature request
+description: A risk measure, constraint, objective, estimator or other improvement
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The [roadmap](https://github.com/Jebel-Quant/moFinOpt/blob/main/ROADMAP.md) lists what is planned and what is not. For an idea that is still open, start a [discussion](https://github.com/Jebel-Quant/moFinOpt/discussions/categories/ideas) instead.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do?
+      description: The portfolio problem behind the request, rather than the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: api
+    attributes:
+      label: How would you like to write it?
+      description: Optional. A few lines of code as you would like them to work.
+      render: python
+  - type: textarea
+    id: mathematics
+    attributes:
+      label: Formulation and references
+      description: Optional. The mathematics, and a paper, book or cookbook section that describes it.
+  - type: textarea
+    id: today
+    attributes:
+      label: What do you do today?
+      description: Optional. For example constraint.Custom, objective.Custom or another library, and where that falls short.

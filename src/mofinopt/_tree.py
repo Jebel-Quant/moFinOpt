@@ -33,9 +33,9 @@ from numpy.typing import ArrayLike, NDArray
 from mofinopt._constraint import Constraint, _homogeneous
 from mofinopt._logging import run
 from mofinopt._problem import Labels, Problem, Vector, align, labelled, labels
+from mofinopt._solver import _DEFAULT_OPTIONS, _log_solve, _solve, _status_reason
 from mofinopt.constraint import Budget
 from mofinopt.errors import OptimizationError
-from mofinopt.optimizer import _DEFAULT_OPTIONS, _log_solve, _solve, _status_reason
 from mofinopt.risk import SampleCovariance
 
 #: Tolerance on the children's conditional probabilities summing to one.

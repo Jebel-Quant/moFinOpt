@@ -120,7 +120,7 @@ src/mofinopt/      # the package (src layout)
                   #   public names, so users still write objective.X; optimizer / multiperiod import _Ratio and
                   #   _asset_volatilities from the submodules.
                   #   MaximizeReturn, MinimizeRisk, MeanVariance, MeanVolatility (mu'w - delta * vol),
-                  #   MaximizeSharpe(mu, risk_free) (tangency; Modeling Cookbook 3.3.4): optimizer._homogenise calls
+                  #   MaximizeSharpe(mu, risk_free) (tangency; Modeling Cookbook 3.3.4): _build._homogenise calls
                   #   Problem.homogenise (weights become y = z w, scale z); constraints write constants through
                   #   Problem.constrain / cap_norm, which multiply them by z, and opt in with their own
                   #   Constraint._homogeneous = True (not inherited; others are refused by name); needs a positive
@@ -169,7 +169,7 @@ src/mofinopt/      # the package (src layout)
                   #   first: budgets count it via Problem.total_weight, objectives earn it via Problem.expected_return)
                   #   SelfFinancing (weights + cash + costs = total; needs Cash; result charges the exact cost and
                   #   returns any solver overpayment to cash, raising OptimizationError when that breaks Cash(upper=)
-                  #   (optimizer._check_overpayment, #137); applied last (stage 2), since FixedTradingCost needs the bounds)
+                  #   (_results._check_overpayment, #137); applied last (stage 2), since FixedTradingCost needs the bounds)
                   #   Custom(function): the public Fusion escape hatch; function(FusionContext) runs once per
                   #   build with model, weights, assets, cash, initial_weights and align
   uncertainty.py  # expected-return uncertainty sets (ch. 10.2-10.3.2): Box(radius) -> radius'|w| via Problem.gross,
@@ -178,6 +178,13 @@ src/mofinopt/      # the package (src layout)
                   #   (_worst_case_return); results still report the nominal mu'w. Robust factor model: risk.RobustFactorRiskModel
                   #   Box.estimate / Ellipsoid.estimate(returns, confidence, bootstrap=None, seed=None) (#150, ch. 10.4):
                   #   z s_i / sqrt(T) per asset and S / T with radius sqrt(chi2_n(c)); _stats.chi2_quantile, no scipy
+  _solver.py      # runs and checks one solve (_run, _solve, _solved_weights, _SolverOptions, _Solution); below estimate
+                  #   (entropy_pooling uses _run), so it imports no risk model, objective or constraint module (#282)
+  _build.py       # _check_arguments, _build, _homogenise: the Fusion model of one optimisation
+  _diagnosis.py   # _diagnosis, _irreducible, _certificate_owners, _rebuilt: names the conflicting constraints
+  _results.py     # PortfolioResult and Attribution (public as optimizer.X), _result, shadow prices, attribution
+                  #   all four log to mofinopt.optimizer (_logging.optimizer_logger), a documented name; nothing
+                  #   imports a private name from optimizer.py (tests/test_module_layers.py)
   optimizer.py    # optimize(risk_model, objective, constraints, *, initial_weights=None) -> PortfolioResult;
                   #   OptimizationError on failure. frontier(..., risk_aversions= | max_volatilities=) builds once
                   #   and re-solves with the value as a Fusion parameter (Problem.parameters).
@@ -200,7 +207,7 @@ src/mofinopt/      # the package (src layout)
                   #   first asset long); _polish adds Newton steps (on s*w) so contributions match to machine precision
   _export.py      # to_fusion(risk_model, objective, constraints, *, initial_weights, time_limit, mip_gap, data=,
                   #   data_module=) -> str (#175): a standalone Fusion script of the model optimize builds. Runs
-                  #   optimizer._build under a tracer (no solve, no license): Fusion objects stay real, a side table
+                  #   _build._build under a tracer (no solve, no license): Fusion objects stay real, a side table
                   #   maps id -> statement; it patches the static functions of Expr/Domain/Var/Matrix, Model's
                   #   variable/constraint/objective/parameter/setSolverParam and the slicing methods, under one lock,
                   #   and restores them. A depth counter skips Fusion's own calls. ProblemCore.owned_by and the

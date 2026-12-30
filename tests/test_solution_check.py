@@ -15,7 +15,7 @@ import mosek.fusion as mf
 import numpy as np
 import pytest
 
-import mofinopt.optimizer as optimizer_module
+import mofinopt._solver as solver_module
 from mofinopt import OptimizationError, constraint, objective, optimize, risk
 
 ASSETS = ("a", "b", "c", "d", "e", "f")
@@ -94,17 +94,17 @@ class TestSolutionCheck:
     def test_correct_solutions_are_solved_once(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """A solution within tolerance is returned after one solve."""
         runs = []
-        original = optimizer_module._run
-        monkeypatch.setattr(optimizer_module, "_run", lambda model: (runs.append(model), original(model)))
+        original = solver_module._run
+        monkeypatch.setattr(solver_module, "_run", lambda model: (runs.append(model), original(model)))
         optimize(MODEL, OBJECTIVE, [constraint.LongOnly(), constraint.FullyInvested()])
         assert len(runs) == 1
 
     def test_a_violated_solution_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """A reported solution that violates its constraints is never returned, nor solved again."""
         runs = []
-        original = optimizer_module._run
-        monkeypatch.setattr(optimizer_module, "_run", lambda model: (runs.append(model), original(model)))
-        monkeypatch.setattr(optimizer_module, "_primal_violation", lambda model: 0.5)
+        original = solver_module._run
+        monkeypatch.setattr(solver_module, "_run", lambda model: (runs.append(model), original(model)))
+        monkeypatch.setattr(solver_module, "_primal_violation", lambda model: 0.5)
         with pytest.raises(OptimizationError, match=r"violates the constraints by 0\.5"):
             optimize(MODEL, OBJECTIVE, [constraint.LongOnly(), constraint.FullyInvested()])
         assert len(runs) == 1
@@ -126,16 +126,16 @@ class TestSolutionCheck:
             task = model.getTask()
             assert task.solutiondef(mosek.soltype.itg)
             assert task.getnumacc() > 0
-            assert optimizer_module._primal_violation(model) <= optimizer_module._VIOLATION_TOLERANCE
+            assert solver_module._primal_violation(model) <= solver_module._VIOLATION_TOLERANCE
 
     def test_no_solution_means_no_violation(self) -> None:
         """An infeasible solve has no primal solution to check."""
         with mf.Model() as model:
             _two_budgets(model)
-            assert optimizer_module._primal_violation(model) == 0.0
+            assert solver_module._primal_violation(model) == 0.0
 
     def test_an_unsolved_model_has_nothing_to_check(self) -> None:
         """Before a solve there is no solution, so nothing is violated."""
         with mf.Model() as model:
             model.variable(2, mf.Domain.greaterThan(0.0))
-            assert optimizer_module._primal_violation(model) == 0.0
+            assert solver_module._primal_violation(model) == 0.0

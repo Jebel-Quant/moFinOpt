@@ -30,6 +30,9 @@ import mosek.fusion as mf
 #: The logger MOSEK's own log goes to, one record per line, at ``DEBUG``.
 solver_logger = logging.getLogger("mofinopt.solver")
 
+#: Builds, solves, warnings and diagnoses: one documented logger for the modules behind ``optimizer``.
+optimizer_logger = logging.getLogger("mofinopt.optimizer")
+
 _RUN_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar("mofinopt_run_id", default=None)
 
 

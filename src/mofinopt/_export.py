@@ -37,9 +37,11 @@ from typing import Any
 import mosek.fusion as mf
 import numpy as np
 
+from mofinopt._build import _build, _check_arguments
 from mofinopt._constraint import Constraint
 from mofinopt._problem import Problem, Vector, align
 from mofinopt._problem._core import ProblemCore
+from mofinopt._solver import _SolverOptions
 from mofinopt.objective import Objective
 from mofinopt.objective._base import _Ratio
 from mofinopt.risk import RiskModel
@@ -622,10 +624,8 @@ def to_fusion(
         NotImplementedError: If the model holds a Fusion object the exporter cannot write.
 
     """
-    from mofinopt import optimizer
-
-    constraints = optimizer._check_arguments(risk_model, objective, constraints)
-    options = optimizer._SolverOptions(time_limit, mip_gap, False)
+    constraints = _check_arguments(risk_model, objective, constraints)
+    options = _SolverOptions(time_limit, mip_gap, False)
     named = _checked_data(data, data_module)
     assets = risk_model.assets
     arrays, origins = _named_arrays(named, [objective, *constraints, risk_model], assets)
@@ -633,7 +633,7 @@ def to_fusion(
         tracer = _Tracer(model, arrays, frozenset(named) if data_module else frozenset())
         with _commenting(tracer, objective, arrays, assets), _tracing(tracer):
             tracer.comment("weights")
-            problem = optimizer._build(model, risk_model, objective, constraints, initial_weights)
+            problem = _build(model, risk_model, objective, constraints, initial_weights)
             options.apply(model)
     if tracer.unrendered:
         msg = f"to_fusion cannot write these Fusion objects yet: {sorted(set(tracer.unrendered))}"

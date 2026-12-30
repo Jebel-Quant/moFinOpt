@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 
 from mofinopt import OptimizationError, constraint, frontier, multiperiod, objective, optimize, risk
-from mofinopt.optimizer import _certificate_owners, _diagnosis, _irreducible
+from mofinopt._diagnosis import _certificate_owners, _diagnosis, _irreducible
 
 ASSETS = ("a", "b", "c", "d", "e")
 _A = np.random.default_rng(0).normal(size=(5, 5))

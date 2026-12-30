@@ -54,8 +54,12 @@ import mosek.fusion as mf
 import numpy as np
 from numpy.typing import NDArray
 
+from mofinopt._build import _check_arguments
+from mofinopt._diagnosis import _diagnosis, _Key
 from mofinopt._logging import fields, run
 from mofinopt._problem import Problem, Vector, align
+from mofinopt._results import PortfolioResult, _result
+from mofinopt._solver import _INFEASIBLE, _Solution, _solve, _solved_weights
 from mofinopt._tree import (
     ExpectedLogWealth,
     ExpectedWealth,
@@ -73,17 +77,6 @@ from mofinopt._tree import (
 from mofinopt.constraint import Constraint, SelfFinancing
 from mofinopt.objective import Objective
 from mofinopt.objective._base import _Ratio
-from mofinopt.optimizer import (
-    _INFEASIBLE,
-    PortfolioResult,
-    _check_arguments,
-    _diagnosis,
-    _Key,
-    _result,
-    _Solution,
-    _solve,
-    _solved_weights,
-)
 from mofinopt.risk import RiskModel
 
 _log = logging.getLogger(__name__)

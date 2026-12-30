@@ -194,7 +194,7 @@ class TestSolve:
         costs = constraint.SelfFinancing(objective.FixedTradingCost(2e-4))
         first = optimize(model, objective.MeanVariance(mean, 2.0), [costs, *BOUNDS], initial_weights=CURRENT)
         last = optimize(model, objective.MeanVariance(mean, 2.0), [*BOUNDS, costs], initial_weights=CURRENT)
-        np.testing.assert_allclose(values(first.weights), values(last.weights), atol=1e-6)
+        np.testing.assert_allclose(values(first.weights), values(last.weights), atol=2 * INTEGRALITY_NOISE)
 
     def test_untraded_assets_are_not_charged(self) -> None:
         """A cost so large nothing trades: the self-financed portfolio pays nothing."""
@@ -218,7 +218,7 @@ class TestSolve:
             LONG_ONLY,
             initial_weights=CURRENT,
         )
-        np.testing.assert_allclose(values(results[1].weights), values(single.weights), atol=1e-6)
+        np.testing.assert_allclose(values(results[1].weights), values(single.weights), atol=2 * INTEGRALITY_NOISE)
 
     def test_needs_initial_weights(self) -> None:
         """Without the current holdings there is no trade to charge."""

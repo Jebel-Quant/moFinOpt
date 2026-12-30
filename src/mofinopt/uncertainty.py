@@ -44,6 +44,8 @@ from mofinopt._stats import chi2_quantile
 if TYPE_CHECKING:
     from mofinopt._problem import Labels, Problem, Vector
 
+__all__ = ["Box", "Ellipsoid", "UncertaintySet"]
+
 
 class UncertaintySet(ABC):
     """A set of expected-return vectors around the estimate; build one with the names in this module."""

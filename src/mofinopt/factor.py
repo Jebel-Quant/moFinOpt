@@ -42,6 +42,8 @@ from numpy.typing import ArrayLike, NDArray
 from mofinopt._bounds import check_exposures, check_factor_covariance, check_specific_variance
 from mofinopt._linalg import psd_factor
 
+__all__ = ["FORMULATIONS", "Formulation", "build_model", "cash_neutral_factor_portfolio"]
+
 Formulation = Literal["exposure", "direct"]
 FORMULATIONS: tuple[Formulation, ...] = ("exposure", "direct")
 

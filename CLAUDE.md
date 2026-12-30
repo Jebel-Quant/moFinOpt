@@ -318,7 +318,7 @@ examples/         # compare_factor_formulations.py: size + timing of both factor
 
 - Locally, MOSEK reads `MOSEKLM_LICENSE_FILE` or `~/mosek/mosek.lic`. The `mosek_license` fixture in `tests/conftest.py` skips the solver tests when there's no license, and fails them when `CI` is set.
 - On CI, `.github/actions/rhiza-setup/action.yml` (repo-owned, not synced) writes the `RHIZA_SETUP_CREDENTIALS` secret, which holds the full `mosek.lic` text, to a file and exports `MOSEKLM_LICENSE_FILE`. The template's CI runs it before every gate when the repo variable `RHIZA_SETUP_ENABLED=true` is set, but it writes the license **only** for the jobs that run tests (CI `test`/`lowest-deps`/`rhiza-test`, BOOK `build`, MARIMO `test-notebooks`, WEEKLY `dep-compat-test`), keyed on workflow name plus job ID. If another job ever needs MOSEK, add it to the `case` list there. Fork PRs can't use it. There is deliberately no Dependabot copy of the secret, so Dependabot PRs fail CI until you review and merge them.
-- Coverage (90% floor) only passes with a license, because without one the solver code never runs.
+- Coverage (100% floor, `coverage-fail-under` in `pyproject.toml`) only passes with a license, because without one the solver code never runs.
 
 ## Rhiza template split
 
@@ -332,6 +332,7 @@ This repo follows `jebel-quant/rhiza` (pinned in `.rhiza/template.yml`, profile 
 
 - Tests live under `tests/`, named `test_*.py`. `pytest.ini` is strict (`--strict-markers --strict-config`) and needs pytest ≥ 9.1. Register custom markers in `tests/conftest.py` (`pytest_configure`), not in `pytest.ini`.
 - Every public module, class and function needs a docstring, because interrogate gates docstring coverage.
+- `tests/test_quality_limits.py` limits what the other gates don't: a `>>>` example on every public name and risk-model method (exceptions: `WITHOUT_EXAMPLE`, only ever shortened), no runtime import cycles, complexity <= 10, size (docstrings not counted), suppressions such as `noqa`, and the API page showing methods inherited from private bases. Fix the code, not the limit; raising one needs a reason in the PR.
 - Give every dependency a lower bound (`uv add <pkg>` writes one).
 - Notebooks declare every package they import in their PEP 723 header, including numpy and pandas. Otherwise `marimo export --sandbox` tries to add them itself and fails. marimo, plotly and cvxcla are declared only there, not in `pyproject.toml` (deptry ignores them), so `make marimo-validate` fails; `make notebooks` (local.mk) runs every notebook from its header instead, as CI does.
 - README code examples are ```` ```pycon ```` doctests with `>>>` prompts, since `make docs-examples` checks them.

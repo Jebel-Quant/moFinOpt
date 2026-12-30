@@ -37,9 +37,13 @@ dev = [
 test = [
     "pytest>=9.1.1",
     "pytest-cov>=5.0",
+    "radon>=6.0.1",
 ]
 
 [tool.rhiza-task]
+# Every line is tested; the default of 90 would let hundreds of statements lose their tests.
+coverage-fail-under = 100
+
 # rhiza-task still defaults to 0.7.2; drop this pin once its default has caught up.
 pytest-rhiza = "pytest-rhiza==0.9.0"
 

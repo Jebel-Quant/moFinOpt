@@ -15,7 +15,8 @@ from mofinopt._constraint import Constraint
 from mofinopt._linalg import psd_factor
 from mofinopt._problem import Vector, labelled, labels
 from mofinopt.risk._base import RiskModel, _risk_aversion
-from mofinopt.risk._scenario import _confidence, _MaxEVaR
+from mofinopt.risk._scenario_checks import _confidence
+from mofinopt.risk._scenario_limits import _MaxEVaR
 
 if TYPE_CHECKING:
     from mofinopt._problem import Problem

@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 import numbers
 from collections.abc import Hashable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeGuard
 
 import mosek.fusion as mf
 import numpy as np
@@ -23,6 +23,11 @@ if TYPE_CHECKING:
     from mofinopt._problem import Problem, Vector
 
 Bound = tuple[float | None, float | None]
+
+
+def is_real(value: object) -> TypeGuard[float]:
+    """True for a plain real number (int, float, numpy scalar), False for arrays and mappings."""
+    return isinstance(value, numbers.Real)
 
 
 def check_bound(name: str, bound: Bound) -> None:

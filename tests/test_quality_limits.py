@@ -20,7 +20,6 @@ import pytest
 from radon.complexity import cc_visit
 
 import mofinopt
-from mofinopt import risk
 
 PACKAGE = Path(mofinopt.__file__).parent
 MODULES = sorted(PACKAGE.rglob("*.py"))

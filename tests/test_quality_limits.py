@@ -130,8 +130,8 @@ def test_every_risk_model_method_has_an_example() -> None:
     """The methods are where users meet a risk model, so each has its own example."""
     missing = {
         f"{owner.__name__}.{name}"
-        for model in risk.__all__
-        for name, owner in public_methods(getattr(risk, model)).items()
+        for model in mofinopt.risk.__all__
+        for name, owner in public_methods(getattr(mofinopt.risk, model)).items()
         if not isinstance(vars(owner)[name], property) and not has_example(getattr(owner, name))
     }
     assert not missing, "add a >>> example to the docstring of these"

@@ -227,8 +227,9 @@ src/mofinopt/      # the package (src layout)
                   #   -> Plan(periods=(PortfolioResult, ...), .first); one Fusion model, one Problem per period
                   #   (Problem(previous=..., suffix="_t") names its variables per period, trades measure w_t - w_{t-1});
                   #   cookbook ch. 11 eq. 11.5/11.6; SelfFinancing refused (costs only in the objective)
-                  #   ScenarioTree / optimize_tree / TreePlan and the tree objectives + limits live in _tree.py
-                  #   (#189), re-exported here: one Problem per decision node, homogenised with the node's
+                  #   scenario trees (#189, #295), re-exported here: _tree.py (ScenarioTree and its checks) <-
+                  #   _tree_goals.py (tree objectives + limits, and _TreeBuild, the model they add rows to) <-
+                  #   _tree_solve.py (optimize_tree, TreePlan): one Problem per decision node, homogenised with the node's
                   #   wealth as scale z (positions in money, so only homogeneous constraint.* apply; budget
                   #   sum(x) = z implied; z = arriving value + cash flow - proportional costs, z >= 0); terminal
                   #   wealth per leaf; ExpectedWealth / MeanCVaR / MinimizeCVaR / ExpectedLogWealth

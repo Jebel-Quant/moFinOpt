@@ -60,20 +60,18 @@ from mofinopt._logging import fields, run
 from mofinopt._problem import Problem, Vector, align
 from mofinopt._results import PortfolioResult, _result
 from mofinopt._solver import _INFEASIBLE, _Solution, _solve, _solved_weights
-from mofinopt._tree import (
+from mofinopt._tree import ScenarioTree
+from mofinopt._tree_goals import (
     ExpectedLogWealth,
     ExpectedWealth,
     MaxCVaR,
     MeanCVaR,
     MinimizeCVaR,
     MinWealth,
-    NodeResult,
-    ScenarioTree,
     TreeLimit,
     TreeObjective,
-    TreePlan,
-    optimize_tree,
 )
+from mofinopt._tree_solve import NodeResult, TreePlan, optimize_tree
 from mofinopt.constraint import Constraint, SelfFinancing
 from mofinopt.objective import Objective
 from mofinopt.objective._base import _Ratio

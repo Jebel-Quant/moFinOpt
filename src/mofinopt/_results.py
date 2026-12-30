@@ -13,7 +13,7 @@ from numpy.typing import NDArray
 
 from mofinopt._logging import current_run_id, fields
 from mofinopt._logging import optimizer_logger as _log
-from mofinopt._problem import Limit, Problem, align, labelled
+from mofinopt._problem import Gradient, Limit, Problem, align, labelled
 from mofinopt._solver import _Solution
 from mofinopt.constraint import Custom
 from mofinopt.errors import OptimizationError
@@ -276,7 +276,7 @@ def _pulls(problem: Problem, w: NDArray[np.float64]) -> dict[str, NDArray[np.flo
     keys = _owner_keys(problem.limits)
     pulls: dict[str, NDArray[np.float64]] = {}
     for limit in problem.limits:
-        gradient = cast("Gradient", limit.gradient)(w)
+        gradient = cast(Gradient, limit.gradient)(w)
         key = keys[id(limit.owner)]
         pulls[key] = pulls.get(key, np.zeros_like(w)) + gradient.T @ limit.sensitivity()
     return pulls

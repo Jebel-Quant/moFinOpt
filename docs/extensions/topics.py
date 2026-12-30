@@ -3,7 +3,7 @@
 """The API reference's "grouped by topic" page: which public name belongs to which topic.
 
 ``uv run python docs/extensions/topics.py`` writes ``docs/api/topics.md``, with a summary taken
-from each docstring. ``tests/test_api_reference.py`` checks that the page is up to date and that
+from each docstring. ``tests/quality/test_api_reference.py`` checks that the page is up to date and that
 no public name is missing.
 """
 

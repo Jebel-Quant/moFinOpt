@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """The public API is recorded in ``public_api.txt``, so that no pull request changes it by accident.
 
-After a change you intend, rewrite the record with ``uv run python tests/test_public_api.py``.
+After a change you intend, rewrite the record with ``uv run python tests/quality/test_public_api.py``.
 A removed or renamed line breaks users' code: say so in the pull request.
 """
 
@@ -38,7 +38,7 @@ def public_api() -> list[str]:
 def test_the_public_api_is_as_recorded() -> None:
     """Every name, parameter and default is as recorded."""
     recorded, current = set(RECORD.read_text(encoding="utf-8").splitlines()), set(public_api())
-    advice = "if intended, run: uv run python tests/test_public_api.py"
+    advice = "if intended, run: uv run python tests/quality/test_public_api.py"
     assert not recorded - current, f"removed or changed, which can break users' code; {advice}"
     assert not current - recorded, f"new; {advice}"
 

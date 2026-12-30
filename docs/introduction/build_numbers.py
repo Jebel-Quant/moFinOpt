@@ -9,7 +9,7 @@ optionally, ``FIGURES = {file: rows}`` behind. This script writes
   use instead of typing numbers, and
 - ``figures/<file>``: x y columns for TikZ's ``plot file``.
 
-``tests/test_introduction.py`` regenerates both and compares them with the committed
+``tests/docs/test_introduction.py`` regenerates both and compares them with the committed
 files, so the text cannot drift from the code. Run it from the repository root with
 ``uv run python docs/introduction/build_numbers.py``.
 """

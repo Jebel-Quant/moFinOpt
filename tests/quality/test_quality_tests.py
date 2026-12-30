@@ -8,9 +8,12 @@ import ast
 import re
 from pathlib import Path
 
-FILES = sorted(Path(__file__).parent.glob("*.py"))
+TESTS = Path(__file__).parents[1]
+FILES = sorted(TESTS.rglob("*.py"))
+#: What stays outside the folders: the files synced from the rhiza template, which come back there.
+TOP_LEVEL = {"test_rhiza_imports.py", "test_rhiza_packaging.py"}
 #: Files that may skip: the license fixture, and those synced from the rhiza template.
-MAY_SKIP = {"conftest.py", "test_rhiza_imports.py", "test_rhiza_packaging.py"}
+MAY_SKIP = {"conftest.py", *TOP_LEVEL}
 #: Tests that pass by not raising.
 NOTHING_TO_ASSERT = {"test_license_is_available", "test_the_module_imports"}
 
@@ -62,3 +65,14 @@ def test_no_test_is_switched_off() -> None:
         if pattern.search(line)
     ]
     assert not found
+
+
+def test_every_test_file_is_in_a_folder() -> None:
+    """The folders follow the package, so that the tests of a module are easy to find."""
+    assert {path.name for path in TESTS.glob("test_*.py")} == TOP_LEVEL
+
+
+def test_file_names_are_unique() -> None:
+    """Pytest imports the files by name alone, so two folders can't hold files of the same name."""
+    names = [path.name for path in FILES]
+    assert not {name for name in names if names.count(name) > 1}

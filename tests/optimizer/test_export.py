@@ -28,7 +28,7 @@ from mofinopt._build import _build
 
 to_fusion = mofinopt.to_fusion
 
-SNIPPETS = Path(__file__).resolve().parents[1] / "docs" / "companion" / "snippets"
+SNIPPETS = Path(__file__).resolve().parents[2] / "docs" / "companion" / "snippets"
 TOLERANCE = 1e-7
 
 RNG = np.random.default_rng(7)

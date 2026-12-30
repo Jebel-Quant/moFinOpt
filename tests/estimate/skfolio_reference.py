@@ -4,7 +4,7 @@
 
 Stored as numbers, so that the tests don't need skfolio and its dependencies. They hold for the
 returns made by ``_returns`` in that file. To compute them again, run
-``uv run --group test --with skfolio==1.17.11 python`` in ``tests/`` and call::
+``uv run --group test --with skfolio==1.17.11 python`` in ``tests/estimate`` and call::
 
     from skfolio.moments import DetoneCovariance, EmpiricalCovariance, GerberCovariance
     from test_estimate_comovement import _correlation_of, _returns

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 #: Synced from the rhiza template, which owns their content.
 SYNCED = {"tests/test_rhiza_imports.py", "tests/test_rhiza_packaging.py"}
 PATTERNS = (

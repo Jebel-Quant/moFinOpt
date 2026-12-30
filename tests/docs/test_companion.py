@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-COMPANION = Path(__file__).resolve().parents[1] / "docs" / "companion"
+COMPANION = Path(__file__).resolve().parents[2] / "docs" / "companion"
 SNIPPETS = COMPANION / "snippets"
 
 WEIGHTS_TOLERANCE = 1e-4

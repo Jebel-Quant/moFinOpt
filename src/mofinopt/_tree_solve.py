@@ -111,7 +111,14 @@ class TreePlan:
         return float(sum(self.leaf_probabilities[k] * w for k, w in self.terminal_wealth.items()))
 
     def cvar(self, confidence: float = 0.95) -> float:
-        """The CVaR of the terminal loss ``initial_wealth - W`` at ``confidence``, computed from the solution."""
+        """The CVaR of the terminal loss ``initial_wealth - W`` at ``confidence``, computed from the solution.
+
+        >>> from mofinopt import constraint, multiperiod
+        >>> tree = multiperiod.ScenarioTree.from_stages([[[0.20, 0.01], [-0.10, 0.01]]], assets=["stock", "bond"])
+        >>> plan = multiperiod.optimize_tree(tree, multiperiod.ExpectedWealth(), [constraint.PositionBounds(0.0, 0.6)])
+        >>> round(plan.cvar(0.5), 3)
+        0.056
+        """
         _confidence(confidence, "TreePlan.cvar")
         losses = np.array([self.initial_wealth - w for w in self.terminal_wealth.values()])
         p = np.array(list(self.leaf_probabilities.values()))

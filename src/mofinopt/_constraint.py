@@ -28,7 +28,17 @@ if TYPE_CHECKING:
 
 
 class Constraint(ABC):
-    """A portfolio constraint; build one with the names in this module (or a risk model)."""
+    """A portfolio constraint; build one with the names in this module (or a risk model).
+
+    Risk limits made by a risk model are constraints too:
+
+    >>> from mofinopt import constraint, risk
+    >>> model = risk.SampleCovariance([[0.04, 0.01], [0.01, 0.09]], assets=["a", "b"])
+    >>> isinstance(constraint.LongOnly(), constraint.Constraint)
+    True
+    >>> isinstance(model.max_volatility(0.15), constraint.Constraint)
+    True
+    """
 
     #: When ``optimize`` applies it: ``Cash`` first (0), most constraints next (1), and the
     #: integer constraints and ``SelfFinancing`` last (2), once every position bound has been declared.
@@ -59,6 +69,19 @@ class FusionContext:
     """The MOSEK Fusion model being built, as handed to a ``constraint.Custom`` or ``objective.Custom`` function.
 
     It is only valid during that call: the model is disposed once it is solved.
+
+    A function that caps ``a`` at 30%, written in Fusion:
+
+    >>> from mosek.fusion import Domain
+    >>> from mofinopt import constraint, objective, optimize, risk
+    >>> def cap_a(context):
+    ...     position = context.weights.index(context.assets.index("a"))
+    ...     context.model.constraint(position, Domain.lessThan(0.3))
+    >>> model = risk.SampleCovariance([[0.04, 0.01], [0.01, 0.09]], assets=["a", "b"])
+    >>> rules = [constraint.FullyInvested(), constraint.Custom(cap_a)]
+    >>> result = optimize(model, objective.MinimizeRisk(), rules)
+    >>> {asset: round(weight, 3) for asset, weight in result.weights.items()}
+    {'a': 0.3, 'b': 0.7}
     """
 
     def __init__(self, problem: Problem) -> None:

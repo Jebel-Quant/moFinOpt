@@ -32,6 +32,18 @@ class ScenarioTree:
     are the leaves, where the plan ends and terminal wealth is measured. Leaves may
     sit at different depths.
 
+    One period with two outcomes, the first with probability 0.6:
+
+    >>> from mofinopt import multiperiod
+    >>> returns = [[0.0, 0.0], [0.20, 0.01], [-0.10, 0.01]]
+    >>> tree = multiperiod.ScenarioTree([-1, 0, 0], returns, [1.0, 0.6, 0.4], assets=["stock", "bond"])
+    >>> tree.decisions, tree.leaves
+    ((0,), (1, 2))
+    >>> multiperiod.ScenarioTree([-1, 0, 0], returns, [1.0, 0.6, 0.6])
+    Traceback (most recent call last):
+        ...
+    ValueError: ScenarioTree: the children's probabilities must sum to 1 at nodes [0]
+
     Args:
         parents: One entry per node: ``-1`` for the root (node 0), else the parent's
             index, smaller than the node's own.

@@ -24,6 +24,14 @@ class Budget(Constraint):
     """Weights sum to ``total`` (1 for fully invested, 0 for cash-neutral).
 
     With a cash position (``constraint.Cash``), the weights plus cash sum to ``total``.
+
+    >>> from mofinopt import constraint
+    >>> constraint.Budget(0.8)
+    Budget(total=0.8)
+    >>> constraint.Budget(float("nan"))
+    Traceback (most recent call last):
+        ...
+    ValueError: Budget: total must not be NaN
     """
 
     total: float
@@ -52,7 +60,14 @@ class Budget(Constraint):
 
 @dataclass(frozen=True)
 class FullyInvested(Budget):
-    """Weights sum to one (with ``constraint.Cash``, weights plus cash do)."""
+    """Weights sum to one (with ``constraint.Cash``, weights plus cash do).
+
+    >>> from mofinopt import constraint
+    >>> constraint.FullyInvested()
+    FullyInvested()
+    >>> constraint.FullyInvested().total
+    1.0
+    """
 
     total: float = field(default=1.0, init=False, repr=False)
     _homogeneous: ClassVar[bool] = True
@@ -60,7 +75,14 @@ class FullyInvested(Budget):
 
 @dataclass(frozen=True)
 class CashNeutral(Budget):
-    """Weights sum to zero: longs are financed by shorts."""
+    """Weights sum to zero: longs are financed by shorts.
+
+    >>> from mofinopt import constraint
+    >>> constraint.CashNeutral()
+    CashNeutral()
+    >>> constraint.CashNeutral().total
+    0.0
+    """
 
     total: float = field(default=0.0, init=False, repr=False)
     _homogeneous: ClassVar[bool] = True
@@ -84,6 +106,16 @@ class Cash(Constraint):
     two-fund result: with a mean-variance objective and no other limits, the risky
     part has the same mix for every risk aversion, only scaled up or down against
     cash.
+
+    >>> from mofinopt import constraint
+    >>> constraint.Cash(rate=0.02)
+    Cash(rate=0.02, lower=0.0, upper=None)
+    >>> constraint.Cash(rate=0.02, lower=None, upper=0.5)
+    Cash(rate=0.02, lower=None, upper=0.5)
+    >>> constraint.Cash(lower=0.2, upper=0.1)
+    Traceback (most recent call last):
+        ...
+    ValueError: Cash: lower bound 0.2 exceeds upper bound 0.1
     """
 
     rate: float = 0.0
@@ -143,6 +175,17 @@ class SelfFinancing(Constraint):
 
     It is applied with the integer constraints, after every position bound has been
     declared, because a ``FixedTradingCost`` takes its big-M values from those bounds.
+
+    >>> from mofinopt import constraint, objective
+    >>> rule = constraint.SelfFinancing(objective.TradingCost(0.001))
+    >>> rule.total
+    1.0
+    >>> len(rule.costs)
+    1
+    >>> constraint.SelfFinancing(objective.TradingCost(0.001), total=float("inf"))
+    Traceback (most recent call last):
+        ...
+    ValueError: SelfFinancing: total must be finite
     """
 
     costs: _Cost | Sequence[_Cost]

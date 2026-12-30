@@ -33,6 +33,14 @@ class MaxPositions(Constraint):
     ``LongOnly`` and ``PositionBounds``, or implied by a budget (with ``LongOnly`` and
     ``FullyInvested`` every weight is at most 1). ``optimize`` raises ``ValueError`` if
     a bound is still missing. Tight bounds also make the problem easier to solve.
+
+    >>> from mofinopt import constraint
+    >>> constraint.MaxPositions(10)
+    MaxPositions(count=10)
+    >>> constraint.MaxPositions(0)
+    Traceback (most recent call last):
+        ...
+    ValueError: MaxPositions: count must be a whole number of at least 1, got 0
     """
 
     count: int
@@ -66,6 +74,15 @@ class MinPosition(Constraint):
     share the same binaries.
     An asset whose upper bound is below its size can't be held long, and one whose
     lower bound is above minus its size can't be held short.
+
+    >>> from mofinopt import constraint
+    >>> constraint.MinPosition(0.02)
+    MinPosition(size=0.02)
+    >>> per_asset = constraint.MinPosition({"AAPL": 0.02, "XOM": 0.0})
+    >>> constraint.MinPosition(0.0)
+    Traceback (most recent call last):
+        ...
+    ValueError: MinPosition: size must be finite and positive, got 0.0
     """
 
     size: float | Vector
@@ -104,6 +121,14 @@ class MaxTrades(Constraint):
     position bounds allow as big-M values, so every weight needs a finite lower and
     upper bound (``LongOnly`` and ``PositionBounds``); ``optimize`` raises
     ``ValueError`` if a bound or the holdings are missing.
+
+    >>> from mofinopt import constraint
+    >>> constraint.MaxTrades(5)
+    MaxTrades(count=5)
+    >>> constraint.MaxTrades(-1)
+    Traceback (most recent call last):
+        ...
+    ValueError: MaxTrades: count must be a whole number of at least 0, got -1
     """
 
     count: int
@@ -133,6 +158,14 @@ class MinTrade(Constraint):
     ``initial_weights=`` and finite bounds on every weight like :class:`MaxTrades`,
     and shares its binaries. An asset whose bounds leave less than ``size`` of room
     above (below) its holding can't be bought (sold).
+
+    >>> from mofinopt import constraint
+    >>> constraint.MinTrade(0.005)
+    MinTrade(size=0.005)
+    >>> constraint.MinTrade(0.0)
+    Traceback (most recent call last):
+        ...
+    ValueError: MinTrade: size must be finite and positive, got 0.0
     """
 
     size: float
@@ -179,6 +212,17 @@ class RoundLots(Constraint):
     ``Budget``) the problem is then infeasible unless ``Cash`` absorbs the remainder,
     and the error says so. MOSEK rounds within its integrality tolerance, so a
     solved count can be off a whole number by about ``1e-5`` lots.
+
+    With 10,000 to invest, 60% in ``a`` at a price of 100 is 60 shares, or 6 lots of 10:
+
+    >>> from mofinopt import constraint
+    >>> rounding = constraint.RoundLots({"a": 100.0, "b": 50.0}, value=10_000, lot_sizes=10, on="holdings")
+    >>> rounding.lots({"a": 0.6, "b": 0.35})
+    {'a': 6, 'b': 7}
+    >>> constraint.RoundLots({"a": 100.0, "b": 50.0}, value=0)
+    Traceback (most recent call last):
+        ...
+    ValueError: RoundLots: value must be a finite, positive number, got 0
     """
 
     prices: Vector

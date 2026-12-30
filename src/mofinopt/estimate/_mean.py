@@ -28,6 +28,15 @@ class MeanEstimate(Mapping[Hashable, float]):
     :func:`implied_returns`. It is a read-only mapping, so it goes straight into any
     objective as ``expected_returns`` (matched by label), and ``dict(estimate)`` or
     :attr:`vector` gives a plain copy.
+
+    >>> from mofinopt import estimate
+    >>> mu = estimate.ewma_mean([[0.01, 0.02], [0.03, 0.00]], halflife=1, assets=["a", "b"])
+    >>> mu.assets
+    ('a', 'b')
+    >>> round(mu["a"], 4)
+    0.0233
+    >>> mu.vector.round(4)
+    array([0.0233, 0.0067])
     """
 
     def __init__(

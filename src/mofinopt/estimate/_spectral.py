@@ -193,6 +193,19 @@ def nonlinear_shrinkage(returns: ArrayLike, assets: Iterable[Hashable] | None = 
     costs one degree of freedom, and with more assets than degrees of freedom the
     null space gets a single positive eigenvalue, so the estimate is positive definite.
 
+    The estimate is better conditioned than the sample covariance:
+
+    >>> import numpy as np
+    >>> from mofinopt import estimate
+    >>> returns = np.random.default_rng(0).normal(0.0, 0.01, size=(30, 5))
+    >>> shrunk = estimate.nonlinear_shrinkage(returns).covariance()
+    >>> bool(np.linalg.cond(shrunk) < np.linalg.cond(np.cov(returns.T)))
+    True
+    >>> estimate.nonlinear_shrinkage(returns[:10])
+    Traceback (most recent call last):
+        ...
+    ValueError: nonlinear_shrinkage: needs at least 13 periods, got 10
+
     Raises:
         ValueError: As :func:`sample`, or if there are fewer than 13 periods (the
             kernel needs ``T - 1 >= 12``).
@@ -238,6 +251,15 @@ def denoise(returns: ArrayLike, assets: Iterable[Hashable] | None = None) -> Sam
     sample volatilities, so every asset keeps its sample variance. When at most one
     eigenvalue is below the edge, the result is the sample covariance.
 
+    Every asset keeps its sample variance:
+
+    >>> import numpy as np
+    >>> from mofinopt import estimate
+    >>> returns = np.random.default_rng(0).normal(0.0, 0.01, size=(50, 4))
+    >>> model = estimate.denoise(returns)
+    >>> bool(np.allclose(np.diag(model.covariance()), returns.var(axis=0, ddof=1)))
+    True
+
     Raises:
         ValueError: As :func:`sample`, or if an asset has zero sample variance.
 
@@ -263,6 +285,15 @@ class ConditionedCovariance(SampleCovariance):
 
     Made by :func:`condition_regularized`. It is a :class:`~mofinopt.risk.SampleCovariance`
     with the bound and the eigenvalue interval it was clipped to attached.
+
+    >>> from mofinopt import estimate
+    >>> returns = [[0.01, 0.03], [-0.02, 0.01], [0.02, -0.06], [0.00, 0.04]]
+    >>> model = estimate.condition_regularized(returns, max_condition=4.0, assets=["a", "b"])
+    >>> model.max_condition
+    4.0
+    >>> lower, upper = model.eigenvalue_bounds
+    >>> round(upper / lower, 6)
+    4.0
     """
 
     def __init__(
@@ -412,6 +443,15 @@ def detone(returns: ArrayLike, components: int = 1, assets: Iterable[Hashable] |
     with :func:`nearest_psd` and ``min_eigenvalue``. With ``components=0`` it is the
     sample covariance.
 
+    One of the three eigenvalues is now zero:
+
+    >>> import numpy as np
+    >>> from mofinopt import estimate
+    >>> returns = np.random.default_rng(0).normal(0.0, 0.01, size=(50, 3))
+    >>> model = estimate.detone(returns, components=1)
+    >>> int(np.linalg.matrix_rank(model.covariance()))
+    2
+
     Args:
         returns: ``T x n`` returns.
         components: How many of the largest eigenvalues to remove, from 0 to ``n - 1``.
@@ -458,6 +498,17 @@ def gerber(returns: ArrayLike, threshold: float = 0.5, assets: Iterable[Hashable
     paper and in skfolio's ``GerberCovariance``; the covariance is the statistic scaled
     by the sample volatilities, so every asset keeps its sample variance, and scaling
     an asset's returns scales only its row and column.
+
+    Both assets move up together once and down together once, and never in opposite directions,
+    so their correlation is one:
+
+    >>> import numpy as np
+    >>> from mofinopt import estimate
+    >>> model = estimate.gerber([[0.03, 0.02], [-0.03, -0.01], [0.00, 0.00]], assets=["a", "b"])
+    >>> volatility = np.sqrt(np.diag(model.covariance()))
+    >>> (model.covariance() / np.outer(volatility, volatility)).round(3)
+    array([[1., 1.],
+           [1., 1.]])
 
     Args:
         returns: ``T x n`` returns.

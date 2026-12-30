@@ -59,6 +59,12 @@ class MinimizeRisk(Objective):
 
     Penalties added to it (``MinimizeRisk() + objective.L1Penalty(0.01)``) are added to
     the volatility, so their strength is in units of volatility.
+
+    >>> from mofinopt import constraint, objective, optimize, risk
+    >>> model = risk.SampleCovariance([[0.04, 0.01], [0.01, 0.09]], assets=["a", "b"])
+    >>> result = optimize(model, objective.MinimizeRisk(), [constraint.FullyInvested()])
+    >>> {asset: round(weight, 3) for asset, weight in result.weights.items()}
+    {'a': 0.727, 'b': 0.273}
     """
 
     def _maximizes(self) -> bool:
@@ -83,6 +89,14 @@ class MinimizeActiveRisk(Objective):
     Not to be confused with :class:`MinimizeTrackingError`, which fits a benchmark's
     return history by least squares over scenarios (chapter 12). Cap the tracking
     error instead with ``model.max_tracking_error(benchmark_weights, limit)``.
+
+    >>> from mofinopt import objective
+    >>> objective.MinimizeActiveRisk({"a": 0.6, "b": 0.4}).benchmark_weights
+    {'a': 0.6, 'b': 0.4}
+    >>> objective.MinimizeActiveRisk({"a": 0.6, "b": float("nan")})
+    Traceback (most recent call last):
+        ...
+    ValueError: MinimizeActiveRisk: benchmark_weights must be a non-empty, finite vector
     """
 
     benchmark_weights: Vector
@@ -120,6 +134,16 @@ class MinimizeTrackingError(Objective):
 
     The risk model only defines the assets and reports the volatility: the scenarios
     alone decide the portfolio.
+
+    >>> from mofinopt import objective
+    >>> scenarios = [[0.01, 0.03], [-0.02, 0.01], [0.02, 0.00]]
+    >>> goal = objective.MinimizeTrackingError(scenarios, [0.02, -0.01, 0.01], assets=["a", "b"])
+    >>> goal.assets
+    ('a', 'b')
+    >>> objective.MinimizeTrackingError(scenarios, [0.02, -0.01])
+    Traceback (most recent call last):
+        ...
+    ValueError: MinimizeTrackingError: benchmark must have one return per scenario (3), got shape (2,)
     """
 
     scenarios: ArrayLike
@@ -191,6 +215,14 @@ class MaximizeExpectedUtility(Objective):
     ranks portfolios exactly as the expected utility does; it is in units of return, so
     penalties subtract as usual. For a single Gaussian it is mean-variance with the same
     risk aversion. Pair it with a budget: like ``MeanVariance`` it scales quadratically.
+
+    >>> from mofinopt import objective
+    >>> objective.MaximizeExpectedUtility(risk_aversion=4.0)
+    MaximizeExpectedUtility(risk_aversion=4.0)
+    >>> objective.MaximizeExpectedUtility(risk_aversion=0.0)
+    Traceback (most recent call last):
+        ...
+    ValueError: MaximizeExpectedUtility: risk_aversion must be positive and finite, got 0.0
     """
 
     risk_aversion: float = 1.0

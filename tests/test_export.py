@@ -23,7 +23,8 @@ import numpy as np
 import pytest
 
 import mofinopt
-from mofinopt import constraint, objective, optimizer, risk, uncertainty
+from mofinopt import constraint, objective, risk, uncertainty
+from mofinopt._build import _build
 
 to_fusion = mofinopt.to_fusion
 
@@ -312,7 +313,7 @@ def test_other_threads_are_not_recorded() -> None:
         """Build a different problem, as an ``optimize`` call in another thread would."""
         with mf.Model("other") as model:
             limits = [*BUDGET, constraint.PositionBounds(0.0, 0.777)]
-            optimizer._build(model, SAMPLE, objective.MeanVariance(MU, 4.0), limits, None)
+            _build(model, SAMPLE, objective.MeanVariance(MU, 4.0), limits, None)
 
     def script(*, busy: bool) -> str:
         """Export a problem, with or without another thread at work half-way through."""

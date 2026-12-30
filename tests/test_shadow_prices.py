@@ -17,9 +17,10 @@ import numpy as np
 import pytest
 from api_data import factor_data, factor_model, values
 
-import mofinopt.optimizer as optimizer_module
 from mofinopt import PortfolioResult, constraint, frontier, multiperiod, objective, optimize, risk, risk_budgeting
 from mofinopt._problem import Problem
+from mofinopt._solver import _SolverOptions
+from mofinopt.optimizer import Attribution
 from mofinopt.uncertainty import Box
 
 ASSETS = ("a", "b", "c", "d", "e")
@@ -305,22 +306,22 @@ def tight_tolerances() -> Iterator[None]:
 
     Much tighter (``1e-12`` and below) and MOSEK stalls short of them on these problems.
     """
-    original = optimizer_module._SolverOptions.apply
+    original = _SolverOptions.apply
 
-    def apply(self: optimizer_module._SolverOptions, model: mf.Model) -> None:
+    def apply(self: _SolverOptions, model: mf.Model) -> None:
         """MOSEK's settings, plus tight interior-point tolerances."""
         original(self, model)
         for name in ("intpntCoTolRelGap", "intpntCoTolPfeas", "intpntCoTolDfeas", "intpntCoTolMuRed"):
             model.setSolverParam(name, 1e-11)
 
-    optimizer_module._SolverOptions.apply = apply  # type: ignore[method-assign]
+    _SolverOptions.apply = apply  # type: ignore[method-assign]
     try:
         yield
     finally:
-        optimizer_module._SolverOptions.apply = original  # type: ignore[method-assign]
+        _SolverOptions.apply = original  # type: ignore[method-assign]
 
 
-def total(attribution: optimizer_module.Attribution) -> np.ndarray:
+def total(attribution: Attribution) -> np.ndarray:
     """``unconstrained`` plus every contribution."""
     return values(attribution.unconstrained) + sum(
         (values(move) for move in attribution.contributions.values()), np.zeros(len(attribution.unconstrained))

@@ -12,8 +12,8 @@ import mosek.fusion as mf
 import numpy as np
 
 from mofinopt._problem import labels, relative_entropy
+from mofinopt._solver import _run
 from mofinopt.errors import OptimizationError
-from mofinopt.optimizer import _run
 from mofinopt.risk import ScenarioRiskModel
 
 if TYPE_CHECKING:

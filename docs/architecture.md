@@ -31,9 +31,13 @@ risk model + objective + constraints      described by the user, validated when 
 | `constraint` | limits on positions, groups, turnover, leverage, cash and cardinality |
 | `estimate` | covariances, expected returns and scenario probabilities from data |
 | `uncertainty` | uncertainty sets for robust expected returns |
-| `optimizer` | `optimize`, `frontier` and `risk_budgeting`: build, solve, check, diagnose |
+| `optimizer` | the entry points `optimize`, `frontier` and `risk_budgeting` |
 | `multiperiod` | plans over several periods and scenario trees |
 | `_problem` | the internal context around the Fusion model |
+| `_build` | adds the weights, the constraints and the objective to the model |
+| `_solver` | runs MOSEK, checks its solution, gives the reason when there is none. It imports no risk model, objective or constraint, so `estimate` can use it |
+| `_diagnosis` | finds the constraints that conflict in an infeasible problem |
+| `_results` | `PortfolioResult`, shadow prices and attribution |
 | `errors` | `OptimizationError` and `LicenseError` |
 
 ## Design rules

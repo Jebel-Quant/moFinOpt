@@ -255,8 +255,7 @@ class _MaxEVaR(_MaxVolatility):
         if not np.isfinite(limit):
             msg = "max_evar: limit must be finite"
             raise ValueError(msg)
-        self.model = model
-        self.limit = float(limit)
+        super().__init__(model, float(limit))
         self.confidence = _confidence("max_evar", confidence)
 
     def __repr__(self) -> str:

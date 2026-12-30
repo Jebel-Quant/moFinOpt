@@ -8,6 +8,9 @@ site_url: "https://jebel-quant.github.io/moFinOpt/"
 repo_url: "https://github.com/Jebel-Quant/moFinOpt"
 repo_name: "Jebel-Quant/moFinOpt"
 
+extra_css:
+  - stylesheets/extra.css
+
 nav:
   - Home: index.md
   - User guide: user-guide.md

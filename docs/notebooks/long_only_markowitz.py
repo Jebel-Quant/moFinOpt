@@ -147,7 +147,7 @@ def efficient_frontier(assets, covariance, expected_returns, max_weight, model, 
         text=assets,
         textposition="top center",
         name="single assets",
-        marker_color="#999999",
+        marker_color="#767676",
     )
     fig_frontier.add_scatter(
         x=[result.volatility],

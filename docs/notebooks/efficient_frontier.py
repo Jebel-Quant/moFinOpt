@@ -158,7 +158,7 @@ def frontier_chart(asset_vols, cml, curves, expected_returns):
         mode="markers+text",
         text=list(asset_vols.index),
         textposition="top center",
-        marker={"color": "#888", "size": 7},
+        marker={"color": "#767676", "size": 7},
         name="single assets",
     )
     fig.update_layout(
@@ -372,7 +372,7 @@ def cla_chart(cla_curves, cla_table, curves):
     """Cvxcla's exact curves under MOSEK's sampled points."""
     fig_cla = go.Figure()
     for _index, (_name, _traced) in enumerate(cla_curves.items()):
-        _colour = ["#2a6f97", "#2a9d8f", "#d1495b"][_index]
+        _colour = ["#2a6f97", "#1f7a6f", "#d1495b"][_index]
         _dense = _traced.interpolate(num=20)
         fig_cla.add_scatter(
             x=np.asarray(_dense.volatility),

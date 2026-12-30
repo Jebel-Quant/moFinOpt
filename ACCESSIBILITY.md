@@ -26,8 +26,8 @@ errors and log messages are plain text: no information is given by colour or by 
 
 On 30 December 2026 we ran the automated checker [axe-core](https://github.com/dequelabs/axe-core)
 4.10.3, with its WCAG A and AA rules, on seven pages of the site in light mode: home, user guide,
-examples, MOSEK guide, comparison, API reference and logging. Six had no violations; the API
-reference had one kind, listed below.
+examples, MOSEK guide, comparison, API reference and logging. Six had no violations. The API
+reference had one kind, labels that were too faint, which has since been fixed.
 
 An automated check finds only some of the problems. We have not yet tested with a screen reader or
 with the keyboard alone, and have not checked dark mode, the other pages or the notebooks.
@@ -36,8 +36,7 @@ with the keyboard alone, and have not checked dark mode, the other pages or the 
 
 | Where | Problem | What you can use instead |
 |---|---|---|
-| API reference | Small labels such as `dataclass` are too faint (contrast 2.95:1, and 4.5:1 is needed). | The same text is in the docstrings: `help(...)` in Python |
-| Notebooks | Charts have no text description. Some lines and markers are faint, and in one chart only green and red tell buys from sells. | The [notebook sources](https://github.com/Jebel-Quant/moFinOpt/tree/main/docs/notebooks) are plain Python and compute the numbers behind each chart |
+| Notebooks | Charts have no text description. Those that use Plotly's default colours have some lines and areas below a contrast of 3:1. | The [notebook sources](https://github.com/Jebel-Quant/moFinOpt/tree/main/docs/notebooks) are plain Python and compute the numbers behind each chart |
 | Both PDF books | The files are not tagged, so a screen reader may lose headings, tables, formulas and reading order. | The [LaTeX sources and example scripts](https://github.com/Jebel-Quant/moFinOpt/tree/main/docs), in the `introduction` and `companion` folders |
 
 ## For contributors

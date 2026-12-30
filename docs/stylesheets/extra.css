@@ -1,0 +1,8 @@
+/* Copyright (c) 2026 Jebel-Quant */
+/* SPDX-License-Identifier: MIT */
+
+/* The theme's grey for the API reference's small labels ("dataclass", "property") has a
+   contrast of 2.95:1 on white; WCAG AA needs 4.5:1. Use the text colour instead (#286). */
+.md-typeset .doc-label code {
+  color: var(--md-default-fg-color);
+}

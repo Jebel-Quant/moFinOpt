@@ -28,7 +28,7 @@ with app.setup:
 
     from mofinopt import OptimizationError, constraint, objective, optimize, risk
 
-    BUY, SELL = "#2a9d8f", "#d1495b"
+    BUY, SELL = "#1f7a6f", "#d1495b"
 
 
 @app.cell
@@ -230,7 +230,7 @@ def trades_chart(failure, result, x0):
     order = new_weights.sort_values().index
     trades = (new_weights - x0)[order]
     fig_trades = go.Figure()
-    fig_trades.add_bar(x=order, y=x0[order], name="current", marker_color="#bbbbbb")
+    fig_trades.add_bar(x=order, y=x0[order], name="current", marker_color="#858585")
     fig_trades.add_bar(x=order, y=new_weights[order], name="new", marker_color="#2a6f97")
     fig_trades.add_scatter(
         x=order,
@@ -240,7 +240,7 @@ def trades_chart(failure, result, x0):
         name="trade",
     )
     fig_trades.update_layout(
-        title="Current and new weights; diamonds are the trades (green buy, red sell)",
+        title="Current and new weights; diamonds are the trades (buys above zero, sells below)",
         barmode="group",
         yaxis_tickformat=".0%",
         height=420,

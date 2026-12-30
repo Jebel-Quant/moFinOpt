@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Jebel-Quant
 # SPDX-License-Identifier: MIT
-"""Limits that keep the code quality from slipping: examples, import cycles, size, complexity, the API page.
+"""Limits that keep the code quality from slipping: examples, import cycles, size, complexity, the API pages.
 
 A failure names what broke the limit. Fix that rather than the limit; raising a limit is
 allowed, but it is a decision to defend in the pull request.
@@ -28,7 +28,7 @@ from source_tree import (
     without_docstring,
 )
 
-API_PAGE = ROOT / "docs" / "api.md"
+API_PAGES = sorted((ROOT / "docs" / "api").glob("*.md"))
 
 MAX_COMPLEXITY = 10  # cyclomatic, per function: radon's grades A and B
 MAX_FUNCTION_LINES = 70  # without the docstring
@@ -145,11 +145,10 @@ def test_suppressed_warnings_stay_rare() -> None:
     assert len(found) <= MAX_SUPPRESSIONS, f"fix the cause instead of silencing the checker: {found}"
 
 
-def test_the_api_page_shows_every_public_method() -> None:
-    """The page leaves out inherited methods, so those of a private base class need ``inherited_members`` (#307)."""
-    blocks = re.findall(
-        r"^::: mofinopt\.(\S+)\n((?:[ ]+.*\n)*)", API_PAGE.read_text(encoding="utf-8") + "\n", re.MULTILINE
-    )
+def test_the_api_pages_show_every_public_method() -> None:
+    """The pages leave out inherited methods, so those of a private base class need ``inherited_members`` (#307)."""
+    text = "\n".join(path.read_text(encoding="utf-8") for path in API_PAGES) + "\n"
+    blocks = re.findall(r"^::: mofinopt\.(\S+)\n((?:[ ]+.*\n)*)", text, re.MULTILINE)
     assert blocks
     complete = {target for target, options in blocks if re.search(r"inherited_members:\s*true", options)}
     shown = {target for target, _ in blocks}
@@ -163,4 +162,4 @@ def test_the_api_page_shows_every_public_method() -> None:
         # a public parent, such as ScenarioRiskModel for PosteriorScenarios, documents it already
         and not any(base in classes.values() and hasattr(base, method) for base in item.__mro__[1:])
     }
-    assert not hidden, "set inherited_members: true for their module in docs/api.md"
+    assert not hidden, "set inherited_members: true for them in docs/api"

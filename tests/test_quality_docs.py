@@ -12,7 +12,7 @@ from source_tree import ROOT, TREES, public_objects
 
 PAGES = sorted([*ROOT.glob("*.md"), *(ROOT / "docs").rglob("*.md")])
 #: Pages that don't explain anything to users: the generated reference, the history and Claude's notes.
-NOT_GUIDES = {"api.md", "CHANGELOG.md", "CLAUDE.md"}
+NOT_GUIDES = {*(ROOT / "docs" / "api").glob("*.md"), ROOT / "CHANGELOG.md", ROOT / "CLAUDE.md"}
 
 #: Public names the guides needn't mention: base classes, and types a user gets back rather than creates.
 ONLY_IN_THE_REFERENCE = {
@@ -42,7 +42,7 @@ def mentioned(name: str, text: str) -> bool:
 
 def test_the_guides_mention_every_public_name() -> None:
     """A feature nobody can read about might as well not exist."""
-    guides = "\n".join(path.read_text(encoding="utf-8") for path in PAGES if path.name not in NOT_GUIDES)
+    guides = "\n".join(path.read_text(encoding="utf-8") for path in PAGES if path not in NOT_GUIDES)
     missing = {name for name, _ in public_objects() if not mentioned(name.split(".")[1], guides)}
     assert not missing - ONLY_IN_THE_REFERENCE, "describe these in docs/user-guide.md"
     assert not ONLY_IN_THE_REFERENCE - missing, "the guides mention these now: remove them from the list"

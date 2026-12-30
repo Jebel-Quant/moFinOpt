@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Jebel-Quant
 # SPDX-License-Identifier: MIT
-"""The API page shows the ``>>>`` examples as code, through ``docs/extensions/doctest_fences.py``."""
+"""The API pages show the ``>>>`` examples as code, through ``docs/extensions/doctest_fences.py``."""
 
 from __future__ import annotations
 

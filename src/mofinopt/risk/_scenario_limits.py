@@ -279,8 +279,7 @@ class _MaxEntropicRisk(_MaxVolatility):
         if not np.isfinite(limit):
             msg = "max_entropic_risk: limit must be finite"
             raise ValueError(msg)
-        self.model = model
-        self.limit = float(limit)
+        super().__init__(model, float(limit))
         self.risk_aversion = _risk_aversion("max_entropic_risk", risk_aversion)
 
     def __repr__(self) -> str:

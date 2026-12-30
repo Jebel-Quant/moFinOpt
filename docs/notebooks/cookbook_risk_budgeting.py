@@ -27,8 +27,16 @@ with app.setup:
     import numpy as np
     import pandas as pd
     import plotly.graph_objects as go
+    import plotly.io as pio
 
     from mofinopt import constraint, objective, optimize, risk, risk_budgeting
+
+    # Series colours for every notebook (#286): each has a contrast of at least 3:1 on Plotly's
+    # background, and neighbours stay distinct for colour-blind readers in this order.
+    PALETTE = ["#257de0", "#c9510c", "#00806a", "#946200", "#c2417c", "#0a7d1c", "#6a4ce2", "#c9302f"]
+    PALETTE += ["#d21ef0", "#693c78"]
+    pio.templates["mofinopt"] = go.layout.Template(layout={"colorway": PALETTE})
+    pio.templates.default = "plotly+mofinopt"
 
     # Cookbook, section 2.4: covariance of yearly returns of eight US stocks, estimated
     # from weekly prices as in section 3.4.2. Section 9.4 uses data collected the same way.

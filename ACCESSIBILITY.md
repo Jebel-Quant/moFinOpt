@@ -25,18 +25,22 @@ errors and log messages are plain text: no information is given by colour or by 
 ## What we checked
 
 On 30 December 2026 we ran the automated checker [axe-core](https://github.com/dequelabs/axe-core)
-4.10.3, with its WCAG A and AA rules, on seven pages of the site in light mode: home, user guide,
-examples, MOSEK guide, comparison, API reference and logging. Six had no violations. The API
-reference had one kind, labels that were too faint, which has since been fixed.
+4.10.3, with its WCAG A and AA rules, on seven pages of the site in light and dark mode: home, user
+guide, examples, MOSEK guide, comparison, API reference and logging. Six had no violations. The API
+reference had one kind, labels that were too faint in light mode, which has since been fixed.
+
+The lines, bars and markers in the notebooks' charts have a contrast of at least 3:1, and a test
+keeps it so. Their ten colours come in an order in which neighbours stay distinct for colour-blind
+readers, as far as a simulation can tell.
 
 An automated check finds only some of the problems. We have not yet tested with a screen reader or
-with the keyboard alone, and have not checked dark mode, the other pages or the notebooks.
+with the keyboard alone, and have not run the checker on the other pages or the notebooks.
 
 ## Known problems
 
 | Where | Problem | What you can use instead |
 |---|---|---|
-| Notebooks | Charts have no text description. Those that use Plotly's default colours have some lines and areas below a contrast of 3:1. | The [notebook sources](https://github.com/Jebel-Quant/moFinOpt/tree/main/docs/notebooks) are plain Python and compute the numbers behind each chart |
+| Notebooks | Charts have no text description. In charts with several lines or areas, often only the colour and the legend say which is which; pointing at one with the mouse shows its name. | The [notebook sources](https://github.com/Jebel-Quant/moFinOpt/tree/main/docs/notebooks) are plain Python and compute the numbers behind each chart |
 | Both PDF books | The files are not tagged, so a screen reader may lose headings, tables, formulas and reading order. | The [LaTeX sources and example scripts](https://github.com/Jebel-Quant/moFinOpt/tree/main/docs), in the `introduction` and `companion` folders |
 
 ## For contributors
@@ -47,6 +51,7 @@ with the keyboard alone, and have not checked dark mode, the other pages or the 
   text next to it.
 - **Colour:** never use it as the only signal. Add a label, a sign, a marker shape or a dash
   pattern. Text needs a contrast of at least 4.5:1, and lines and markers 3:1.
+  In a notebook, use its `PALETTE` rather than new colours.
 - **Code and output:** paste them as text, not as a screenshot.
 - **Tables:** give them a header row, and use them for data, not for layout.
 

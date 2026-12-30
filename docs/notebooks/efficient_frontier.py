@@ -28,9 +28,17 @@ with app.setup:
     import numpy as np
     import pandas as pd
     import plotly.graph_objects as go
+    import plotly.io as pio
     from cvxcla import CLA
 
     from mofinopt import constraint, frontier, objective, optimize, risk
+
+    # Series colours for every notebook (#286): each has a contrast of at least 3:1 on Plotly's
+    # background, and neighbours stay distinct for colour-blind readers in this order.
+    PALETTE = ["#257de0", "#c9510c", "#00806a", "#946200", "#c2417c", "#0a7d1c", "#6a4ce2", "#c9302f"]
+    PALETTE += ["#d21ef0", "#693c78"]
+    pio.templates["mofinopt"] = go.layout.Template(layout={"colorway": PALETTE})
+    pio.templates.default = "plotly+mofinopt"
 
 
 @app.cell
@@ -372,7 +380,7 @@ def cla_chart(cla_curves, cla_table, curves):
     """Cvxcla's exact curves under MOSEK's sampled points."""
     fig_cla = go.Figure()
     for _index, (_name, _traced) in enumerate(cla_curves.items()):
-        _colour = ["#2a6f97", "#1f7a6f", "#d1495b"][_index]
+        _colour = PALETTE[_index]
         _dense = _traced.interpolate(num=20)
         fig_cla.add_scatter(
             x=np.asarray(_dense.volatility),

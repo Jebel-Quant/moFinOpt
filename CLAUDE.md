@@ -332,7 +332,12 @@ This repo follows `jebel-quant/rhiza` (pinned in `.rhiza/template.yml`, profile 
 
 - Tests live under `tests/`, named `test_*.py`. `pytest.ini` is strict (`--strict-markers --strict-config`) and needs pytest ≥ 9.1. Register custom markers in `tests/conftest.py` (`pytest_configure`), not in `pytest.ini`.
 - Every public module, class and function needs a docstring, because interrogate gates docstring coverage.
-- `tests/test_quality_limits.py` limits what the other gates don't: a `>>>` example on every public name and risk-model method (exceptions: `WITHOUT_EXAMPLE`, only ever shortened), no runtime import cycles, complexity <= 10, size (docstrings not counted), suppressions such as `noqa`, and the API page showing methods inherited from private bases. Fix the code, not the limit; raising one needs a reason in the PR.
+- What `/rhiza:quality` judges and a test can check is a test (helpers in `tests/source_tree.py`). Fix the code, not the limit; raising one needs a reason in the PR.
+  - `test_quality_limits.py`: a `>>>` example on every public name and method (exceptions: `WITHOUT_EXAMPLE`, only ever shortened), no runtime import cycles, complexity <= 10, size (docstrings not counted), suppressions such as `noqa`, no TODOs, and the API page showing methods inherited from private bases.
+  - `test_module_layers.py`: `LAYERS` orders the parts of the package; imports only point down. A new module gets a place there and in this file.
+  - `test_public_api.py`: names, parameters and defaults as recorded in `tests/public_api.txt`; after an intended change run `uv run python tests/test_public_api.py`.
+  - `test_quality_docs.py`: the guides mention every public name, relative links and the site menu lead to files, dependencies have lower bounds.
+  - `test_quality_tests.py`: every test checks something, and none is skipped (the license fixture aside).
 - Give every dependency a lower bound (`uv add <pkg>` writes one).
 - Notebooks declare every package they import in their PEP 723 header, including numpy and pandas. Otherwise `marimo export --sandbox` tries to add them itself and fails. marimo, plotly and cvxcla are declared only there, not in `pyproject.toml` (deptry ignores them), so `make marimo-validate` fails; `make notebooks` (local.mk) runs every notebook from its header instead, as CI does.
 - README code examples are ```` ```pycon ```` doctests with `>>>` prompts, since `make docs-examples` checks them.

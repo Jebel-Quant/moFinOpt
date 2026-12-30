@@ -269,6 +269,11 @@ class RoundLots(Constraint):
 
         With ``on="trades"`` it counts the lots traded from ``initial_weights``
         (required then): positive to buy, negative to sell.
+
+        >>> from mofinopt import constraint
+        >>> rounding = constraint.RoundLots({"a": 100.0, "b": 50.0}, value=10_000, lot_sizes=10)
+        >>> rounding.lots({"a": 0.6, "b": 0.35}, initial_weights={"a": 0.4, "b": 0.45})
+        {'a': 2, 'b': -2}
         """
         assets = tuple(weights)
         amount = np.array([weights[asset] for asset in assets], dtype=np.float64)

@@ -9,21 +9,26 @@ allowed, but it is a decision to defend in the pull request.
 from __future__ import annotations
 
 import ast
-import importlib
 import inspect
-import pkgutil
 import re
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 from radon.complexity import cc_visit
+from source_tree import (
+    MODULES,
+    PACKAGE,
+    ROOT,
+    TREES,
+    functions,
+    has_example,
+    public_methods,
+    public_objects,
+    runtime_imports,
+    without_docstring,
+)
 
-import mofinopt
-
-PACKAGE = Path(mofinopt.__file__).parent
-MODULES = sorted(PACKAGE.rglob("*.py"))
-API_PAGE = Path(__file__).parents[1] / "docs" / "api.md"
+API_PAGE = ROOT / "docs" / "api.md"
 
 MAX_COMPLEXITY = 10  # cyclomatic, per function: radon's grades A and B
 MAX_FUNCTION_LINES = 70  # without the docstring
@@ -52,78 +57,6 @@ WITHOUT_EXAMPLE = {
 }
 
 
-def module_name(path: Path) -> str:
-    """The dotted name of the module at ``path``; a package goes by its folder."""
-    parts = path.relative_to(PACKAGE.parent).with_suffix("").parts
-    return ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
-
-
-TREES = {module_name(path): ast.parse(path.read_text(encoding="utf-8")) for path in MODULES}
-
-
-def public_objects() -> Iterator[tuple[str, object]]:
-    """Every class and function in the ``__all__`` of a public module, as ``module.name``."""
-    for info in pkgutil.iter_modules(mofinopt.__path__):
-        if not info.name.startswith("_"):
-            module = importlib.import_module(f"mofinopt.{info.name}")
-            for name in module.__all__:
-                item = getattr(module, name)
-                if inspect.isclass(item) or inspect.isfunction(item):
-                    yield f"{info.name}.{name}", item
-
-
-def is_method(member: object) -> bool:
-    """Whether an attribute in a class body is a method or a property."""
-    return inspect.isfunction(member) or isinstance(member, (staticmethod, classmethod, property))
-
-
-def public_methods(cls: type) -> dict[str, type]:
-    """The public methods and properties of ``cls`` that this package defines, with the class defining each."""
-    found: dict[str, type] = {}
-    for owner in cls.__mro__:
-        if owner.__module__.startswith("mofinopt"):
-            for name, member in vars(owner).items():
-                if is_method(member) and not name.startswith("_"):
-                    found.setdefault(name, owner)
-    return found
-
-
-def has_example(item: object) -> bool:
-    """Whether the item's docstring has a ``>>>`` example; for a class, one on a method of its own counts too."""
-    # Methods only: any other attribute has the docstring of its type, and that of int has a >>>.
-    methods = [member for member in vars(item).values() if is_method(member)] if inspect.isclass(item) else []
-    return any(">>>" in (part.__doc__ or "") for part in (item, *methods))
-
-
-def without_docstring(node: ast.AST) -> list[ast.stmt]:
-    """The statements of a module, class or function body, leaving out its docstring."""
-    body = node.body
-    first = body[0] if body else None
-    documented = (
-        isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant) and isinstance(first.value.value, str)
-    )
-    return body[1:] if documented else body
-
-
-def functions(tree: ast.Module) -> Iterator[ast.FunctionDef]:
-    """Every function and method in ``tree``, nested ones included."""
-    return (node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef))
-
-
-def runtime_imports(node: ast.AST) -> Iterator[str]:
-    """The modules of this package ``node`` imports when it runs, so not those under ``TYPE_CHECKING``."""
-    for child in ast.iter_child_nodes(node):
-        if isinstance(child, ast.If) and "TYPE_CHECKING" in ast.dump(child.test):
-            continue
-        if isinstance(child, ast.Import):
-            yield from (alias.name for alias in child.names if alias.name in TREES)
-        elif isinstance(child, ast.ImportFrom) and child.module in TREES:
-            for alias in child.names:
-                full = f"{child.module}.{alias.name}"
-                yield full if full in TREES else child.module
-        yield from runtime_imports(child)
-
-
 def test_every_public_name_has_an_example() -> None:
     """A new public class or function comes with a ``>>>`` example in its docstring."""
     missing = {name for name, item in public_objects() if not has_example(item)}
@@ -131,15 +64,28 @@ def test_every_public_name_has_an_example() -> None:
     assert not set(WITHOUT_EXAMPLE) - missing, "these have an example now: remove them from WITHOUT_EXAMPLE"
 
 
-def test_every_risk_model_method_has_an_example() -> None:
-    """The methods are where users meet a risk model, so each has its own example."""
+def test_every_public_method_has_an_example() -> None:
+    """The methods of the public classes, inherited ones included, each have their own example."""
     missing = {
         f"{owner.__name__}.{name}"
-        for model in mofinopt.risk.__all__
-        for name, owner in public_methods(getattr(mofinopt.risk, model)).items()
+        for _, item in public_objects()
+        if inspect.isclass(item)
+        for name, owner in public_methods(item).items()
         if not isinstance(vars(owner)[name], property) and not has_example(getattr(owner, name))
     }
     assert not missing, "add a >>> example to the docstring of these"
+
+
+def test_no_unfinished_work_is_left_in_the_code() -> None:
+    """An open point belongs in an issue, where someone sees it."""
+    pattern = re.compile(r"#.*\b(TODO|FIXME|XXX|HACK)\b")
+    found = [
+        f"{path.relative_to(PACKAGE).as_posix()}:{number}"
+        for path in MODULES
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1)
+        if pattern.search(line)
+    ]
+    assert not found, "open an issue instead"
 
 
 def test_no_import_cycles() -> None:

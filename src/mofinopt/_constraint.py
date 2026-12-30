@@ -114,5 +114,17 @@ class FusionContext:
         return None if self._problem.initial is None else self._problem.initial.copy()
 
     def align(self, values: Vector, name: str = "values") -> NDArray[np.float64]:
-        """Per-asset ``values`` (a mapping by label, every asset required, or an array) in :attr:`assets` order."""
+        """Per-asset ``values`` (a mapping by label, every asset required, or an array) in :attr:`assets` order.
+
+        >>> from mosek.fusion import Domain, Expr
+        >>> from mofinopt import constraint, objective, optimize, risk
+        >>> def esg_floor(context):
+        ...     scores = context.align({"b": 2.0, "a": 8.0}, "scores")
+        ...     context.model.constraint(Expr.dot(scores, context.weights), Domain.greaterThan(6.5))
+        >>> model = risk.SampleCovariance([[0.04, 0.01], [0.01, 0.04]], assets=["a", "b"])
+        >>> rules = [constraint.FullyInvested(), constraint.Custom(esg_floor)]
+        >>> result = optimize(model, objective.MinimizeRisk(), rules)
+        >>> {asset: round(weight, 3) for asset, weight in result.weights.items()}
+        {'a': 0.75, 'b': 0.25}
+        """
         return self._problem.align(values, name)

@@ -106,7 +106,14 @@ class ScenarioTree:
         return tuple(k for k in range(self.size) if self.children[k])
 
     def path_probabilities(self) -> NDArray[np.float64]:
-        """Each node's unconditional probability: the product of the conditional ones along its path."""
+        """Each node's unconditional probability: the product of the conditional ones along its path.
+
+        >>> from mofinopt import multiperiod
+        >>> stage = [[0.20, 0.01], [-0.10, 0.01]]
+        >>> tree = multiperiod.ScenarioTree.from_stages([stage, stage], [[0.6, 0.4], [0.5, 0.5]])
+        >>> tree.path_probabilities().round(2).tolist()
+        [1.0, 0.6, 0.4, 0.3, 0.3, 0.2, 0.2]
+        """
         result = np.asarray(self.probabilities, dtype=np.float64).copy()
         for k in range(1, self.size):
             result[k] *= result[self.parents[k]]
@@ -131,6 +138,12 @@ class ScenarioTree:
             cash_flows: One cash flow per stage, paid at every node of that stage
                 (the root's is stage 0, so one more entry than ``stages``); zero if not given.
             assets: Asset labels, default ``0 .. n-1``.
+
+        >>> from mofinopt import multiperiod
+        >>> stage = [[0.20, 0.01], [-0.10, 0.01]]
+        >>> tree = multiperiod.ScenarioTree.from_stages([stage, stage], assets=["stock", "bond"])
+        >>> tree.parents
+        (-1, 0, 0, 1, 1, 2, 2)
 
         """
         outcomes = [np.atleast_2d(np.asarray(stage, dtype=np.float64)) for stage in stages]

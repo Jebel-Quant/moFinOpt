@@ -33,7 +33,9 @@ forks, so its test jobs fail there; a maintainer checks those changes separately
 ## Requirements for a pull request
 
 - **Tests:** new functionality must come with automated tests, and a bug fix with a test
-  that fails without it. CI enforces a 90% coverage floor.
+  that fails without it. CI enforces 100% coverage.
+- **Examples and size:** `tests/test_quality_limits.py` asks for a `>>>` example on every public
+  name, and limits the size and complexity of the code. A failure says what to change.
 - **Style:** the code follows [PEP 8](https://peps.python.org/pep-0008/), with the exceptions
   set in `ruff.toml`, and `make fmt` passes. Public modules, classes and functions
   have docstrings, and function arguments have type annotations.

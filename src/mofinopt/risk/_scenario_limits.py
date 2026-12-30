@@ -364,9 +364,7 @@ class _MaxSemiDeviation(_MaxVolatility):
         if not (limit > 0 and np.isfinite(limit)):
             msg = "max_semi_deviation: limit must be positive and finite"
             raise ValueError(msg)
-        self.model = model
-        self.limit = float(limit)
-        self.target = _target("max_semi_deviation", target)
+        super().__init__(model, float(limit), _target("max_semi_deviation", target))
 
     def __repr__(self) -> str:
         """Read like the call that made it."""

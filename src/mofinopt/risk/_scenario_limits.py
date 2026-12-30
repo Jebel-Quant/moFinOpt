@@ -193,8 +193,7 @@ class _MaxWorstRealization(_MaxVolatility):
         if not np.isfinite(limit):
             msg = "max_worst_realization: limit must be finite"
             raise ValueError(msg)
-        self.model = model
-        self.limit = float(limit)
+        super().__init__(model, limit)
 
     def _apply(self, problem: Problem) -> None:
         """Cap the worst-loss bound; refuse a limit made by a different model."""

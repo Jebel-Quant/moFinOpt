@@ -5,6 +5,55 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com),
 and entries are generated from [Conventional Commits](https://www.conventionalcommits.org).
 
+## [0.7.0] - 2026-12-30
+
+### New Features
+- Support Python 3.15 (#243)
+- Add view confidences and the posterior covariance to black_litterman (#247)
+
+### Bug Fixes
+- Refuse NaN and infinite factor model inputs by name (#225) (#229)
+- Give FixedTradingCost the bounds a budget implies (#266) (#279)
+
+### Documentation
+- State the expected use and what time_limit covers (#224)
+- Runnable examples for the penalties (#226) (#230)
+- Runnable examples for SampleCovariance and FactorRiskModel (#227) (#231)
+- Publish the security review of 22 December 2026 (#236)
+- Add an accessibility statement and issue templates (#281)
+- Add runnable examples to the main entry points (#285) (#288)
+- Darken the faint API labels and chart colours (#286) (#289)
+- Repeat TOBAM's diversification experiments as examples (#245)
+- Give the notebooks one palette with enough contrast (#286) (#292)
+- Add runnable examples to the scenario objectives and limits (#293) (#297)
+- Add runnable examples to the remaining public names (#299, #300, #301, #302) (#303)
+- Add runnable examples to the risk methods, results and errors (#304, #305) (#306)
+- Show the docstring examples as code on the API page (#311)
+- Split the API reference by topic and module (#312)
+
+### Dependencies
+- *(deps)* Update mosek, drop skfolio, and keep cvxcla in its notebook (#237)
+- *(deps-dev)* Drop scipy, marimo and plotly from the dev group (#238)
+
+### Maintenance
+- Add licence headers to the remaining source files (#221)
+- Update rhiza to v1.16.0 (#240)
+- Remove the conda recipe files (#241)
+- Update rhiza to v1.17.0 (#242)
+- Drop Python 3.11 support (#244)
+- Update rhiza to v1.18.0 (#246)
+- Use pytest-rhiza 0.9.0 for the repository checks (#248)
+- Allow the integrality noise in two fixed-cost tests (#284) (#287)
+- Give the solving code its own modules (#282) (#290)
+- Split the complex modules and functions (#283) (#291)
+- Declare __all__ in the modules that lacked it (#294) (#296)
+- Split _tree.py into tree, goals and solving (#295) (#298)
+- Split ScenarioRiskModel by kind of risk measure (#307) (#308)
+- Limit complexity, size and missing examples, require 100% coverage (#309)
+- Check architecture, public API, docs and tests as unit tests (#310)
+- Sort the tests into folders (#313)
+- Simplify the API reference extension (#314) (#315)
+
 ## [0.6.0] - 2026-12-22
 
 ### New Features

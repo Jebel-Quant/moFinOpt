@@ -28,6 +28,8 @@ from source_tree import (
     without_docstring,
 )
 
+#: The scripts that help to build the API reference, held to the same complexity as the package.
+EXTENSIONS = sorted((ROOT / "docs" / "extensions").glob("*.py"))
 API_PAGES = sorted((ROOT / "docs" / "api").glob("*.md"))
 
 MAX_COMPLEXITY = 10  # cyclomatic, per function: radon's grades A and B
@@ -106,7 +108,7 @@ def test_no_import_cycles() -> None:
     assert not [name for name in graph if name in reachable(name)], "these modules import each other in a circle"
 
 
-@pytest.mark.parametrize("path", MODULES, ids=lambda path: path.relative_to(PACKAGE).as_posix())
+@pytest.mark.parametrize("path", [*MODULES, *EXTENSIONS], ids=lambda path: "/".join(path.parts[-2:]))
 def test_functions_stay_simple(path: Path) -> None:
     """No function has more than ``MAX_COMPLEXITY`` paths through it."""
     blocks = cc_visit(path.read_text(encoding="utf-8"))

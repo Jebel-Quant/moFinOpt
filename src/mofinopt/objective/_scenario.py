@@ -56,6 +56,14 @@ class MinimizeAbsoluteTrackingError(Objective):
     benchmark weight (every asset required) or an array in asset order. With no other
     constraints the optimum is the benchmark itself. Cap it instead with
     ``model.max_absolute_tracking_error(benchmark_weights, limit)``.
+
+    >>> from mofinopt import objective
+    >>> objective.MinimizeAbsoluteTrackingError({"a": 0.6, "b": 0.4})
+    MinimizeAbsoluteTrackingError(benchmark_weights={'a': 0.6, 'b': 0.4})
+    >>> objective.MinimizeAbsoluteTrackingError({"a": 0.6, "b": float("nan")})
+    Traceback (most recent call last):
+        ...
+    ValueError: MinimizeAbsoluteTrackingError: benchmark_weights must be a non-empty, finite vector
     """
 
     benchmark_weights: Vector
@@ -84,6 +92,14 @@ class MinimizeDownsideTrackingError(Objective):
     a ``risk.ScenarioRiskModel`` (see its ``downside_tracking_error``); benchmark
     weights as for :class:`MinimizeAbsoluteTrackingError`. Cap it instead with
     ``model.max_downside_tracking_error(benchmark_weights, limit)``.
+
+    >>> from mofinopt import objective
+    >>> objective.MinimizeDownsideTrackingError({"a": 0.6, "b": 0.4})
+    MinimizeDownsideTrackingError(benchmark_weights={'a': 0.6, 'b': 0.4})
+    >>> objective.MinimizeDownsideTrackingError({"a": 0.6, "b": float("nan")})
+    Traceback (most recent call last):
+        ...
+    ValueError: MinimizeDownsideTrackingError: benchmark_weights must be a non-empty, finite vector
     """
 
     benchmark_weights: Vector
@@ -110,6 +126,13 @@ class MinimizeMAD(Objective):
     The deviation is from the mean, over the scenarios of a ``risk.ScenarioRiskModel``
     (see its ``mad``). The problem is linear. Pair it with a budget, as with
     ``MinimizeRisk``.
+
+    >>> from mofinopt import objective, risk
+    >>> objective.MinimizeMAD()
+    MinimizeMAD()
+    >>> model = risk.ScenarioRiskModel([[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02], [0.04, 0.01]])
+    >>> round(model.mad([0.5, 0.5]), 4)  # what it minimises, here for equal weights
+    0.015
     """
 
     def _maximizes(self) -> bool:
@@ -127,6 +150,14 @@ class MeanMAD(Objective):
 
     Konno and Yamazaki's mean-absolute-deviation model. Both terms scale linearly
     with the weights, so pair it with a budget or leverage limit.
+
+    >>> from mofinopt import objective
+    >>> objective.MeanMAD({"a": 0.08, "b": 0.05}, risk_aversion=2.0)
+    MeanMAD(expected_returns={'a': 0.08, 'b': 0.05}, risk_aversion=2.0)
+    >>> objective.MeanMAD({"a": 0.08, "b": 0.05}, risk_aversion=-1.0)
+    Traceback (most recent call last):
+        ...
+    ValueError: MeanMAD: risk_aversion must be finite and non-negative
     """
 
     expected_returns: Vector
@@ -151,6 +182,13 @@ class MinimizeMaxDrawdown(Objective):
     its ``drawdown``). The problem is linear. Pair it with a budget, as with
     ``MinimizeRisk``, and usually with ``constraint.MinReturn``: holding nothing has no
     drawdown.
+
+    >>> from mofinopt import objective, risk
+    >>> objective.MinimizeMaxDrawdown()
+    MinimizeMaxDrawdown()
+    >>> model = risk.ScenarioRiskModel([[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02], [0.04, 0.01]])
+    >>> round(model.drawdown([0.5, 0.5]), 4)  # what it minimises, here for equal weights
+    0.02
     """
 
     def _maximizes(self) -> bool:
@@ -168,6 +206,13 @@ class MinimizeAverageDrawdown(Objective):
 
     Reads the scenarios of a ``risk.ScenarioRiskModel`` as a path, like
     ``MinimizeMaxDrawdown`` (see the model's ``average_drawdown``). Linear.
+
+    >>> from mofinopt import objective, risk
+    >>> objective.MinimizeAverageDrawdown()
+    MinimizeAverageDrawdown()
+    >>> model = risk.ScenarioRiskModel([[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02], [0.04, 0.01]])
+    >>> round(model.average_drawdown([0.5, 0.5]), 5)  # what it minimises, here for equal weights
+    0.00875
     """
 
     def _maximizes(self) -> bool:
@@ -185,6 +230,14 @@ class MinimizeCDaR(Objective):
 
     Reads the scenarios of a ``risk.ScenarioRiskModel`` as a path (see the model's
     ``cdar``). Linear (Rockafellar-Uryasev on the drawdowns).
+
+    >>> from mofinopt import objective
+    >>> objective.MinimizeCDaR(confidence=0.9)
+    MinimizeCDaR(confidence=0.9)
+    >>> objective.MinimizeCDaR(confidence=90)
+    Traceback (most recent call last):
+        ...
+    ValueError: MinimizeCDaR: confidence must be between 0 and 1, got 90
     """
 
     confidence: float = 0.95
@@ -208,6 +261,13 @@ class MinimizeUlcerIndex(Objective):
 
     Reads the scenarios of a ``risk.ScenarioRiskModel`` as a path (see the model's
     ``ulcer_index``).
+
+    >>> from mofinopt import objective, risk
+    >>> objective.MinimizeUlcerIndex()
+    MinimizeUlcerIndex()
+    >>> model = risk.ScenarioRiskModel([[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02], [0.04, 0.01]])
+    >>> round(model.ulcer_index([0.5, 0.5]), 4)  # what it minimises, here for equal weights
+    0.0125
     """
 
     def _maximizes(self) -> bool:
@@ -224,6 +284,14 @@ class MinimizeEDaR(Objective):
     """Minimise the entropic drawdown at risk: the EVaR of the drawdowns (one exponential cone per period).
 
     Reads the scenarios of a ``risk.ScenarioRiskModel`` as a path (see the model's ``edar``).
+
+    >>> from mofinopt import objective
+    >>> objective.MinimizeEDaR(confidence=0.9)
+    MinimizeEDaR(confidence=0.9)
+    >>> objective.MinimizeEDaR(confidence=90)
+    Traceback (most recent call last):
+        ...
+    ValueError: MinimizeEDaR: confidence must be between 0 and 1, got 90
     """
 
     confidence: float = 0.95
@@ -247,6 +315,14 @@ class MinimizeAlphaShortfall(Objective):
 
     Needs a ``risk.ScenarioRiskModel`` (see its ``alpha_shortfall``). The problem is
     linear. ``alpha = 0.5`` minimises the mean absolute deviation from the median.
+
+    >>> from mofinopt import objective
+    >>> objective.MinimizeAlphaShortfall(alpha=0.1)
+    MinimizeAlphaShortfall(alpha=0.1)
+    >>> objective.MinimizeAlphaShortfall(alpha=10)
+    Traceback (most recent call last):
+        ...
+    ValueError: MinimizeAlphaShortfall: alpha must be between 0 and 1, got 10
     """
 
     alpha: float = 0.05
@@ -270,6 +346,14 @@ class MeanAlphaShortfall(Objective):
 
     Both terms scale linearly with the weights, so pair it with a budget or leverage
     limit.
+
+    >>> from mofinopt import objective
+    >>> objective.MeanAlphaShortfall({"a": 0.08, "b": 0.05}, risk_aversion=2.0, alpha=0.1)
+    MeanAlphaShortfall(expected_returns={'a': 0.08, 'b': 0.05}, risk_aversion=2.0, alpha=0.1)
+    >>> objective.MeanAlphaShortfall({"a": 0.08, "b": 0.05}, alpha=10)
+    Traceback (most recent call last):
+        ...
+    ValueError: MeanAlphaShortfall: alpha must be between 0 and 1, got 10
     """
 
     expected_returns: Vector
@@ -295,6 +379,14 @@ class MinimizeHuber(Objective):
     Needs a ``risk.ScenarioRiskModel`` (see its ``huber``): squared deviations up to
     ``threshold``, linear beyond, so outlying scenarios weigh less than in the
     variance. A rotated quadratic cone plus linear constraints.
+
+    >>> from mofinopt import objective
+    >>> objective.MinimizeHuber(threshold=0.02)
+    MinimizeHuber(threshold=0.02)
+    >>> objective.MinimizeHuber(threshold=0)
+    Traceback (most recent call last):
+        ...
+    ValueError: MinimizeHuber: threshold must be positive and finite, got 0
     """
 
     threshold: float
@@ -338,6 +430,14 @@ class MinimizeCVaR(Objective):
     the scenarios of a ``risk.ScenarioRiskModel``, which ``optimize`` must be given.
     The problem is linear (Rockafellar and Uryasev). Penalties added with ``+`` are in
     units of return.
+
+    >>> from mofinopt import objective
+    >>> objective.MinimizeCVaR(confidence=0.9)
+    MinimizeCVaR(confidence=0.9)
+    >>> objective.MinimizeCVaR(confidence=90)
+    Traceback (most recent call last):
+        ...
+    ValueError: MinimizeCVaR: confidence must be between 0 and 1, got 90
     """
 
     confidence: float = 0.95
@@ -367,6 +467,14 @@ class MinimizeRobustCVaR(Objective):
     ``max |w_i|`` for ``"l1"`` (an LP), ``sum |w_i|`` for ``"linf"`` (an LP), ``||w||``
     for ``"l2"`` (one quadratic cone). See ``ScenarioRiskModel.robust_cvar``.
     Penalties added with ``+`` are in units of return.
+
+    >>> from mofinopt import objective
+    >>> objective.MinimizeRobustCVaR(radius=0.001, norm="l2")
+    MinimizeRobustCVaR(radius=0.001, confidence=0.95, norm='l2')
+    >>> objective.MinimizeRobustCVaR(radius=0.001, norm="l3")
+    Traceback (most recent call last):
+        ...
+    ValueError: MinimizeRobustCVaR: norm must be one of 'l1', 'linf', 'l2', got 'l3'
     """
 
     radius: float
@@ -397,6 +505,14 @@ class MinimizeEVaR(Objective):
     knows its EVaR: a ``risk.ScenarioRiskModel`` (one exponential cone per scenario) or
     a ``risk.GaussianMixture`` (size grows with the number of components only, eq. 8.34).
     Penalties added with ``+`` are in units of return.
+
+    >>> from mofinopt import objective
+    >>> objective.MinimizeEVaR(confidence=0.9)
+    MinimizeEVaR(confidence=0.9)
+    >>> objective.MinimizeEVaR(confidence=90)
+    Traceback (most recent call last):
+        ...
+    ValueError: MinimizeEVaR: confidence must be between 0 and 1, got 90
     """
 
     confidence: float = 0.95
@@ -422,6 +538,14 @@ class MeanCVaR(Objective):
     to expected return or an array in asset order; ``model.expected_returns()`` gives
     the scenario means. As with :class:`MeanVolatility`, both terms scale linearly
     with the weights, so pair it with a budget or leverage limit.
+
+    >>> from mofinopt import objective
+    >>> objective.MeanCVaR({"a": 0.08, "b": 0.05}, risk_aversion=2.0, confidence=0.9)
+    MeanCVaR(expected_returns={'a': 0.08, 'b': 0.05}, risk_aversion=2.0, confidence=0.9)
+    >>> objective.MeanCVaR({"a": 0.08, "b": 0.05}, risk_aversion=-1.0)
+    Traceback (most recent call last):
+        ...
+    ValueError: MeanCVaR: risk_aversion must be finite and non-negative
     """
 
     expected_returns: Vector
@@ -464,6 +588,14 @@ class MinimizeSemiDeviation(Objective):
     when ``target`` is ``None``. Needs a ``risk.ScenarioRiskModel``; its
     ``semi_deviation(w, target)`` evaluates the result. A quadratic cone over the
     scenario shortfalls. Penalties added with ``+`` are in units of return.
+
+    >>> from mofinopt import objective
+    >>> objective.MinimizeSemiDeviation(target=0.0)
+    MinimizeSemiDeviation(target=0.0)
+    >>> objective.MinimizeSemiDeviation(target=float("nan"))
+    Traceback (most recent call last):
+        ...
+    ValueError: MinimizeSemiDeviation: target must be a finite return or None (the portfolio mean), got nan
     """
 
     target: float | None = None
@@ -489,6 +621,14 @@ class MeanSemiDeviation(Objective):
     scale linearly with the weights, so pair it with a budget or leverage limit.
     Needs a ``risk.ScenarioRiskModel``; ``target=None`` measures the shortfall below
     the portfolio's mean return.
+
+    >>> from mofinopt import objective
+    >>> objective.MeanSemiDeviation({"a": 0.08, "b": 0.05}, risk_aversion=2.0)
+    MeanSemiDeviation(expected_returns={'a': 0.08, 'b': 0.05}, risk_aversion=2.0, target=None)
+    >>> objective.MeanSemiDeviation({"a": 0.08, "b": 0.05}, risk_aversion=-1.0)
+    Traceback (most recent call last):
+        ...
+    ValueError: MeanSemiDeviation: risk_aversion must be finite and non-negative
     """
 
     expected_returns: Vector
@@ -515,6 +655,13 @@ class MinimizeWorstRealization(Objective):
 
     Needs a ``risk.ScenarioRiskModel``; its ``worst_realization(w)`` evaluates the
     result. Linear: one row per scenario. Pair it with a budget, as with ``MinimizeRisk``.
+
+    >>> from mofinopt import objective, risk
+    >>> objective.MinimizeWorstRealization()
+    MinimizeWorstRealization()
+    >>> model = risk.ScenarioRiskModel([[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02], [0.04, 0.01]])
+    >>> round(model.worst_realization([0.5, 0.5]), 4)  # what it minimises, here for equal weights
+    0.015
     """
 
     def _maximizes(self) -> bool:
@@ -533,6 +680,14 @@ class MinimizeLowerPartialMoment(Objective):
     ``sum_s p_s max(tau - r_s' w, 0)`` with ``tau = target``, or the portfolio's mean
     return when ``target`` is ``None``. Needs a ``risk.ScenarioRiskModel``; its
     ``lower_partial_moment(w, target)`` evaluates the result. Linear.
+
+    >>> from mofinopt import objective
+    >>> objective.MinimizeLowerPartialMoment(target=0.0)
+    MinimizeLowerPartialMoment(target=0.0)
+    >>> objective.MinimizeLowerPartialMoment(target=float("nan"))
+    Traceback (most recent call last):
+        ...
+    ValueError: MinimizeLowerPartialMoment: target must be a finite return or None (the portfolio mean), got nan
     """
 
     target: float | None = None
@@ -559,6 +714,14 @@ class MeanLowerPartialMoment(Objective):
     scale linearly with the weights, so pair it with a budget or leverage limit.
     Needs a ``risk.ScenarioRiskModel``; ``target=None`` measures the shortfall below
     the portfolio's mean return.
+
+    >>> from mofinopt import objective
+    >>> objective.MeanLowerPartialMoment({"a": 0.08, "b": 0.05}, risk_aversion=2.0, target=0.0)
+    MeanLowerPartialMoment(expected_returns={'a': 0.08, 'b': 0.05}, risk_aversion=2.0, target=0.0)
+    >>> objective.MeanLowerPartialMoment({"a": 0.08, "b": 0.05}, risk_aversion=-1.0)
+    Traceback (most recent call last):
+        ...
+    ValueError: MeanLowerPartialMoment: risk_aversion must be finite and non-negative
     """
 
     expected_returns: Vector
@@ -585,6 +748,13 @@ class MinimizeGini(Objective):
     Needs a ``risk.ScenarioRiskModel`` with equally likely scenarios (``ValueError``
     otherwise); its ``gini(w)`` evaluates the result. Linear: the sorted scenario returns
     through a relaxed sorting network, ``O(T log^2 T)`` rows. Pair it with a budget.
+
+    >>> from mofinopt import objective, risk
+    >>> objective.MinimizeGini()
+    MinimizeGini()
+    >>> model = risk.ScenarioRiskModel([[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02], [0.04, 0.01]])
+    >>> round(model.gini([0.5, 0.5]), 4)  # what it minimises, here for equal weights
+    0.0175
     """
 
     def _maximizes(self) -> bool:
@@ -617,6 +787,16 @@ class MaximizeGrowth(Objective):
     ``constraint.Cash``; the weights come out non-negative. With ``"linf"`` the worst
     case shifts every log return down by ``radius``, so the portfolio is the nominal
     one and the growth ``radius`` lower; ``"l1"`` and ``"l2"`` diversify.
+
+    >>> from mofinopt import objective
+    >>> objective.MaximizeGrowth()
+    MaximizeGrowth(radius=0.0, norm='l1')
+    >>> objective.MaximizeGrowth(radius=0.001, norm="l2")
+    MaximizeGrowth(radius=0.001, norm='l2')
+    >>> objective.MaximizeGrowth(radius=-0.001)
+    Traceback (most recent call last):
+        ...
+    ValueError: MaximizeGrowth: radius must be finite and non-negative, got -0.001
     """
 
     radius: float = 0.0
@@ -652,6 +832,14 @@ class MinimizeEntropicRisk(Objective):
     scenario. It weighs the mean and the tails together (about ``-mean + risk_aversion
     * variance / 2`` for small risk), so it needs no ``Mean*`` variant; pair it with a
     budget. Penalties added with ``+`` are in units of return.
+
+    >>> from mofinopt import objective
+    >>> objective.MinimizeEntropicRisk(risk_aversion=2.0)
+    MinimizeEntropicRisk(risk_aversion=2.0)
+    >>> objective.MinimizeEntropicRisk(risk_aversion=0)
+    Traceback (most recent call last):
+        ...
+    ValueError: MinimizeEntropicRisk: risk_aversion must be positive and finite, got 0
     """
 
     risk_aversion: float = 1.0

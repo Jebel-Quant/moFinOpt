@@ -56,8 +56,8 @@ class RobustFactorRiskModel(RiskModel):
     Args:
         exposures: Nominal loadings ``beta0``, an ``n x k`` array (assets x factors).
         factor_covariance: Nominal factor covariance ``Q0`` (``k x k``), symmetric PSD.
-        specific_variance: The upper ends of the specific variances (one per asset,
-            >= 0): a mapping from asset to variance, or an array in asset order.
+        specific_variance: The upper ends of the specific variances (non-negative,
+            one per asset): a mapping from asset to variance, or an array in asset order.
         exposure_radius: ``rho``, how far each asset's loadings may stray from
             ``beta0`` in the ``G``-norm: one number for every asset, a mapping, or an
             array; ``0`` means the loadings are known.

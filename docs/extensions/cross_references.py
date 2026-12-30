@@ -33,25 +33,38 @@ def topics_by_name(text: str) -> dict[str, list[str]]:
     return dict(found)
 
 
+def resolved(item: griffe.Object | griffe.Alias) -> griffe.Object:
+    """The object itself where ``item`` is an import of it."""
+    return item.final_target if item.is_alias else item
+
+
+def public_members(item: griffe.Object) -> dict[str, griffe.Object]:
+    """The public members of a class by name, inherited ones included; none for a function."""
+    members = {**item.inherited_members, **item.members} if item.is_class else {}
+    return {name: resolved(member) for name, member in members.items() if not name.startswith("_")}
+
+
 def public_names(package: griffe.Module) -> dict[str, griffe.Object]:
     """The public modules, their exported names and the public members of those, by full public name."""
-    found: dict[str, griffe.Object] = {}
-    for module in (package, *(item for item in package.modules.values() if not item.name.startswith("_"))):
-        found[module.path] = module
-        for name in map(str, module.exports or ()):
-            item = module[name]
-            target = item.final_target if item.is_alias else item
-            if target.is_module:
-                continue
-            path = f"{module.path}.{name}"
-            found[path] = target
-            if target.is_class:
-                members = {**target.inherited_members, **target.members}
-                public = {key: value for key, value in members.items() if not key.startswith("_")}
-                found |= {
-                    f"{path}.{key}": value.final_target if value.is_alias else value for key, value in public.items()
-                }
+    modules = [package, *(item for item in package.modules.values() if not item.name.startswith("_"))]
+    found: dict[str, griffe.Object] = {module.path: module for module in modules}
+    for module in modules:
+        exported = {name: resolved(module[name]) for name in map(str, module.exports or ())}
+        for name, item in exported.items():
+            if not item.is_module:
+                path = f"{module.path}.{name}"
+                found[path] = item
+                found |= {f"{path}.{member}": value for member, value in public_members(item).items()}
     return found
+
+
+def find(name: str, scopes: list[str], public: dict[str, griffe.Object]) -> str | None:
+    """The full public name ``name`` stands for: next to the object, else anywhere if only one thing has it."""
+    for path in (name, *(f"{scope}.{name}" for scope in scopes)):
+        if path in public:
+            return path
+    anywhere = [path for path in public if path.endswith(f".{name}")]
+    return anywhere[0] if len({public[path].path for path in anywhere}) == 1 else None
 
 
 def objects(package: griffe.Module) -> Iterator[griffe.Object]:
@@ -93,15 +106,11 @@ class CrossReferences(griffe.Extension):
 
     @staticmethod
     def _link(match: re.Match[str], scopes: list[str], public: dict[str, griffe.Object]) -> str:
-        """The link for one reference, looked up next to the object, then anywhere if the name is unique."""
+        """The link for one reference, or plain code where the name is not public."""
         short, name, dotted = match.groups()
         if dotted:
             target = f"mofinopt.{dotted}"
             return f"[`{dotted}`][{target}]" if target in public else match[0]
         shown = name.rpartition(".")[2] if short else name
-        near = [f"{scope}.{name}" for scope in scopes]
-        anywhere = [path for path in public if path.endswith(f".{name}")]
-        if len({public[path].path for path in anywhere}) > 1:
-            anywhere = []
-        target = next((path for path in [name, *near, *anywhere] if path in public), None)
+        target = find(name, scopes, public)
         return f"[`{shown}`][{target}]" if target else f"`{shown}`"

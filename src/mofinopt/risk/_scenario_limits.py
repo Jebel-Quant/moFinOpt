@@ -212,8 +212,7 @@ class _MaxLowerPartialMoment(_MaxVolatility):
         if not (limit > 0 and np.isfinite(limit)):
             msg = "max_lower_partial_moment: limit must be positive and finite"
             raise ValueError(msg)
-        self.model = model
-        self.limit = float(limit)
+        super().__init__(model, limit)
         self.target = _target("max_lower_partial_moment", target)
 
     def __repr__(self) -> str:

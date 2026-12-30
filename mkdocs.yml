@@ -20,12 +20,17 @@ plugins:
         python:
           options:
             docstring_style: google
-            show_source: true
+            docstring_section_style: list
+            filters: ["!^_"]
+            merge_init_into_class: true
+            separate_signature: true
             show_root_heading: true
-            show_symbol_type_heading: true
-            show_symbol_type_toc: true
+            show_root_full_path: false
+            show_bases: false
+            show_source: false
             extensions:
               - docs/extensions/doctest_fences.py
+              - docs/extensions/cross_references.py
 
 nav:
   - Home: index.md
@@ -33,7 +38,20 @@ nav:
   - Examples: examples.md
   - MOSEK guide: guide.md
   - Comparison: comparison.md
-  - API reference: api.md
+  - API reference:
+      - Overview: api/index.md
+      - Conventions: api/conventions.md
+      - Grouped by topic: api/topics.md
+      - Optimiser: api/optimizer.md
+      - Objectives: api/objective.md
+      - Constraints: api/constraint.md
+      - Multi-period planning: api/multiperiod.md
+      - Risk models: api/risk.md
+      - Scenario risk model: api/scenario-risk.md
+      - Estimating risk and return: api/estimate.md
+      - Uncertainty sets: api/uncertainty.md
+      - Errors: api/errors.md
+      - Cone-level functions: api/cone-level.md
   - Logging: logging.md
   - Using MOSEK with an LLM: llm.md
   - Books (PDF):

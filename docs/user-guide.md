@@ -1,7 +1,7 @@
 # User guide
 
 What moFinOpt offers, one namespace at a time, and how to read what it returns. For
-every signature and argument, see the [API reference](api.md). The README's
+every signature and argument, see the [API reference](api/index.md). The README's
 [quick start](index.md#quick-start) shows the basic pattern: a risk model, an
 objective and a list of constraints go into `optimize`.
 

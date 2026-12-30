@@ -6,3 +6,8 @@
 .md-typeset .doc-label code {
   color: var(--md-default-fg-color);
 }
+
+/* Show a long signature on several lines instead of behind a scroll bar. */
+.md-typeset .doc-signature code {
+  white-space: pre-wrap;
+}

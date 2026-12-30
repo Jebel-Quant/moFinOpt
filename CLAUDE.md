@@ -32,7 +32,7 @@ src/mofinopt/      # the package (src layout)
                   #   + _DeviationMeasures (_scenario_deviation: semi-deviation, LPM, Gini, MAD, alpha-shortfall, Huber, tracking)
                   #   + _DrawdownMeasures (_scenario_drawdown), all on _ScenarioCore (_scenario_core: data, covariance); a new
                   #   measure goes into one of these, average_cvar / max_average_cvar (several models) stay in _scenario.
-                  #   docs/api.md sets inherited_members for mofinopt.risk, else the API page would lose these methods;
+                  #   docs/api/risk.md and scenario-risk.md set inherited_members, else the API pages would lose these methods;
                   #   docs/extensions/doctest_fences.py (griffe, set in mkdocs.yml) puts docstring examples into code blocks there
                   #   high-level API: RiskModel ABC (covariance, volatility, risk_contributions),
                   #   SampleCovariance, FactorRiskModel; risk limits are methods
@@ -334,11 +334,13 @@ This repo follows `jebel-quant/rhiza` (pinned in `.rhiza/template.yml`, profile 
 - Tests live under `tests/`, named `test_*.py`. `pytest.ini` is strict (`--strict-markers --strict-config`) and needs pytest ≥ 9.1. Register custom markers in `tests/conftest.py` (`pytest_configure`), not in `pytest.ini`.
 - Every public module, class and function needs a docstring, because interrogate gates docstring coverage.
 - What `/rhiza:quality` judges and a test can check is a test (helpers in `tests/source_tree.py`). Fix the code, not the limit; raising one needs a reason in the PR.
-  - `test_quality_limits.py`: a `>>>` example on every public name and method (exceptions: `WITHOUT_EXAMPLE`, only ever shortened), no runtime import cycles, complexity <= 10, size (docstrings not counted), suppressions such as `noqa`, no TODOs, and the API page showing methods inherited from private bases.
+  - `test_quality_limits.py`: a `>>>` example on every public name and method (exceptions: `WITHOUT_EXAMPLE`, only ever shortened), no runtime import cycles, complexity <= 10, size (docstrings not counted), suppressions such as `noqa`, no TODOs, and the API pages showing methods inherited from private bases.
   - `test_module_layers.py`: `LAYERS` orders the parts of the package; imports only point down. A new module gets a place there and in this file.
   - `test_public_api.py`: names, parameters and defaults as recorded in `tests/public_api.txt`; after an intended change run `uv run python tests/test_public_api.py`.
   - `test_quality_docs.py`: the guides mention every public name, relative links and the site menu lead to files, dependencies have lower bounds.
+  - `test_api_reference.py`: every public name is on a page in `docs/api` and has a topic; all links there work.
   - `test_quality_tests.py`: every test checks something, and none is skipped (the license fixture aside).
+- The API reference (`docs/api/`) follows MOSEK's: conventions, names grouped by topic, one page per module. A new public name goes into `TOPICS` in `docs/extensions/topics.py`; then run `uv run python docs/extensions/topics.py`, which writes `docs/api/topics.md` (also after changing a docstring's first line). `docs/extensions/cross_references.py` turns ``:meth:`x` `` and ``` ``module.Name`` ``` in docstrings into links.
 - Give every dependency a lower bound (`uv add <pkg>` writes one).
 - Notebooks declare every package they import in their PEP 723 header, including numpy and pandas. Otherwise `marimo export --sandbox` tries to add them itself and fails. marimo, plotly and cvxcla are declared only there, not in `pyproject.toml` (deptry ignores them), so `make marimo-validate` fails; `make notebooks` (local.mk) runs every notebook from its header instead, as CI does.
 - README code examples are ```` ```pycon ```` doctests with `>>>` prompts, since `make docs-examples` checks them.

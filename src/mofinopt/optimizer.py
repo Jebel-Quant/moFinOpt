@@ -294,6 +294,16 @@ def optimize(
 ) -> PortfolioResult:
     """Find the optimal portfolio for ``objective`` under ``constraints``.
 
+    >>> from mofinopt import constraint, objective, optimize, risk
+    >>> model = risk.SampleCovariance([[0.04, 0.01], [0.01, 0.09]], assets=["a", "b"])
+    >>> long_only = [constraint.LongOnly(), constraint.FullyInvested()]
+    >>> goal = objective.MeanVariance({"a": 0.06, "b": 0.10}, risk_aversion=4.0)
+    >>> result = optimize(model, goal, long_only)
+    >>> {asset: round(weight, 2) for asset, weight in result.weights.items()}
+    {'a': 0.64, 'b': 0.36}
+    >>> round(result.volatility, 2)
+    0.18
+
     Args:
         risk_model: A model from :mod:`mofinopt.risk`; it defines the assets.
         objective: An objective from :mod:`mofinopt.objective`.
@@ -362,6 +372,14 @@ def frontier(
     - ``max_volatilities``: each value caps the volatility, as
       ``risk_model.max_volatility(value)`` would; pair it with an objective such as
       ``objective.MaximizeReturn``.
+
+    >>> from mofinopt import constraint, frontier, objective, risk
+    >>> model = risk.SampleCovariance([[0.04, 0.01], [0.01, 0.09]], assets=["a", "b"])
+    >>> long_only = [constraint.LongOnly(), constraint.FullyInvested()]
+    >>> goal = objective.MeanVariance({"a": 0.06, "b": 0.10})
+    >>> results = frontier(model, goal, long_only, risk_aversions=[1.0, 4.0])
+    >>> [round(result.weights["b"], 2) for result in results]
+    [0.64, 0.36]
 
     Args:
         risk_model: A model from :mod:`mofinopt.risk`; it defines the assets.
@@ -450,6 +468,14 @@ def risk_budgeting(
     precision rather than the solver's tolerance. Each contribution ``w_i (Sigma w)_i``
     is positive, also for short positions.
     :meth:`RiskModel.risk_contributions` reports the contributions of the result.
+
+    >>> from mofinopt import risk, risk_budgeting
+    >>> model = risk.SampleCovariance([[0.04, 0.0], [0.0, 0.16]], assets=["a", "b"])
+    >>> result = risk_budgeting(model)
+    >>> {asset: round(weight, 3) for asset, weight in result.weights.items()}
+    {'a': 0.667, 'b': 0.333}
+    >>> {asset: round(part, 3) for asset, part in model.risk_contributions(result.weights).items()}
+    {'a': 0.094, 'b': 0.094}
 
     Args:
         risk_model: A model from :mod:`mofinopt.risk`; it defines the assets.

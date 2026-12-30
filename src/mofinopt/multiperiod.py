@@ -174,6 +174,18 @@ def optimize(
     ``t`` measure ``w_t - w_{t-1}``, so costs couple the periods: without them each
     period is solved as on its own. With one period this is :func:`mofinopt.optimize`.
 
+    Trading costs hold the plan closer to the current holdings; without them ``b``
+    would get 0.36 in both periods:
+
+    >>> from mofinopt import constraint, multiperiod, objective, risk
+    >>> model = risk.SampleCovariance([[0.04, 0.01], [0.01, 0.09]], assets=["a", "b"])
+    >>> long_only = [constraint.LongOnly(), constraint.FullyInvested()]
+    >>> goal = objective.MeanVariance({"a": 0.06, "b": 0.10}, risk_aversion=4.0) - objective.TradingCost(0.02)
+    >>> periods = [multiperiod.Period(model, goal, long_only)] * 2
+    >>> plan = multiperiod.optimize(periods, initial_weights={"a": 1.0, "b": 0.0})
+    >>> [round(period.weights["b"], 2) for period in plan.periods]
+    [0.32, 0.32]
+
     Args:
         periods: The periods, in order; at least one.
         initial_weights: The current holdings, as ``{asset: weight}`` (every asset

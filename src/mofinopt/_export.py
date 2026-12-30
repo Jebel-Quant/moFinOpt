@@ -588,6 +588,16 @@ def to_fusion(
     rescaling. ``constraint.Custom`` and ``objective.Custom`` appear as the Fusion calls
     their functions made.
 
+    >>> from mofinopt import constraint, objective, risk, to_fusion
+    >>> model = risk.SampleCovariance([[0.04, 0.01], [0.01, 0.09]], assets=["a", "b"])
+    >>> long_only = [constraint.LongOnly(), constraint.FullyInvested()]
+    >>> script = to_fusion(model, objective.MinimizeRisk(), long_only)
+    >>> for line in script.splitlines():
+    ...     if "M.constraint(w" in line or "M.objective" in line:
+    ...         print(line.strip())
+    M.constraint(w, Domain.greaterThan(0.0))
+    M.objective(ObjectiveSense.Minimize, volatility)
+
     Args:
         risk_model: A model from :mod:`mofinopt.risk`.
         objective: An objective from :mod:`mofinopt.objective`.

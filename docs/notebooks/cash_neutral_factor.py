@@ -122,7 +122,7 @@ def statistics(result):
 def weights_chart(result):
     """Long and short positions, sorted."""
     w = pd.Series(result.weights).sort_values()
-    colors = np.where(w.to_numpy() >= 0, "#2a9d8f", "#d1495b")
+    colors = np.where(w.to_numpy() >= 0, "#1f7a6f", "#d1495b")
     fig = go.Figure(go.Bar(x=w.index, y=w.to_numpy(), marker_color=colors))
     fig.update_layout(title="Optimal weights (long / short)", yaxis_tickformat=".0%", height=360)
     fig

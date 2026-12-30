@@ -12,15 +12,15 @@ from numpy.typing import NDArray
 
 from mofinopt._constraint import Constraint
 from mofinopt._problem import Vector
-from mofinopt.risk._scenario_checks import _confidence, _evar, _tail_mean
-from mofinopt.risk._scenario_core import _ScenarioCore
-from mofinopt.risk._scenario_limits import _MaxAverageDrawdown, _MaxCDaR, _MaxDrawdown, _MaxEDaR, _MaxUlcerIndex
+from mofinopt.risk._scenario_checks import check_confidence, evar, tail_mean
+from mofinopt.risk._scenario_core import ScenarioCore
+from mofinopt.risk._scenario_limits import MaxAverageDrawdown, MaxCDaR, MaxDrawdown, MaxEDaR, MaxUlcerIndex
 
 if TYPE_CHECKING:
     from mofinopt._problem import Problem
 
 
-class _DrawdownMeasures(_ScenarioCore):
+class DrawdownMeasures(ScenarioCore):
     """The measures built on the gaps between the running maximum of the summed returns and the path."""
 
     def drawdown(self, weights: Vector) -> float:
@@ -51,7 +51,7 @@ class _DrawdownMeasures(_ScenarioCore):
             ...
         ValueError: max_drawdown: limit must be positive
         """
-        return _MaxDrawdown(self, limit)
+        return MaxDrawdown(self, limit)
 
     def _drawdowns(self, weights: Vector) -> NDArray[np.float64]:
         """The drawdown ``max_{j <= k} x_j - x_k`` of each period ``k = 1 .. T`` of the path (``x_0 = 0``)."""
@@ -82,7 +82,7 @@ class _DrawdownMeasures(_ScenarioCore):
             ...
         ValueError: max_average_drawdown: limit must be positive
         """
-        return _MaxAverageDrawdown(self, limit)
+        return MaxAverageDrawdown(self, limit)
 
     def cdar(self, weights: Vector, confidence: float = 0.95) -> float:
         """Conditional drawdown at risk: the mean of the worst ``1 - confidence`` of the periods' drawdowns.
@@ -97,9 +97,9 @@ class _DrawdownMeasures(_ScenarioCore):
         >>> round(model.cdar([1.0, 0.0], confidence=0.5), 4)
         0.035
         """
-        level = _confidence("cdar", confidence)
+        level = check_confidence("cdar", confidence)
         drawdowns = self._drawdowns(weights)
-        return _tail_mean(drawdowns, np.full(drawdowns.size, 1.0 / drawdowns.size), level)
+        return tail_mean(drawdowns, np.full(drawdowns.size, 1.0 / drawdowns.size), level)
 
     def max_cdar(self, limit: float, confidence: float = 0.95) -> Constraint:
         """Constraint: the portfolio's CDaR (see :meth:`cdar`) is at most ``limit``.
@@ -113,7 +113,7 @@ class _DrawdownMeasures(_ScenarioCore):
             ...
         ValueError: max_cdar: confidence must be between 0 and 1, got 90
         """
-        return _MaxCDaR(self, limit, confidence)
+        return MaxCDaR(self, limit, confidence)
 
     def ulcer_index(self, weights: Vector) -> float:
         """Ulcer index: the root mean square of the periods' drawdowns (see :meth:`average_drawdown`).
@@ -137,7 +137,7 @@ class _DrawdownMeasures(_ScenarioCore):
             ...
         ValueError: max_ulcer_index: limit must be positive
         """
-        return _MaxUlcerIndex(self, limit)
+        return MaxUlcerIndex(self, limit)
 
     def edar(self, weights: Vector, confidence: float = 0.95) -> float:
         """Entropic drawdown at risk: the EVaR (see :meth:`evar`) of the periods' drawdowns, each weighted ``1 / T``.
@@ -156,9 +156,9 @@ class _DrawdownMeasures(_ScenarioCore):
         >>> round(model.drawdown({"a": 0.5, "b": 0.5}), 4)
         0.02
         """
-        level = _confidence("edar", confidence)
+        level = check_confidence("edar", confidence)
         drawdowns = self._drawdowns(weights)
-        return _evar(drawdowns, np.full(drawdowns.size, 1.0 / drawdowns.size), level)
+        return evar(drawdowns, np.full(drawdowns.size, 1.0 / drawdowns.size), level)
 
     def max_edar(self, limit: float, confidence: float = 0.95) -> Constraint:
         """Constraint: the portfolio's EDaR (see :meth:`edar`) is at most ``limit``.
@@ -172,7 +172,7 @@ class _DrawdownMeasures(_ScenarioCore):
             ...
         ValueError: max_edar: confidence must be between 0 and 1, got 90
         """
-        return _MaxEDaR(self, limit, confidence)
+        return MaxEDaR(self, limit, confidence)
 
     def _average_drawdown(self, problem: Problem) -> mf.Expression:
         """Upper bound on the mean drawdown, built once."""

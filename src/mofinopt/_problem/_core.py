@@ -326,8 +326,8 @@ class ProblemCore:
         else:
             cash_lower = -np.inf if self.cash_lower is None else self.cash_lower
             cash_upper = np.inf if self.cash_upper is None else self.cash_upper
-        upper = self.budget_total - _sum_of_others(self.position_lower) - cash_lower
-        lower = self.budget_total - _sum_of_others(self.position_upper) - cash_upper
+        upper = self.budget_total - sum_of_others(self.position_lower) - cash_lower
+        lower = self.budget_total - sum_of_others(self.position_upper) - cash_upper
         upper = np.where(np.isnan(upper), np.inf, upper)
         lower = np.where(np.isnan(lower), -np.inf, lower)
         self.declare_bounds(
@@ -602,7 +602,7 @@ class ProblemCore:
         return self.cached(f"dual_norm:{norm}", build)
 
 
-def _sum_of_others(values: NDArray[np.float64]) -> NDArray[np.float64]:
+def sum_of_others(values: NDArray[np.float64]) -> NDArray[np.float64]:
     """``sum_{j != i} values_j`` for each ``i``; ``nan`` where another entry is infinite."""
     finite = np.isfinite(values)
     others_infinite = (~finite).sum() - (~finite)

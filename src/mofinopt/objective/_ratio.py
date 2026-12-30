@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from mofinopt.objective._base import _Ratio
+from mofinopt.objective._base import Ratio
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True, eq=False)
-class MaximizeSharpe(_Ratio):
+class MaximizeSharpe(Ratio):
     """Maximise the Sharpe ratio ``(mu - risk_free)' w / volatility``: the tangency portfolio.
 
     With ``constraint.FullyInvested()`` the excess return ``(mu - risk_free)' w`` is
@@ -78,7 +78,7 @@ class MaximizeSharpe(_Ratio):
 
 
 @dataclass(frozen=True, eq=False)
-class MaximizeDiversification(_Ratio):
+class MaximizeDiversification(Ratio):
     """Maximise the diversification ratio ``w' sigma / volatility(w)``, ``sigma = sqrt(diag Sigma)``.
 
     The most-diversified portfolio (Choueifaty and Coignard 2008): the weighted average
@@ -107,13 +107,13 @@ class MaximizeDiversification(_Ratio):
 
     def _numerator(self, problem: Problem) -> NDArray[np.float64]:
         """The asset volatilities ``sqrt(diag Sigma)``."""
-        return _asset_volatilities(problem.risk_model)
+        return asset_volatilities(problem.risk_model)
 
     def _infeasible_reason(self) -> str:
         """No allowed portfolio has a positive weighted volatility."""
         return "no portfolio that satisfies the constraints has a positive w' sigma, or the constraints are infeasible"
 
 
-def _asset_volatilities(risk_model: RiskModel) -> NDArray[np.float64]:
+def asset_volatilities(risk_model: RiskModel) -> NDArray[np.float64]:
     """``sqrt(diag Sigma)`` of ``risk_model``'s covariance (negative rounding clipped to 0)."""
     return np.sqrt(np.clip(np.diag(risk_model.covariance()), 0.0, None))

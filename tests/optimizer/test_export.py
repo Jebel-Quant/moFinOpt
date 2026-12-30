@@ -24,7 +24,7 @@ import pytest
 
 import mofinopt
 from mofinopt import constraint, objective, risk, uncertainty
-from mofinopt._build import _build
+from mofinopt._build import build
 
 to_fusion = mofinopt.to_fusion
 
@@ -313,7 +313,7 @@ def test_other_threads_are_not_recorded() -> None:
         """Build a different problem, as an ``optimize`` call in another thread would."""
         with mf.Model("other") as model:
             limits = [*BUDGET, constraint.PositionBounds(0.0, 0.777)]
-            _build(model, SAMPLE, objective.MeanVariance(MU, 4.0), limits, None)
+            build(model, SAMPLE, objective.MeanVariance(MU, 4.0), limits, None)
 
     def script(*, busy: bool) -> str:
         """Export a problem, with or without another thread at work half-way through."""
@@ -360,18 +360,18 @@ def test_bad_data_arguments(kwargs: dict[str, Any], match: str) -> None:
 
 def test_floats_and_names_render_as_python() -> None:
     """Infinities and NaN are written as Python expressions; names are made identifiers."""
-    from mofinopt._export_trace import _float, _identifier
+    from mofinopt._export_trace import float_source, identifier
 
-    assert _float(np.inf) == "float('inf')"
-    assert _float(-np.inf) == "-float('inf')"
-    assert _float(np.nan) == "float('nan')"
-    assert _identifier("2nd stage") == "_2nd_stage"
-    assert _identifier("class") == "_class"
+    assert float_source(np.inf) == "float('inf')"
+    assert float_source(-np.inf) == "-float('inf')"
+    assert float_source(np.nan) == "float('nan')"
+    assert identifier("2nd stage") == "_2nd_stage"
+    assert identifier("class") == "_class"
 
 
 def test_comparisons_that_cannot_be_decided_count_as_changed() -> None:
     """A field whose ``==`` raises is shown in comments rather than dropped."""
-    from mofinopt._export import _same
+    from mofinopt._export import same
 
     class Ambiguous:
         """A value whose comparison raises, like a pandas Series against None."""
@@ -382,31 +382,31 @@ def test_comparisons_that_cannot_be_decided_count_as_changed() -> None:
 
         __hash__ = None  # type: ignore[assignment]
 
-    assert not _same(Ambiguous(), None)
-    assert not _same(np.zeros(2), None)
-    assert _same(1.0, 1.0)
+    assert not same(Ambiguous(), None)
+    assert not same(np.zeros(2), None)
+    assert same(1.0, 1.0)
 
 
 def test_tracer_writes_literals_and_refuses_unknown_objects() -> None:
     """Strings, keyword arguments and 1-tuples render as Python; unknown objects are reported."""
-    from mofinopt._export_script import _Renderer
-    from mofinopt._export_trace import _Call, _Seq, _Tracer
+    from mofinopt._export_script import Renderer
+    from mofinopt._export_trace import Call, Seq, Tracer
 
     with mf.Model() as model:
-        tracer = _Tracer(model, {}, frozenset())
+        tracer = Tracer(model, {}, frozenset())
         assert tracer.node("x") == "'x'"
         assert tracer.node(None) == "None"
-        assert _Renderer(tracer).text(_Seq(("1",), "()")) == "(1,)"
-        assert _Renderer(tracer).text(_Call("f", (_Call("k=", ("2",)),))) == "f(k=2)"
+        assert Renderer(tracer).text(Seq(("1",), "()")) == "(1,)"
+        assert Renderer(tracer).text(Call("f", (Call("k=", ("2",)),))) == "f(k=2)"
         assert tracer.node(object()) == "<object>"
         assert tracer.unrendered == ["object"]
 
 
 def test_unrenderable_arguments_raise(monkeypatch: pytest.MonkeyPatch) -> None:
     """A script with an argument the exporter cannot write is refused, not returned broken."""
-    from mofinopt._export_trace import _Tracer
+    from mofinopt._export_trace import Tracer
 
-    original = _Tracer.node
+    original = Tracer.node
 
     def node(self: Any, value: Any) -> Any:
         """Pretend the turnover limit is an object the exporter cannot write."""
@@ -415,18 +415,18 @@ def test_unrenderable_arguments_raise(monkeypatch: pytest.MonkeyPatch) -> None:
             return "<Opaque>"
         return original(self, value)
 
-    monkeypatch.setattr(_Tracer, "node", node)
+    monkeypatch.setattr(Tracer, "node", node)
     with pytest.raises(NotImplementedError, match="Opaque"):
         to_fusion(SAMPLE, objective.MeanVariance(MU, 4.0), [*BUDGET, constraint.MaxTurnover(0.3)], initial_weights=X0)
 
 
 def test_nested_fusion_calls_record_only_the_outer_one() -> None:
     """A Fusion call made while another is being traced (Fusion's own internals) is not recorded."""
-    from mofinopt._export_trace import _Tracer, _tracing
+    from mofinopt._export_trace import Tracer, tracing
 
     with mf.Model() as model:
-        tracer = _Tracer(model, {}, frozenset())
-        with _tracing(tracer):
+        tracer = Tracer(model, {}, frozenset())
+        with tracing(tracer):
             x = model.variable(2)
             tracer.depth += 1
             mf.Expr.sum(x)  # as if called from inside Fusion
@@ -436,7 +436,7 @@ def test_nested_fusion_calls_record_only_the_outer_one() -> None:
 
 def test_equal_arrays_are_named_once() -> None:
     """Two input fields holding the same values give one array name."""
-    from mofinopt._export import _arrays_of
+    from mofinopt._export import arrays_of
 
     @dataclass(frozen=True)
     class Pair:
@@ -445,5 +445,5 @@ def test_equal_arrays_are_named_once() -> None:
         first: np.ndarray
         second: np.ndarray
 
-    found = _arrays_of([Pair(MU, MU.copy())], SAMPLE.assets)
+    found = arrays_of([Pair(MU, MU.copy())], SAMPLE.assets)
     assert list(found) == ["first"]

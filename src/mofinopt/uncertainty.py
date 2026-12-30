@@ -29,7 +29,7 @@ from __future__ import annotations
 import math
 from abc import ABC, abstractmethod
 from collections.abc import Hashable, Iterable
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
 import mosek.fusion as mf
@@ -262,26 +262,3 @@ def _resampled_means(x: NDArray[np.float64], bootstrap: int, seed: int | None) -
         raise ValueError(msg)
     rows = np.random.default_rng(seed).integers(0, x.shape[0], size=(bootstrap, x.shape[0]))
     return x[rows].mean(axis=1)
-
-
-def _check_uncertainty(who: str, value: object) -> None:
-    """Require ``value`` to be ``None`` or an uncertainty set from this module."""
-    if value is not None and not isinstance(value, UncertaintySet):
-        msg = f"{who}: uncertainty must be a set from mofinopt.uncertainty (or None), got {type(value).__name__}"
-        raise TypeError(msg)
-
-
-def _worst_case_return(problem: Problem, mu: NDArray[np.float64], uncertainty: UncertaintySet | None) -> mf.Expression:
-    """``mu' w`` (plus the cash return), less the worst-case shortfall if there is an uncertainty set."""
-    nominal = problem.expected_return(mu)
-    return nominal if uncertainty is None else mf.Expr.sub(nominal, uncertainty._shortfall(problem))
-
-
-def _repr(self: object) -> str:
-    """Dataclass-style repr that leaves out ``uncertainty=None``, so nominal objectives print as before."""
-    shown = [
-        f"{f.name}={getattr(self, f.name)!r}"
-        for f in fields(cast("Any", self))
-        if f.repr and not (f.name == "uncertainty" and getattr(self, f.name) is None)
-    ]
-    return f"{type(self).__name__}({', '.join(shown)})"

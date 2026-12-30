@@ -12,24 +12,24 @@ from numpy.typing import NDArray
 
 from mofinopt._constraint import Constraint
 from mofinopt._problem import Vector
-from mofinopt.risk._scenario_checks import _alpha, _target, _threshold
-from mofinopt.risk._scenario_core import _ScenarioCore
+from mofinopt.risk._scenario_checks import check_alpha, check_target, check_threshold
+from mofinopt.risk._scenario_core import ScenarioCore
 from mofinopt.risk._scenario_limits import (
-    _MaxAbsoluteTrackingError,
-    _MaxAlphaShortfall,
-    _MaxDownsideTrackingError,
-    _MaxGini,
-    _MaxHuber,
-    _MaxLowerPartialMoment,
-    _MaxMAD,
-    _MaxSemiDeviation,
+    MaxAbsoluteTrackingError,
+    MaxAlphaShortfall,
+    MaxDownsideTrackingError,
+    MaxGini,
+    MaxHuber,
+    MaxLowerPartialMoment,
+    MaxMAD,
+    MaxSemiDeviation,
 )
 
 if TYPE_CHECKING:
     from mofinopt._problem import Problem
 
 
-class _DeviationMeasures(_ScenarioCore):
+class DeviationMeasures(ScenarioCore):
     """The measures of how far returns stray from a reference, on both sides or below it only."""
 
     def semi_deviation(self, weights: Vector, target: float | None = None) -> float:
@@ -48,7 +48,7 @@ class _DeviationMeasures(_ScenarioCore):
         >>> round(model.semi_deviation({"a": 0.5, "b": 0.5}, target=0.0), 4)
         0.0079
         """
-        tau = _target("semi_deviation", target)
+        tau = check_target("semi_deviation", target)
         returns = self._scenarios @ self._weights(weights)
         reference = self._probabilities @ returns if tau is None else tau
         shortfall = np.maximum(reference - returns, 0.0)
@@ -66,7 +66,7 @@ class _DeviationMeasures(_ScenarioCore):
             ...
         ValueError: max_semi_deviation: limit must be positive and finite
         """
-        return _MaxSemiDeviation(self, limit, target)
+        return MaxSemiDeviation(self, limit, target)
 
     def lower_partial_moment(self, weights: Vector, target: float | None = None) -> float:
         """First lower partial moment ``sum_s p_s max(tau - r_s' w, 0)`` (Cookbook, section 8.1.2).
@@ -80,7 +80,7 @@ class _DeviationMeasures(_ScenarioCore):
         >>> round(model.lower_partial_moment([0.5, 0.5], target=0.0), 4)
         0.0067
         """
-        tau = _target("lower_partial_moment", target)
+        tau = check_target("lower_partial_moment", target)
         returns = self._scenarios @ self._weights(weights)
         reference = self._probabilities @ returns if tau is None else tau
         return float(self._probabilities @ np.maximum(reference - returns, 0.0))
@@ -97,7 +97,7 @@ class _DeviationMeasures(_ScenarioCore):
             ...
         ValueError: max_lower_partial_moment: limit must be positive and finite
         """
-        return _MaxLowerPartialMoment(self, limit, target)
+        return MaxLowerPartialMoment(self, limit, target)
 
     def gini(self, weights: Vector) -> float:
         """Gini mean difference ``sum_{s,k} p_s p_k |r_s' w - r_k' w|``: the expected gap between two draws.
@@ -134,7 +134,7 @@ class _DeviationMeasures(_ScenarioCore):
         ValueError: max_gini: limit must be positive and finite
         """
         self._check_equally_likely("max_gini")
-        return _MaxGini(self, limit)
+        return MaxGini(self, limit)
 
     def _lower_partial_moment(self, problem: Problem, target: float | None) -> mf.Expression:
         """Upper bound on the expected shortfall below ``target``, built once per target."""
@@ -187,7 +187,7 @@ class _DeviationMeasures(_ScenarioCore):
             ...
         ValueError: max_mad: limit must be positive
         """
-        return _MaxMAD(self, limit)
+        return MaxMAD(self, limit)
 
     def _mad(self, problem: Problem) -> mf.Expression:
         """Upper bound on the mean absolute deviation, built once."""
@@ -208,7 +208,7 @@ class _DeviationMeasures(_ScenarioCore):
         >>> round(model.alpha_shortfall({"a": 0.5, "b": 0.5}, alpha=0.25), 4)
         0.005
         """
-        level = _alpha("alpha_shortfall", alpha)
+        level = check_alpha("alpha_shortfall", alpha)
         y = self._portfolio_returns(weights)
         order = np.argsort(y, kind="stable")
         y, p = y[order], self._probabilities[order]
@@ -229,7 +229,7 @@ class _DeviationMeasures(_ScenarioCore):
             ...
         ValueError: max_alpha_shortfall: alpha must be between 0 and 1, got 10
         """
-        return _MaxAlphaShortfall(self, limit, alpha)
+        return MaxAlphaShortfall(self, limit, alpha)
 
     def _alpha_shortfall(self, problem: Problem, alpha: float) -> mf.Expression:
         """Upper bound on the alpha-shortfall at ``alpha`` (cookbook eq. 8.4), built once per level."""
@@ -254,7 +254,7 @@ class _DeviationMeasures(_ScenarioCore):
         >>> round(1e4 * model.variance({"a": 0.5, "b": 0.5}), 2)
         2.5
         """
-        c = _threshold("huber", threshold)
+        c = check_threshold("huber", threshold)
         y = self._portfolio_returns(weights)
         p = self._probabilities
         # The objective is convex and differentiable in q; its derivative,
@@ -281,7 +281,7 @@ class _DeviationMeasures(_ScenarioCore):
             ...
         ValueError: max_huber: threshold must be positive and finite, got 0
         """
-        return _MaxHuber(self, limit, threshold)
+        return MaxHuber(self, limit, threshold)
 
     def _huber(self, problem: Problem, threshold: float) -> mf.Expression:
         """Upper bound on the Huber risk at ``threshold`` (cookbook eq. 8.8), built once per threshold."""
@@ -313,7 +313,7 @@ class _DeviationMeasures(_ScenarioCore):
             ...
         ValueError: max_absolute_tracking_error: limit must be positive
         """
-        return _MaxAbsoluteTrackingError(self, benchmark_weights, limit)
+        return MaxAbsoluteTrackingError(self, benchmark_weights, limit)
 
     def downside_tracking_error(self, weights: Vector, benchmark_weights: Vector) -> float:
         """Expected shortfall below the benchmark ``sum_s p_s max(-r_s' (w - w_bm), 0)`` (Cookbook, section 7.4.3).
@@ -343,7 +343,7 @@ class _DeviationMeasures(_ScenarioCore):
             ...
         ValueError: max_downside_tracking_error: limit must be positive
         """
-        return _MaxDownsideTrackingError(self, benchmark_weights, limit)
+        return MaxDownsideTrackingError(self, benchmark_weights, limit)
 
     def _absolute_tracking_error(self, problem: Problem, benchmark: NDArray[np.float64]) -> mf.Expression:
         """Upper bound on the mean absolute active return, built once per benchmark."""

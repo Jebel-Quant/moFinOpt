@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """What a scenario-tree plan optimises and what limits it: functions of terminal wealth (#189).
 
-They add their rows to a :class:`_TreeBuild`, the model that
+They add their rows to a :class:`TreeBuild`, the model that
 :mod:`mofinopt._tree_solve` builds. Users reach them through :mod:`mofinopt.multiperiod`.
 """
 
@@ -20,7 +20,7 @@ from mofinopt._tree import ScenarioTree
 
 
 @dataclass
-class _TreeBuild:
+class TreeBuild:
     """The model under construction: one Problem per decision node, and the terminal wealth."""
 
     tree: ScenarioTree
@@ -59,7 +59,7 @@ class TreeObjective(ABC):
         """True if the expression is maximised."""
 
     @abstractmethod
-    def _expression(self, build: _TreeBuild) -> mf.Expression:
+    def _expression(self, build: TreeBuild) -> mf.Expression:
         """The scalar Fusion expression to optimise."""
 
 
@@ -74,11 +74,11 @@ class TreeLimit(ABC):
     """
 
     @abstractmethod
-    def _apply(self, build: _TreeBuild) -> None:
+    def _apply(self, build: TreeBuild) -> None:
         """Add the limit's rows."""
 
 
-def _confidence(value: float, who: str) -> float:
+def check_confidence(value: float, who: str) -> float:
     """Return ``value`` if it is a confidence level in (0, 1), else raise."""
     if not 0.0 < value < 1.0:
         msg = f"{who}: confidence must be in (0, 1), got {value!r}"
@@ -103,7 +103,7 @@ class ExpectedWealth(TreeObjective):
         """Maximised."""
         return True
 
-    def _expression(self, build: _TreeBuild) -> mf.Expression:
+    def _expression(self, build: TreeBuild) -> mf.Expression:
         """``pi' W``."""
         return mf.Expr.dot(build.leaf_probabilities, build.terminal)
 
@@ -133,13 +133,13 @@ class MeanCVaR(TreeObjective):
         if not (np.isfinite(self.risk_aversion) and self.risk_aversion >= 0):
             msg = f"multiperiod.MeanCVaR: risk_aversion must be finite and >= 0, got {self.risk_aversion!r}"
             raise ValueError(msg)
-        _confidence(self.confidence, "multiperiod.MeanCVaR")
+        check_confidence(self.confidence, "multiperiod.MeanCVaR")
 
     def _maximizes(self) -> bool:
         """Maximised."""
         return True
 
-    def _expression(self, build: _TreeBuild) -> mf.Expression:
+    def _expression(self, build: TreeBuild) -> mf.Expression:
         """``pi' W - delta * CVaR(W_0 - W)``."""
         mean = mf.Expr.dot(build.leaf_probabilities, build.terminal)
         return mf.Expr.sub(mean, mf.Expr.mul(float(self.risk_aversion), build.cvar(self.confidence)))
@@ -160,13 +160,13 @@ class MinimizeCVaR(TreeObjective):
 
     def __post_init__(self) -> None:
         """Check the confidence level."""
-        _confidence(self.confidence, "multiperiod.MinimizeCVaR")
+        check_confidence(self.confidence, "multiperiod.MinimizeCVaR")
 
     def _maximizes(self) -> bool:
         """Minimised."""
         return False
 
-    def _expression(self, build: _TreeBuild) -> mf.Expression:
+    def _expression(self, build: TreeBuild) -> mf.Expression:
         """``CVaR(W_0 - W)``."""
         return build.cvar(self.confidence)
 
@@ -192,7 +192,7 @@ class ExpectedLogWealth(TreeObjective):
         """Maximised."""
         return True
 
-    def _expression(self, build: _TreeBuild) -> mf.Expression:
+    def _expression(self, build: TreeBuild) -> mf.Expression:
         """``pi' log W`` over the leaves of positive probability."""
         keep = np.flatnonzero(build.leaf_probabilities > 0).astype(np.int32)
         return build.root.expected_log(build.terminal.pick(keep), build.leaf_probabilities[keep])
@@ -219,9 +219,9 @@ class MaxCVaR(TreeLimit):
         if not np.isfinite(self.limit):
             msg = f"multiperiod.MaxCVaR: limit must be finite, got {self.limit!r}"
             raise ValueError(msg)
-        _confidence(self.confidence, "multiperiod.MaxCVaR")
+        check_confidence(self.confidence, "multiperiod.MaxCVaR")
 
-    def _apply(self, build: _TreeBuild) -> None:
+    def _apply(self, build: TreeBuild) -> None:
         """``CVaR(W_0 - W) <= limit``."""
         build.root.limit(build.cvar(self.confidence), mf.Domain.lessThan(float(self.limit)), "upper")
 
@@ -247,6 +247,6 @@ class MinWealth(TreeLimit):
             msg = f"multiperiod.MinWealth: floor must be finite, got {self.floor!r}"
             raise ValueError(msg)
 
-    def _apply(self, build: _TreeBuild) -> None:
+    def _apply(self, build: TreeBuild) -> None:
         """``W_l >= floor`` for every leaf."""
         build.root.limit(build.terminal, mf.Domain.greaterThan(float(self.floor)), "lower", labels=build.tree.leaves)

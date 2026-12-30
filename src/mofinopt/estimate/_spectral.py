@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
 
 #: The shrinkage targets ``ledoit_wolf`` accepts.
-from mofinopt.estimate._covariance import _returns, _sample
+from mofinopt.estimate._covariance import returns_table, sample_covariance
 
 #: Iteration cap of the alternating projections in :func:`nearest_psd` (correlation mode).
 _MAX_ITERATIONS = 10_000
@@ -211,19 +211,19 @@ def nonlinear_shrinkage(returns: ArrayLike, assets: Iterable[Hashable] | None = 
             kernel needs ``T - 1 >= 12``).
 
     """
-    x, names = _returns(returns, assets)
+    x, names = returns_table(returns, assets)
     t = x.shape[0] - 1
     if t < _MIN_DEGREES_OF_FREEDOM:
         msg = f"nonlinear_shrinkage: needs at least {_MIN_DEGREES_OF_FREEDOM + 1} periods, got {x.shape[0]}"
         raise ValueError(msg)
-    s = _sample(x, ddof=1)
+    s = sample_covariance(x, ddof=1)
     eigenvalues, eigenvectors = np.linalg.eigh(s)  # ascending
     shrunk = _analytical_shrinkage(eigenvalues, x.shape[1], t)
     estimate = (eigenvectors * shrunk) @ eigenvectors.T
     return SampleCovariance((estimate + estimate.T) / 2, assets=names)
 
 
-def _clip_eigenvalues(correlation: NDArray[np.float64], edge: float) -> NDArray[np.float64]:
+def clip_eigenvalues(correlation: NDArray[np.float64], edge: float) -> NDArray[np.float64]:
     """Replace the eigenvalues of ``correlation`` below ``edge`` by their average.
 
     The eigenvectors and the trace stay as they are; the replaced eigenvalues rise to
@@ -264,15 +264,15 @@ def denoise(returns: ArrayLike, assets: Iterable[Hashable] | None = None) -> Sam
         ValueError: As :func:`sample`, or if an asset has zero sample variance.
 
     """
-    x, names = _returns(returns, assets)
-    s = _sample(x, ddof=1)
+    x, names = returns_table(returns, assets)
+    s = sample_covariance(x, ddof=1)
     volatility = np.sqrt(np.diag(s))
     if np.any(volatility == 0.0):
         msg = "denoise: every asset needs a positive sample variance"
         raise ValueError(msg)
     correlation = s / np.outer(volatility, volatility)
     t, n = x.shape
-    cleaned = _clip_eigenvalues(correlation, (1.0 + np.sqrt(n / t)) ** 2)
+    cleaned = clip_eigenvalues(correlation, (1.0 + np.sqrt(n / t)) ** 2)
     if cleaned is correlation:
         return SampleCovariance(s, assets=names)
     scale = np.sqrt(np.diag(cleaned))
@@ -398,12 +398,12 @@ def condition_regularized(
             at least 1, or if every sample variance is zero.
 
     """
-    x, names = _returns(returns, assets)
+    x, names = returns_table(returns, assets)
     kappa = float(max_condition)
     if not np.isfinite(kappa) or kappa < 1.0:
         msg = f"condition_regularized: max_condition must be finite and at least 1, got {max_condition!r}"
         raise ValueError(msg)
-    s = _sample(x, ddof=1)
+    s = sample_covariance(x, ddof=1)
     eigenvalues, eigenvectors = np.linalg.eigh(s)  # ascending
     eigenvalues = np.clip(eigenvalues, 0.0, None)  # round-off can make a zero eigenvalue negative
     if eigenvalues[-1] <= 0.0:
@@ -419,7 +419,7 @@ def condition_regularized(
 
 def _correlation(x: NDArray[np.float64], who: str) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     """The sample volatilities (``ddof=1``) and correlation of ``x``; every asset must vary."""
-    s = _sample(x, ddof=1)
+    s = sample_covariance(x, ddof=1)
     volatility = np.sqrt(np.diag(s))
     if np.any(volatility == 0.0):
         msg = f"{who}: every asset needs a positive sample variance"
@@ -462,7 +462,7 @@ def detone(returns: ArrayLike, components: int = 1, assets: Iterable[Hashable] |
             ``components`` is not an integer from 0 to ``n - 1``.
 
     """
-    x, names = _returns(returns, assets)
+    x, names = returns_table(returns, assets)
     n = x.shape[1]
     if isinstance(components, bool) or not isinstance(components, int | np.integer) or not 0 <= components < n:
         msg = f"detone: components must be an integer from 0 to n - 1 = {n - 1}, got {components!r}"
@@ -523,7 +523,7 @@ def gerber(returns: ArrayLike, threshold: float = 0.5, assets: Iterable[Hashable
     if isinstance(threshold, bool) or not 0 < threshold < np.inf:
         msg = f"gerber: threshold must be positive and finite, got {threshold!r}"
         raise ValueError(msg)
-    x, names = _returns(returns, assets)
+    x, names = returns_table(returns, assets)
     volatility, _ = _correlation(x, "gerber")
     limit = threshold * x.std(axis=0)
     moves = (x >= limit).astype(np.float64) - (x <= -limit).astype(np.float64)  # +1 up, -1 down, 0 neither

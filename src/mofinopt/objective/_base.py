@@ -95,7 +95,7 @@ class Objective(ABC):
         return self._with_penalty(other)
 
 
-def _check_benchmark(who: str, values: Vector) -> None:
+def check_benchmark(who: str, values: Vector) -> None:
     """Require a non-empty, finite vector of benchmark weights (aligned to the assets when solving)."""
     raw = list(as_dict(values).values()) if is_mapping(values) else values
     array = np.asarray(raw, dtype=np.float64)
@@ -104,7 +104,7 @@ def _check_benchmark(who: str, values: Vector) -> None:
         raise ValueError(msg)
 
 
-class _Ratio(Objective):
+class Ratio(Objective):
     """A ratio ``numerator' w / volatility``, maximised through the substitution ``y = z w``.
 
     ``optimize`` homogenises the problem first (``Problem.homogenise``); the ratio then
@@ -195,7 +195,7 @@ class Penalized(Objective):
         if not self.penalties or not all(isinstance(penalty, Penalty) for penalty in self.penalties):
             msg = "Penalized: penalties must be a non-empty tuple of penalties from mofinopt.objective"
             raise TypeError(msg)
-        if isinstance(self.objective, _Ratio):
+        if isinstance(self.objective, Ratio):
             self.objective._refuse_penalty(self.penalties[0])
         object.__setattr__(self, "expected_returns", self.objective.expected_returns)
 

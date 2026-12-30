@@ -34,13 +34,13 @@ from typing import Any
 import mosek.fusion as mf
 import numpy as np
 
-from mofinopt._build import _build, _check_arguments
+from mofinopt._build import build, check_arguments
 from mofinopt._constraint import Constraint
-from mofinopt._export_script import _script
-from mofinopt._export_trace import _RESERVED, _identifier, _patched, _Tracer, _tracing, _unique
+from mofinopt._export_script import script
+from mofinopt._export_trace import RESERVED, Tracer, identifier, patched, tracing, unique_name
 from mofinopt._problem import Problem, Vector, align
 from mofinopt._problem._core import ProblemCore
-from mofinopt._solver import _SolverOptions
+from mofinopt._solver import SolverOptions
 from mofinopt.objective import Objective
 from mofinopt.risk import RiskModel
 
@@ -74,14 +74,14 @@ def _find(array: np.ndarray, arrays: Iterable[np.ndarray]) -> bool:
     return any(known.shape == array.shape and np.array_equal(known, array) for known in arrays)
 
 
-def _arrays_of(items: Iterable[Any], assets: tuple) -> dict[str, tuple[np.ndarray, str]]:
+def arrays_of(items: Iterable[Any], assets: tuple) -> dict[str, tuple[np.ndarray, str]]:
     """Float arrays held by ``items`` (dataclass fields and attributes) by field name, with their origin."""
     found: dict[str, tuple[np.ndarray, str]] = {}
     for item in items:
         for name, value in _fields(item):
             array = _as_array(value, assets)
             if array is not None and not _find(array, (known for known, _ in found.values())):
-                found[_unique(_identifier(name), set(found) | _RESERVED)] = (array, f"{type(item).__name__}.{name}")
+                found[unique_name(identifier(name), set(found) | RESERVED)] = (array, f"{type(item).__name__}.{name}")
     return found
 
 
@@ -92,7 +92,7 @@ def _describe(item: Any, arrays: Mapping[str, np.ndarray], assets: tuple) -> str
     parts = [
         f"{f.name}={_show(getattr(item, f.name), arrays, assets)}"
         for f in dataclasses.fields(item)
-        if f.repr and (f.default is dataclasses.MISSING or not _same(getattr(item, f.name), f.default))
+        if f.repr and (f.default is dataclasses.MISSING or not same(getattr(item, f.name), f.default))
     ]
     return f"{type(item).__name__}({', '.join(parts)})"
 
@@ -125,7 +125,7 @@ def _show_items(value: list | tuple, arrays: Mapping[str, np.ndarray], assets: t
     return f"({inner}{',' if len(value) == 1 else ''})"
 
 
-def _same(value: Any, default: Any) -> bool:
+def same(value: Any, default: Any) -> bool:
     """``value == default`` without numpy's elementwise comparison."""
     if isinstance(value, np.ndarray) or isinstance(default, np.ndarray):
         return False
@@ -199,22 +199,22 @@ def to_fusion(
         NotImplementedError: If the model holds a Fusion object the exporter cannot write.
 
     """
-    constraints = _check_arguments(risk_model, objective, constraints)
-    options = _SolverOptions(time_limit, mip_gap, False)
+    constraints = check_arguments(risk_model, objective, constraints)
+    options = SolverOptions(time_limit, mip_gap, False)
     named = _checked_data(data, data_module)
     assets = risk_model.assets
     arrays, origins = _named_arrays(named, [objective, *constraints, risk_model], assets)
     with _LOCK, mf.Model("mofinopt") as model:
-        tracer = _Tracer(model, arrays, frozenset(named) if data_module else frozenset())
-        with _commenting(tracer, objective, arrays, assets), _tracing(tracer):
+        tracer = Tracer(model, arrays, frozenset(named) if data_module else frozenset())
+        with _commenting(tracer, objective, arrays, assets), tracing(tracer):
             tracer.comment("weights")
-            problem = _build(model, risk_model, objective, constraints, initial_weights)
+            problem = build(model, risk_model, objective, constraints, initial_weights)
             options.apply(model)
     if tracer.unrendered:
         msg = f"to_fusion cannot write these Fusion objects yet: {sorted(set(tracer.unrendered))}"
         raise NotImplementedError(msg)
     tracer.keep = {tracer.index[id(v)] for v in (problem.weights, problem.scale) if v is not None}
-    return _script(tracer, problem, objective, data_module, origins)
+    return script(tracer, problem, objective, data_module, origins)
 
 
 def _checked_data(data: Mapping[str, Any] | None, data_module: str | None) -> dict[str, np.ndarray]:
@@ -223,7 +223,7 @@ def _checked_data(data: Mapping[str, Any] | None, data_module: str | None) -> di
         _check_data_module(data, data_module)
     named = {name: np.asarray(value, dtype=np.float64) for name, value in (data or {}).items()}
     for name in named:
-        if not _is_name(name) or name in _RESERVED:
+        if not _is_name(name) or name in RESERVED:
             msg = f"data name {name!r} is not usable as a Python variable"
             raise ValueError(msg)
     return named
@@ -250,9 +250,9 @@ def _named_arrays(
     """The user's arrays plus the inputs' own (by field name), and where the latter come from."""
     arrays = dict(named)
     origins: dict[str, str] = {}
-    for name, (value, origin) in _arrays_of(items, assets).items():
+    for name, (value, origin) in arrays_of(items, assets).items():
         if not _find(value, arrays.values()):
-            unique = _unique(name, set(arrays) | _RESERVED)
+            unique = unique_name(name, set(arrays) | RESERVED)
             arrays[unique] = value
             origins[unique] = origin
     return arrays, origins
@@ -260,7 +260,7 @@ def _named_arrays(
 
 @contextlib.contextmanager
 def _commenting(
-    tracer: _Tracer, objective: Objective, arrays: Mapping[str, np.ndarray], assets: tuple
+    tracer: Tracer, objective: Objective, arrays: Mapping[str, np.ndarray], assets: tuple
 ) -> Iterator[None]:
     """Comment each constraint's block (``ProblemCore.owned_by``) and the objective's (its ``_apply``)."""
     original_owned_by = ProblemCore.owned_by
@@ -280,5 +280,5 @@ def _commenting(
             tracer.comment(f"objective: {_describe(self, arrays, assets)}")
         return original_apply(self, problem)
 
-    with _patched(ProblemCore, "owned_by", owned_by), _patched(type(objective), "_apply", apply):
+    with patched(ProblemCore, "owned_by", owned_by), patched(type(objective), "_apply", apply):
         yield

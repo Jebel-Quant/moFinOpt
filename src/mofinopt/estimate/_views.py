@@ -12,7 +12,7 @@ import mosek.fusion as mf
 import numpy as np
 
 from mofinopt._problem import labels, relative_entropy
-from mofinopt._solver import _run
+from mofinopt._solver import run
 from mofinopt.errors import OptimizationError
 from mofinopt.risk import ScenarioRiskModel
 
@@ -271,7 +271,7 @@ def _solve(prior: NDArray[np.float64], rows: NDArray[np.float64], views: Sequenc
         for row, view in zip(rows, views, strict=True):
             model.constraint(mf.Expr.dot(row, q), domains[view.relation](view.value))
         model.objective(mf.ObjectiveSense.Minimize, relative_entropy(model, q, prior))
-        _run(model)
+        run(model)
         if model.getProblemStatus() in _INFEASIBLE:
             return None
         if model.getPrimalSolutionStatus() != mf.SolutionStatus.Optimal:

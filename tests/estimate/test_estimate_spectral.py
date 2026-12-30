@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from mofinopt import estimate, risk
-from mofinopt.estimate._spectral import _clip_eigenvalues
+from mofinopt.estimate._spectral import clip_eigenvalues
 
 
 def _matlab_analytical_shrinkage(x: np.ndarray) -> np.ndarray:
@@ -164,7 +164,7 @@ class TestDenoise:
         correlation = np.corrcoef(x, rowvar=False)
         edge = (1 + math.sqrt(30 / 60)) ** 2
         before, vectors = _eig(correlation)
-        cleaned = _clip_eigenvalues(correlation, edge)
+        cleaned = clip_eigenvalues(correlation, edge)
         after = np.diag(vectors.T @ cleaned @ vectors)
         assert np.trace(cleaned) == pytest.approx(np.trace(correlation), rel=1e-12)
         rotated = vectors.T @ cleaned @ vectors
@@ -195,4 +195,4 @@ class TestDenoise:
     def test_single_eigenvalue_below_the_edge_is_left(self) -> None:
         """Replacing one eigenvalue by its own average changes nothing."""
         correlation = np.array([[1.0, 0.9], [0.9, 1.0]])
-        assert _clip_eigenvalues(correlation, 1.5) is correlation
+        assert clip_eigenvalues(correlation, 1.5) is correlation

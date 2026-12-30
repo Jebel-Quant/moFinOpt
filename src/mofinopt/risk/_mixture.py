@@ -14,9 +14,9 @@ from numpy.typing import ArrayLike, NDArray
 from mofinopt._constraint import Constraint
 from mofinopt._linalg import psd_factor
 from mofinopt._problem import Vector, labelled, labels
-from mofinopt.risk._base import RiskModel, _risk_aversion
-from mofinopt.risk._scenario_checks import _confidence
-from mofinopt.risk._scenario_limits import _MaxEVaR
+from mofinopt.risk._base import RiskModel, check_risk_aversion
+from mofinopt.risk._scenario_checks import check_confidence
+from mofinopt.risk._scenario_limits import MaxEVaR
 
 if TYPE_CHECKING:
     from mofinopt._problem import Problem
@@ -132,7 +132,7 @@ class GaussianMixture(RiskModel):
         >>> round(model.certainty_equivalent({"a": 0.5, "b": 0.5}, risk_aversion=4.0), 4)
         -0.0199
         """
-        d = _risk_aversion("certainty_equivalent", risk_aversion)
+        d = check_risk_aversion("certainty_equivalent", risk_aversion)
         return -self._cgf(self._weights(weights), d) / d
 
     def evar(self, weights: Vector, confidence: float = 0.95) -> float:
@@ -149,7 +149,7 @@ class GaussianMixture(RiskModel):
         >>> round(model.evar({"a": 0.5, "b": 0.5}, confidence=0.9), 3)
         0.296
         """
-        level = _confidence("evar", confidence)
+        level = check_confidence("evar", confidence)
         w = self._weights(weights)
         c = -float(np.log1p(-level))
 
@@ -186,7 +186,7 @@ class GaussianMixture(RiskModel):
             ...
         ValueError: max_evar: confidence must be between 0 and 1, got 90
         """
-        return _MaxEVaR(self, limit, confidence)
+        return MaxEVaR(self, limit, confidence)
 
     def _utility(self, problem: Problem, risk_aversion: float) -> mf.Variable:
         """Upper bound on ``log E[exp(-d R)]``, built once per risk aversion."""

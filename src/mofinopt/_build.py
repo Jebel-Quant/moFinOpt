@@ -9,20 +9,20 @@ from collections.abc import Iterable
 
 import mosek.fusion as mf
 
-from mofinopt._constraint import Constraint, _homogeneous
+from mofinopt._constraint import Constraint, homogeneous
 from mofinopt._logging import fields, model_size
 from mofinopt._logging import optimizer_logger as _log
 from mofinopt._problem import Problem, Vector
 from mofinopt.constraint import Cash
 from mofinopt.objective import Objective
-from mofinopt.objective._base import _Ratio
+from mofinopt.objective._base import Ratio
 from mofinopt.risk import RiskModel
 
 #: The owner of ``frontier``'s swept volatility cap, as shadow prices name it.
 _FRONTIER_CAP = "frontier max_volatility"
 
 
-def _check_arguments(risk_model: object, objective: object, constraints: Iterable[object]) -> list[Constraint]:
+def check_arguments(risk_model: object, objective: object, constraints: Iterable[object]) -> list[Constraint]:
     """Type-check the arguments of :func:`optimize` and :func:`frontier`; return the constraints as a list."""
     if not isinstance(risk_model, RiskModel):
         msg = f"risk_model must be a mofinopt.risk model, got {type(risk_model).__name__}"
@@ -39,7 +39,7 @@ def _check_arguments(risk_model: object, objective: object, constraints: Iterabl
     return checked
 
 
-def _build(
+def build(
     model: mf.Model,
     risk_model: RiskModel,
     objective: Objective,
@@ -50,7 +50,7 @@ def _build(
     """Add the weights, the constraints and the objective to ``model``."""
     problem = Problem(model, risk_model, initial_weights)
     problem.parameters.update(parameters or {})
-    if isinstance(objective, _Ratio):
+    if isinstance(objective, Ratio):
         _homogenise(problem, objective, constraints)
     if "max_volatility" in problem.parameters:
         with problem.owned_by(_FRONTIER_CAP):
@@ -70,19 +70,19 @@ def _build(
     return problem
 
 
-def _homogenise(problem: Problem, objective: _Ratio, constraints: list[Constraint]) -> None:
+def _homogenise(problem: Problem, objective: Ratio, constraints: list[Constraint]) -> None:
     """Prepare ``problem`` for a ratio objective (``MaximizeSharpe``, ``MaximizeDiversification``).
 
     Constraints that don't scale with the portfolio are refused.
 
     See ``Problem.homogenise``: the weights become ``y = z w`` and every constraint must
-    be positively homogeneous apart from its constants (``Constraint._homogeneous``).
+    be positively homogeneous apart from its constants (``Constraint.homogeneous``).
     """
     name = f"objective.{type(objective).__name__}"
     if any(isinstance(item, Cash) for item in constraints):
         msg = f"{name} does not take constraint.Cash: {objective._cash_reason}"
         raise TypeError(msg)
-    refused = [repr(item) for item in constraints if not _homogeneous(item)]
+    refused = [repr(item) for item in constraints if not homogeneous(item)]
     if refused:
         msg = (
             f"{name} cannot use {', '.join(refused)}: its constraints must scale with the "

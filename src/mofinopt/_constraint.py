@@ -47,7 +47,7 @@ class Constraint(ABC):
     #: Whether ``objective.MaximizeSharpe`` can use it: true when the constraint is
     #: positively homogeneous in the weights apart from its constants, which it writes
     #: through ``Problem.constrain`` or ``Problem.cap_norm`` (see ``Problem.homogenise``).
-    #: Each class opts in itself; a subclass does not inherit it (see :func:`_homogeneous`).
+    #: Each class opts in itself; a subclass does not inherit it (see :func:`homogeneous`).
     _homogeneous: ClassVar[bool] = False
 
     @abstractmethod
@@ -55,7 +55,7 @@ class Constraint(ABC):
         """Add this constraint to ``problem``."""
 
 
-def _homogeneous(item: Constraint) -> bool:
+def homogeneous(item: Constraint) -> bool:
     """True if ``item``'s own class declares it homogeneous (see ``Constraint._homogeneous``).
 
     Only the class itself counts, not a parent: a new subclass of a homogeneous

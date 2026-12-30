@@ -10,9 +10,9 @@ from typing import TYPE_CHECKING
 
 import mosek.fusion as mf
 
-from mofinopt.objective._base import Objective, _check_benchmark
+from mofinopt.objective._base import Objective, check_benchmark
 from mofinopt.risk import GaussianMixture, ScenarioRiskModel
-from mofinopt.risk._scenario_checks import _norm, _radius
+from mofinopt.risk._scenario_checks import check_norm, check_radius
 
 if TYPE_CHECKING:
     from mofinopt._problem import Problem, Vector
@@ -70,7 +70,7 @@ class MinimizeAbsoluteTrackingError(Objective):
 
     def __post_init__(self) -> None:
         """Require finite benchmark weights, one per asset."""
-        _check_benchmark("MinimizeAbsoluteTrackingError", self.benchmark_weights)
+        check_benchmark("MinimizeAbsoluteTrackingError", self.benchmark_weights)
 
     def _maximizes(self) -> bool:
         """Tracking error is minimised."""
@@ -106,7 +106,7 @@ class MinimizeDownsideTrackingError(Objective):
 
     def __post_init__(self) -> None:
         """Require finite benchmark weights, one per asset."""
-        _check_benchmark("MinimizeDownsideTrackingError", self.benchmark_weights)
+        check_benchmark("MinimizeDownsideTrackingError", self.benchmark_weights)
 
     def _maximizes(self) -> bool:
         """Tracking error is minimised."""
@@ -483,9 +483,9 @@ class MinimizeRobustCVaR(Objective):
 
     def __post_init__(self) -> None:
         """Require a non-negative radius, a confidence level in (0, 1) and a known norm."""
-        _radius("MinimizeRobustCVaR", self.radius)
+        check_radius("MinimizeRobustCVaR", self.radius)
         _check_confidence("MinimizeRobustCVaR", self.confidence)
-        _norm("MinimizeRobustCVaR", self.norm)
+        check_norm("MinimizeRobustCVaR", self.norm)
 
     def _maximizes(self) -> bool:
         """The worst-case CVaR is minimised."""
@@ -804,8 +804,8 @@ class MaximizeGrowth(Objective):
 
     def __post_init__(self) -> None:
         """Require a non-negative radius and a known norm."""
-        _radius("MaximizeGrowth", self.radius)
-        _norm("MaximizeGrowth", self.norm)
+        check_radius("MaximizeGrowth", self.radius)
+        check_norm("MaximizeGrowth", self.norm)
 
     def _expression(self, problem: Problem) -> mf.Expression:
         """Return the (worst-case) growth bound, which the maximisation makes exact."""

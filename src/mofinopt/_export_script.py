@@ -15,8 +15,8 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from mofinopt._export_trace import _RESERVED, _Call, _float, _identifier, _Ref, _Seq, _Stmt, _Tracer, _unique
-from mofinopt.objective._base import _Ratio
+from mofinopt._export_trace import RESERVED, Call, Ref, Seq, Stmt, Tracer, float_source, identifier, unique_name
+from mofinopt.objective._base import Ratio
 
 if TYPE_CHECKING:
     from mofinopt._problem import Problem
@@ -25,14 +25,14 @@ if TYPE_CHECKING:
 _WIDTH = 100
 
 
-class _Renderer:
+class Renderer:
     """Write a tracer's statements as Python lines."""
 
-    def __init__(self, tracer: _Tracer) -> None:
+    def __init__(self, tracer: Tracer) -> None:
         """Decide which statements to write, and which of them inside their only user."""
         self.statements = tracer.statements
         self.keep = tracer.keep
-        self.taken = set(tracer.arrays) | _RESERVED
+        self.taken = set(tracer.arrays) | RESERVED
         #: The Python name of each named statement, filled by :meth:`lines`.
         self.names: dict[int, str] = {}
         self.live, self.uses = _usage(self.statements)
@@ -54,26 +54,26 @@ class _Renderer:
         """``name = `` for a statement something refers to (or that is kept), else nothing."""
         if not self.uses[index] and index not in self.keep:
             return ""
-        name = _unique(_identifier(self.statements[index].hint), self.taken)
+        name = unique_name(identifier(self.statements[index].hint), self.taken)
         self.names[index] = name
         self.taken.add(name)
         return f"{name} = "
 
     def text(self, node: Any) -> str:
         """``node`` on one line."""
-        if isinstance(node, _Ref):
+        if isinstance(node, Ref):
             return self.text(self.statements[node.index].call) if node.index in self.inline else self.names[node.index]
-        if isinstance(node, _Seq):
+        if isinstance(node, Seq):
             inner = ", ".join(self.text(n) for n in node.items)
             comma = "," if node.brackets == "()" and len(node.items) == 1 else ""
             return f"{node.brackets[0]}{inner}{comma}{node.brackets[1]}"
-        if isinstance(node, _Call):
+        if isinstance(node, Call):
             if _is_keyword(node):
                 return f"{node.head}{self.text(node.args[0])}"
             return f"{self.head(node)}({', '.join(self.text(a) for a in node.args)})"
         return str(node)
 
-    def head(self, node: _Call) -> str:
+    def head(self, node: Call) -> str:
         """The function part of a call: a dotted name, or ``receiver.method``."""
         if isinstance(node.head, str):
             return node.head
@@ -84,11 +84,11 @@ class _Renderer:
         flat = prefix + self.text(node) + suffix
         if len(flat) <= _WIDTH:
             return [flat]
-        if isinstance(node, _Ref) and node.index in self.inline:
+        if isinstance(node, Ref) and node.index in self.inline:
             return self.format(self.statements[node.index].call, prefix, suffix)
-        if isinstance(node, _Call) and not _is_keyword(node):
+        if isinstance(node, Call) and not _is_keyword(node):
             return self.block(f"{self.head(node)}(", node.args, ")", prefix, suffix)
-        if isinstance(node, _Seq) and node.items:
+        if isinstance(node, Seq) and node.items:
             return self.block(node.brackets[0], node.items, node.brackets[1], prefix, suffix)
         return [flat]
 
@@ -101,12 +101,12 @@ class _Renderer:
         return [*lines, f"{margin}{closing}{suffix}"]
 
 
-def _is_keyword(node: _Call) -> bool:
+def _is_keyword(node: Call) -> bool:
     """Whether ``node`` is a keyword argument, recorded as a call of ``name=``."""
     return isinstance(node.head, str) and node.head.endswith("=")
 
 
-def _usage(statements: list[_Stmt]) -> tuple[list[bool], Counter[int]]:
+def _usage(statements: list[Stmt]) -> tuple[list[bool], Counter[int]]:
     """Which statements the script needs, and how often each is referred to by those."""
     live = [s.call is None or not s.pure for s in statements]
     uses: Counter[int] = Counter()
@@ -123,10 +123,10 @@ def _literal(value: np.ndarray) -> str:
     """``np.array([...])`` source that reproduces ``value`` exactly."""
     if value.size and np.all(value == value.flat[0]):
         shape = value.shape[0] if value.ndim == 1 else value.shape
-        return f"np.full({shape}, {_float(value.flat[0])})"
+        return f"np.full({shape}, {float_source(value.flat[0])})"
     if value.ndim == 1:
-        return _wrapped("np.array([", [_float(v) for v in value], "])")
-    rows = [_wrapped("[", [_float(v) for v in row], "]", indent=8) for row in value.reshape(value.shape[0], -1)]
+        return _wrapped("np.array([", [float_source(v) for v in value], "])")
+    rows = [_wrapped("[", [float_source(v) for v in row], "]", indent=8) for row in value.reshape(value.shape[0], -1)]
     reshape = "" if value.ndim == 2 else f".reshape{value.shape}"
     return "np.array(\n    [\n" + "".join(f"        {row},\n" for row in rows) + f"    ]\n){reshape}"
 
@@ -147,15 +147,15 @@ def _wrapped(opening: str, items: list[str], closing: str, indent: int = 0) -> s
     return opening + "\n" + "\n".join(lines) + "\n" + " " * indent + closing
 
 
-def _script(
-    tracer: _Tracer, problem: Problem, objective: Objective, data_module: str | None, origins: Mapping[str, str]
+def script(
+    tracer: Tracer, problem: Problem, objective: Objective, data_module: str | None, origins: Mapping[str, str]
 ) -> str:
     """Assemble the script around the traced model-building lines."""
-    renderer = _Renderer(tracer)
+    renderer = Renderer(tracer)
     body = renderer.lines()
     weights = renderer.names[tracer.index[id(problem.weights)]]
     readback = f"    weights = np.array({weights}.level())"
-    if isinstance(objective, _Ratio) and problem.scale is not None:
+    if isinstance(objective, Ratio) and problem.scale is not None:
         readback += f" / {renderer.names[tracer.index[id(problem.scale)]]}.level()[0]"
     lines = [
         '"""MOSEK Fusion model exported by mofinopt.to_fusion."""',
@@ -174,7 +174,7 @@ def _script(
     return "\n".join(lines)
 
 
-def _import_lines(tracer: _Tracer, body: list[str], data_module: str | None) -> list[str]:
+def _import_lines(tracer: Tracer, body: list[str], data_module: str | None) -> list[str]:
     """The script's imports: numpy, the user's arrays, and the Fusion classes ``body`` uses."""
     imports = sorted(name for name in tracer.used_arrays if name in tracer.imported)
     used = {n for line in body for n in re.findall(r"\b(\w+)\b", line)} | {"Model"}
@@ -185,7 +185,7 @@ def _import_lines(tracer: _Tracer, body: list[str], data_module: str | None) -> 
     return [*lines, f"from mosek.fusion import {', '.join(fusion)}"]
 
 
-def _array_lines(tracer: _Tracer, origins: Mapping[str, str]) -> list[str]:
+def _array_lines(tracer: Tracer, origins: Mapping[str, str]) -> list[str]:
     """The arrays written out, each with the input field it came from, and a blank line if there are any."""
     lines = []
     for name, value in tracer.used_arrays.items():

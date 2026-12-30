@@ -11,15 +11,16 @@ import mosek.fusion as mf
 import numpy as np
 from numpy.typing import NDArray
 
-from mofinopt._build import _build, _check_arguments
+from mofinopt._build import build, check_arguments
 from mofinopt._constraint import Constraint
-from mofinopt._diagnosis import _diagnosis, _rebuilt
+from mofinopt._diagnosis import diagnosis, rebuilt
 from mofinopt._logging import run
+from mofinopt._newton import polish_weights
 from mofinopt._problem import Problem, Vector, align
-from mofinopt._results import Attribution, PortfolioResult, _result
-from mofinopt._solver import _Solution, _solved_weights, _SolverOptions
+from mofinopt._results import Attribution, PortfolioResult, make_result
+from mofinopt._solver import Solution, SolverOptions, solved_weights
 from mofinopt.objective import MeanVariance, Objective, Penalized
-from mofinopt.objective._base import _Ratio
+from mofinopt.objective._base import Ratio
 from mofinopt.risk import RiskModel, RobustFactorRiskModel
 
 __all__ = ["Attribution", "PortfolioResult", "frontier", "optimize", "risk_budgeting"]
@@ -80,15 +81,15 @@ def optimize(
             ``OptimizationError``).
 
     """
-    constraints = _check_arguments(risk_model, objective, constraints)
-    options = _SolverOptions(time_limit, mip_gap, accept_feasible)
+    constraints = check_arguments(risk_model, objective, constraints)
+    options = SolverOptions(time_limit, mip_gap, accept_feasible)
     with run(), mf.Model("mofinopt") as model:
-        problem = _build(model, risk_model, objective, constraints, initial_weights)
+        problem = build(model, risk_model, objective, constraints, initial_weights)
         options.apply(model)
-        check = _rebuilt(risk_model, objective, initial_weights, options)
-        diagnose = _diagnosis(model, [problem], lambda keys: check([problem.applied[i] for _, i in keys]))
-        solution = _solved_weights(model, problem, options=options, diagnose=diagnose)
-        return _result(risk_model, objective, solution, problem)
+        check = rebuilt(risk_model, objective, initial_weights, options)
+        diagnose = diagnosis(model, [problem], lambda keys: check([problem.applied[i] for _, i in keys]))
+        solution = solved_weights(model, problem, options=options, diagnose=diagnose)
+        return make_result(risk_model, objective, solution, problem)
 
 
 def frontier(
@@ -147,11 +148,11 @@ def frontier(
         LicenseError: If MOSEK cannot check out a license.
 
     """
-    constraints = _check_arguments(risk_model, objective, constraints)
-    if isinstance(objective, _Ratio):
+    constraints = check_arguments(risk_model, objective, constraints)
+    if isinstance(objective, Ratio):
         msg = f"frontier does not take objective.{type(objective).__name__}: it has a single optimum; use optimize"
         raise TypeError(msg)
-    options = _SolverOptions(time_limit, mip_gap, accept_feasible)
+    options = SolverOptions(time_limit, mip_gap, accept_feasible)
     name, values = _sweep(risk_aversions, max_volatilities)
     if name == "risk_aversion":
         inner = objective.objective if isinstance(objective, Penalized) else objective
@@ -162,17 +163,17 @@ def frontier(
     with run(), mf.Model("mofinopt") as model:
         parameter = model.parameter(name)
         parameter.setValue(values[0])
-        problem = _build(model, risk_model, objective, constraints, initial_weights, {name: parameter})
+        problem = build(model, risk_model, objective, constraints, initial_weights, {name: parameter})
         options.apply(model)
         results = []
         for value in values:
             parameter.setValue(value)
-            check = _rebuilt(risk_model, objective, initial_weights, options, (name, value))
-            diagnose = _diagnosis(
+            check = rebuilt(risk_model, objective, initial_weights, options, (name, value))
+            diagnose = diagnosis(
                 model, [problem], lambda keys, check=check: check([problem.applied[i] for _, i in keys])
             )
-            solution = _solved_weights(model, problem, f" at {name}={value:g}", options, diagnose)
-            results.append(_result(risk_model, objective, solution, problem))
+            solution = solved_weights(model, problem, f" at {name}={value:g}", options, diagnose)
+            results.append(make_result(risk_model, objective, solution, problem))
         return results
 
 
@@ -280,14 +281,16 @@ def risk_budgeting(
             model.constraint(problem.weights.index(0), mf.Domain.greaterThan(0.0))
         objective = mf.Expr.sub(mf.Expr.mul(0.5 * scale, problem.variance()), mf.Expr.dot(b, logs))
         model.objective("risk_budgeting", mf.ObjectiveSense.Minimize, objective)
-        solution = _solved_weights(model, problem)
+        solution = solved_weights(model, problem)
         w = solution.weights
         if orientation is None:
-            w = _polish(scale * covariance, b, w)
-            return _result(risk_model, None, _Solution(w / w.sum()), problem)
+            w = polish_weights(scale * covariance, b, w)
+            return make_result(risk_model, None, Solution(w / w.sum()), problem)
         s = orientation if isinstance(orientation, np.ndarray) else np.where(w < 0, -1.0, 1.0)
-        w = s * _polish(scale * (s[:, None] * covariance * s[None, :]), b, s * w)
-        return _result(risk_model, None, _Solution(w / np.sum(np.abs(w)), solution.status, solution.mip_gap), problem)
+        w = s * polish_weights(scale * (s[:, None] * covariance * s[None, :]), b, s * w)
+        return make_result(
+            risk_model, None, Solution(w / np.sum(np.abs(w)), solution.status, solution.mip_gap), problem
+        )
 
 
 def _orientation(risk_model: RiskModel, signs: Vector | str | None) -> NDArray[np.float64] | float | None:
@@ -308,26 +311,6 @@ def _orientation(risk_model: RiskModel, signs: Vector | str | None) -> NDArray[n
         msg = "risk_budgeting: every sign must be +1 or -1"
         raise ValueError(msg)
     return s
-
-
-def _polish(
-    covariance: NDArray[np.float64], budgets: NDArray[np.float64], w: NDArray[np.float64]
-) -> NDArray[np.float64]:
-    """Newton steps on ``w' C w / 2 - b' log w`` from the solver's ``w``.
-
-    A relative gap of ``1e-8`` in the objective pins the minimiser down only to about
-    ``1e-4``, the square root, which shows in the risk contributions. The objective is
-    strongly convex and the start is close, so a few full Newton steps reach the exact
-    condition ``w_i (C w)_i = b_i``. A step that would leave ``w > 0`` is not taken.
-    """
-    for _ in range(5):
-        gradient = covariance @ w - budgets / w
-        hessian = covariance + np.diag(budgets / w**2)
-        step = np.linalg.solve(hessian, gradient)
-        if np.any(step >= w):
-            break
-        w = w - step
-    return w
 
 
 def _sweep(risk_aversions: Iterable[float] | None, max_volatilities: Iterable[float] | None) -> tuple[str, list[float]]:

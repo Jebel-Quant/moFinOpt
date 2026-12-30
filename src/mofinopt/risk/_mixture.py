@@ -92,11 +92,25 @@ class GaussianMixture(RiskModel):
         return self._sigma.copy()
 
     def expected_returns(self) -> dict[Hashable, float]:
-        """The mixture's mean return of each asset, ``sum_k p_k mu_k``."""
+        """The mixture's mean return of each asset, ``sum_k p_k mu_k``.
+
+        >>> from mofinopt import risk
+        >>> covariances = [[[0.01, 0.0], [0.0, 0.02]], [[0.09, 0.0], [0.0, 0.04]]]
+        >>> model = risk.GaussianMixture([0.9, 0.1], [[0.01, 0.01], [-0.10, -0.02]], covariances, assets=["a", "b"])
+        >>> {asset: round(mean, 4) for asset, mean in model.expected_returns().items()}
+        {'a': -0.001, 'b': 0.007}
+        """
         return labelled(self._mean, self._assets)
 
     def covariance(self) -> NDArray[np.float64]:
-        """The mixture covariance ``sum_k p_k S_k + sum_k p_k (mu_k - m)(mu_k - m)'``."""
+        """The mixture covariance ``sum_k p_k S_k + sum_k p_k (mu_k - m)(mu_k - m)'``.
+
+        >>> from mofinopt import risk
+        >>> covariances = [[[0.01, 0.0], [0.0, 0.02]], [[0.09, 0.0], [0.0, 0.04]]]
+        >>> model = risk.GaussianMixture([0.9, 0.1], [[0.01, 0.01], [-0.10, -0.02]], covariances, assets=["a", "b"])
+        >>> model.covariance().round(4).tolist()
+        [[0.0191, 0.0003], [0.0003, 0.0221]]
+        """
         return self._covariance.copy()
 
     def _cgf(self, w: NDArray[np.float64], s: float) -> float:
@@ -111,6 +125,12 @@ class GaussianMixture(RiskModel):
         With utility ``1 - exp(-d x)`` and ``d = risk_aversion``, the certainty
         equivalent is ``-log E[exp(-d R)] / d``: for a single Gaussian it is
         ``mu' w - d w' S w / 2``. ``objective.MaximizeExpectedUtility`` maximises it.
+
+        >>> from mofinopt import risk
+        >>> covariances = [[[0.01, 0.0], [0.0, 0.02]], [[0.09, 0.0], [0.0, 0.04]]]
+        >>> model = risk.GaussianMixture([0.9, 0.1], [[0.01, 0.01], [-0.10, -0.02]], covariances, assets=["a", "b"])
+        >>> round(model.certainty_equivalent({"a": 0.5, "b": 0.5}, risk_aversion=4.0), 4)
+        -0.0199
         """
         d = _risk_aversion("certainty_equivalent", risk_aversion)
         return -self._cgf(self._weights(weights), d) / d
@@ -122,6 +142,12 @@ class GaussianMixture(RiskModel):
         (Cookbook, eq. 8.30). EVaR bounds CVaR from above; for a single Gaussian it is
         ``-mu' w + sqrt(2 log(1 / (1 - confidence))) * sigma``. The one-dimensional
         minimisation is convex in ``t = 1/s`` and is solved by golden-section search.
+
+        >>> from mofinopt import risk
+        >>> covariances = [[[0.01, 0.0], [0.0, 0.02]], [[0.09, 0.0], [0.0, 0.04]]]
+        >>> model = risk.GaussianMixture([0.9, 0.1], [[0.01, 0.01], [-0.10, -0.02]], covariances, assets=["a", "b"])
+        >>> round(model.evar({"a": 0.5, "b": 0.5}, confidence=0.9), 3)
+        0.296
         """
         level = _confidence("evar", confidence)
         w = self._weights(weights)
@@ -148,7 +174,18 @@ class GaussianMixture(RiskModel):
         return min(fa, fb)
 
     def max_evar(self, limit: float, confidence: float = 0.95) -> Constraint:
-        """Constraint: the portfolio's EVaR (see :meth:`evar`) is at most ``limit`` (Cookbook, eq. 8.34)."""
+        """Constraint: the portfolio's EVaR (see :meth:`evar`) is at most ``limit`` (Cookbook, eq. 8.34).
+
+        >>> from mofinopt import risk
+        >>> covariances = [[[0.01, 0.0], [0.0, 0.02]], [[0.09, 0.0], [0.0, 0.04]]]
+        >>> model = risk.GaussianMixture([0.9, 0.1], [[0.01, 0.01], [-0.10, -0.02]], covariances, assets=["a", "b"])
+        >>> model.max_evar(0.30, confidence=0.9)
+        GaussianMixture.max_evar(0.3, confidence=0.9)
+        >>> model.max_evar(0.30, confidence=90)
+        Traceback (most recent call last):
+            ...
+        ValueError: max_evar: confidence must be between 0 and 1, got 90
+        """
         return _MaxEVaR(self, limit, confidence)
 
     def _utility(self, problem: Problem, risk_aversion: float) -> mf.Variable:

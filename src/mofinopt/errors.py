@@ -10,6 +10,17 @@ __all__ = ["LicenseError", "OptimizationError"]
 class OptimizationError(RuntimeError):
     """The optimiser found no optimal portfolio (e.g. infeasible or unbounded constraints).
 
+    Two assets of at most 40% each can't add up to 100%:
+
+    >>> from mofinopt import OptimizationError, constraint, objective, optimize, risk
+    >>> model = risk.SampleCovariance([[0.04, 0.01], [0.01, 0.09]], assets=["a", "b"])
+    >>> rules = [constraint.LongOnly(), constraint.FullyInvested(), constraint.PositionBounds(upper=0.4)]
+    >>> try:
+    ...     result = optimize(model, objective.MinimizeRisk(), rules)
+    ... except OptimizationError as error:
+    ...     print(error.conflicting)
+    (FullyInvested(), PositionBounds(lower=None, upper=0.4))
+
     Attributes:
         conflicting: For infeasible constraints, the constraints that conflict: a set
             no portfolio can satisfy, from which none can be dropped (found from MOSEK's
@@ -29,4 +40,8 @@ class LicenseError(OptimizationError):
 
     A subclass of :class:`OptimizationError`, so ``except OptimizationError`` still
     catches it.
+
+    >>> from mofinopt import LicenseError, OptimizationError
+    >>> issubclass(LicenseError, OptimizationError)
+    True
     """

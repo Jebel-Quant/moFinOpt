@@ -48,7 +48,14 @@ __all__ = ["Box", "Ellipsoid", "UncertaintySet"]
 
 
 class UncertaintySet(ABC):
-    """A set of expected-return vectors around the estimate; build one with the names in this module."""
+    """A set of expected-return vectors around the estimate; build one with the names in this module.
+
+    >>> from mofinopt import uncertainty
+    >>> isinstance(uncertainty.Box(0.01), uncertainty.UncertaintySet)
+    True
+    >>> isinstance(uncertainty.Ellipsoid([[0.04, 0.01], [0.01, 0.09]], radius=0.1), uncertainty.UncertaintySet)
+    True
+    """
 
     @abstractmethod
     def _shortfall(self, problem: Problem) -> mf.Expression:

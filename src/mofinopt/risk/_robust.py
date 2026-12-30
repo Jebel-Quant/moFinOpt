@@ -40,6 +40,19 @@ class RobustFactorRiskModel(RiskModel):
     are the ``uncertainty=`` argument of the return objectives, e.g.
     ``uncertainty.Box(gamma)``.
 
+    Uncertain loadings raise the volatility above that of the nominal factor model:
+
+    >>> from mofinopt import risk
+    >>> model = risk.RobustFactorRiskModel(
+    ...     [[1.0], [0.5]], [[0.04]], {"a": 0.01, "b": 0.02}, exposure_radius=0.2, assets=["a", "b"]
+    ... )
+    >>> weights = {"a": 0.5, "b": 0.5}
+    >>> round(model.volatility(weights), 3)
+    0.209
+    >>> nominal = risk.FactorRiskModel([[1.0], [0.5]], [[0.04]], [0.01, 0.02], assets=["a", "b"])
+    >>> round(nominal.volatility(weights), 3)
+    0.173
+
     Args:
         exposures: Nominal loadings ``beta0``, an ``n x k`` array (assets x factors).
         factor_covariance: Nominal factor covariance ``Q0`` (``k x k``), symmetric PSD.
@@ -119,6 +132,13 @@ class RobustFactorRiskModel(RiskModel):
 
         The worst case depends on the portfolio, so there is no single worst-case
         matrix; :meth:`variance` and :meth:`volatility` give the worst case.
+
+        >>> from mofinopt import risk
+        >>> model = risk.RobustFactorRiskModel(
+        ...     [[1.0], [0.5]], [[0.04]], {"a": 0.01, "b": 0.02}, exposure_radius=0.2, assets=["a", "b"]
+        ... )
+        >>> model.covariance().round(4).tolist()
+        [[0.05, 0.02], [0.02, 0.03]]
         """
         return self._b @ self._q0 @ self._b.T + np.diag(self._d)
 
@@ -142,7 +162,15 @@ class RobustFactorRiskModel(RiskModel):
         return value, self._unrotate @ v
 
     def variance(self, weights: Vector) -> float:
-        """The worst-case variance ``max_beta w' beta Q beta' w + sum(d_i w_i^2)``."""
+        """The worst-case variance ``max_beta w' beta Q beta' w + sum(d_i w_i^2)``.
+
+        >>> from mofinopt import risk
+        >>> model = risk.RobustFactorRiskModel(
+        ...     [[1.0], [0.5]], [[0.04]], {"a": 0.01, "b": 0.02}, exposure_radius=0.2, assets=["a", "b"]
+        ... )
+        >>> round(model.variance({"a": 0.5, "b": 0.5}), 4)
+        0.0436
+        """
         w = self._weights(weights)
         return self._worst_case(w)[0] + float(self._d @ w**2)
 
@@ -151,6 +179,15 @@ class RobustFactorRiskModel(RiskModel):
 
         Each asset's loadings move by ``sign(w_i) rho_i delta / (rho' |w|)``, so the
         portfolio's exposure moves by ``delta`` (the worst direction).
+
+        For a long-only portfolio the worst case raises both loadings by the radius, 0.2:
+
+        >>> from mofinopt import risk
+        >>> model = risk.RobustFactorRiskModel(
+        ...     [[1.0], [0.5]], [[0.04]], {"a": 0.01, "b": 0.02}, exposure_radius=0.2, assets=["a", "b"]
+        ... )
+        >>> model.worst_case_exposures({"a": 0.5, "b": 0.5}).round(3).tolist()
+        [[1.2], [0.7]]
         """
         w = self._weights(weights)
         _, delta = self._worst_case(w)
@@ -165,6 +202,16 @@ class RobustFactorRiskModel(RiskModel):
         ``Sigma* = beta* Q beta*' + diag(d)`` at the worst-case loadings ``beta*`` (see
         :meth:`worst_case_exposures`); by Danskin's theorem it gives the gradient of the
         worst case, so the contributions add up to the volatility.
+
+        >>> from mofinopt import risk
+        >>> model = risk.RobustFactorRiskModel(
+        ...     [[1.0], [0.5]], [[0.04]], {"a": 0.01, "b": 0.02}, exposure_radius=0.2, assets=["a", "b"]
+        ... )
+        >>> parts = model.risk_contributions({"a": 0.5, "b": 0.5})
+        >>> {asset: round(part, 3) for asset, part in parts.items()}
+        {'a': 0.121, 'b': 0.088}
+        >>> abs(sum(parts.values()) - model.volatility({"a": 0.5, "b": 0.5})) < 1e-9
+        True
         """
         w = self._weights(weights)
         volatility = self.volatility(w)

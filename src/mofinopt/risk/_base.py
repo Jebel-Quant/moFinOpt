@@ -47,15 +47,33 @@ class RiskModel(ABC):
 
     @abstractmethod
     def covariance(self) -> NDArray[np.float64]:
-        """The full asset covariance matrix, rows and columns in :attr:`assets` order."""
+        """The full asset covariance matrix, rows and columns in :attr:`assets` order.
+
+        >>> from mofinopt import risk
+        >>> model = risk.SampleCovariance([[0.04, 0.01], [0.01, 0.09]], assets=["a", "b"])
+        >>> model.covariance().tolist()
+        [[0.04, 0.01], [0.01, 0.09]]
+        """
 
     def variance(self, weights: Vector) -> float:
-        """Portfolio variance ``w' Sigma w``."""
+        """Portfolio variance ``w' Sigma w``.
+
+        >>> from mofinopt import risk
+        >>> model = risk.SampleCovariance([[0.04, 0.01], [0.01, 0.09]], assets=["a", "b"])
+        >>> round(model.variance({"a": 0.5, "b": 0.5}), 4)
+        0.0375
+        """
         w = self._weights(weights)
         return float(w @ self.covariance() @ w)
 
     def volatility(self, weights: Vector) -> float:
-        """Portfolio volatility (expected standard deviation) ``sqrt(w' Sigma w)``."""
+        """Portfolio volatility (expected standard deviation) ``sqrt(w' Sigma w)``.
+
+        >>> from mofinopt import risk
+        >>> model = risk.SampleCovariance([[0.04, 0.01], [0.01, 0.09]], assets=["a", "b"])
+        >>> round(model.volatility({"a": 0.5, "b": 0.5}), 3)
+        0.194
+        """
         return float(np.sqrt(max(self.variance(weights), 0.0)))
 
     def risk_contributions(self, weights: Vector) -> dict[Hashable, float]:
@@ -78,7 +96,17 @@ class RiskModel(ABC):
         return labelled(w * marginal / volatility, self._assets)
 
     def max_volatility(self, limit: float) -> Constraint:
-        """Constraint: the portfolio's volatility under this model is at most ``limit``."""
+        """Constraint: the portfolio's volatility under this model is at most ``limit``.
+
+        >>> from mofinopt import risk
+        >>> model = risk.SampleCovariance([[0.04, 0.01], [0.01, 0.09]], assets=["a", "b"])
+        >>> model.max_volatility(0.15)
+        SampleCovariance.max_volatility(0.15)
+        >>> model.max_volatility(-0.15)
+        Traceback (most recent call last):
+            ...
+        ValueError: max_volatility: limit must be positive
+        """
         return _MaxVolatility(self, limit)
 
     def _benchmark(self, benchmark_weights: Vector) -> NDArray[np.float64]:
@@ -104,7 +132,16 @@ class RiskModel(ABC):
         return self.volatility(self._weights(weights) - self._benchmark(benchmark_weights))
 
     def max_tracking_error(self, benchmark_weights: Vector, limit: float) -> Constraint:
-        """Constraint: the tracking error (see :meth:`tracking_error`) is at most ``limit`` (Cookbook, eq. 7.5)."""
+        """Constraint: the tracking error (see :meth:`tracking_error`) is at most ``limit`` (Cookbook, eq. 7.5).
+
+        >>> from mofinopt import risk
+        >>> model = risk.SampleCovariance([[0.04, 0.01], [0.01, 0.09]], assets=["a", "b"])
+        >>> limit = model.max_tracking_error({"a": 0.5, "b": 0.5}, 0.05)
+        >>> model.max_tracking_error({"a": 0.5, "b": 0.5}, -0.05)
+        Traceback (most recent call last):
+            ...
+        ValueError: max_tracking_error: limit must be positive
+        """
         return _MaxTrackingError(self, benchmark_weights, limit)
 
     @abstractmethod

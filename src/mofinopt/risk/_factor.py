@@ -88,26 +88,66 @@ class FactorRiskModel(RiskModel):
         return self._factors
 
     def covariance(self) -> NDArray[np.float64]:
-        """The implied dense covariance ``B F B' + diag(d)``, in :attr:`assets` order."""
+        """The implied dense covariance ``B F B' + diag(d)``, in :attr:`assets` order.
+
+        >>> from mofinopt import risk
+        >>> model = risk.FactorRiskModel(
+        ...     [[1.0], [0.5]], [[0.04]], {"a": 0.01, "b": 0.02}, assets=["a", "b"], factors=["market"]
+        ... )
+        >>> model.covariance().round(4).tolist()
+        [[0.05, 0.02], [0.02, 0.03]]
+        """
         return self._b @ self._f @ self._b.T + np.diag(self._d)
 
     def variance(self, weights: Vector) -> float:
-        """Portfolio variance ``y' F y + w' diag(d) w`` with ``y = B' w``."""
+        """Portfolio variance ``y' F y + w' diag(d) w`` with ``y = B' w``.
+
+        >>> from mofinopt import risk
+        >>> model = risk.FactorRiskModel(
+        ...     [[1.0], [0.5]], [[0.04]], {"a": 0.01, "b": 0.02}, assets=["a", "b"], factors=["market"]
+        ... )
+        >>> round(model.variance({"a": 0.5, "b": 0.5}), 4)
+        0.03
+        """
         w = self._weights(weights)
         y = self._b.T @ w
         return float(y @ self._f @ y + self._d @ w**2)
 
     def factor_exposures(self, weights: Vector) -> dict[Hashable, float]:
-        """Net factor exposures ``B' w`` of a portfolio, as ``{factor: exposure}``."""
+        """Net factor exposures ``B' w`` of a portfolio, as ``{factor: exposure}``.
+
+        >>> from mofinopt import risk
+        >>> model = risk.FactorRiskModel(
+        ...     [[1.0], [0.5]], [[0.04]], {"a": 0.01, "b": 0.02}, assets=["a", "b"], factors=["market"]
+        ... )
+        >>> model.factor_exposures({"a": 0.5, "b": 0.5})
+        {'market': 0.75}
+        """
         return labelled(self._b.T @ self._weights(weights), self._factors)
 
     def factor_volatility(self, weights: Vector) -> float:
-        """The volatility from factor risk alone, ``sqrt(y' F y)`` with ``y = B' w``."""
+        """The volatility from factor risk alone, ``sqrt(y' F y)`` with ``y = B' w``.
+
+        >>> from mofinopt import risk
+        >>> model = risk.FactorRiskModel(
+        ...     [[1.0], [0.5]], [[0.04]], {"a": 0.01, "b": 0.02}, assets=["a", "b"], factors=["market"]
+        ... )
+        >>> round(model.factor_volatility({"a": 0.5, "b": 0.5}), 4)
+        0.15
+        """
         y = self._b.T @ self._weights(weights)
         return float(np.sqrt(max(float(y @ self._f @ y), 0.0)))
 
     def specific_volatility(self, weights: Vector) -> float:
-        """The volatility from specific (idiosyncratic) risk alone, ``sqrt(sum(d * w^2))``."""
+        """The volatility from specific (idiosyncratic) risk alone, ``sqrt(sum(d * w^2))``.
+
+        >>> from mofinopt import risk
+        >>> model = risk.FactorRiskModel(
+        ...     [[1.0], [0.5]], [[0.04]], {"a": 0.01, "b": 0.02}, assets=["a", "b"], factors=["market"]
+        ... )
+        >>> round(model.specific_volatility({"a": 0.5, "b": 0.5}), 4)
+        0.0866
+        """
         w = self._weights(weights)
         return float(np.sqrt(self._d @ w**2))
 
@@ -117,6 +157,17 @@ class FactorRiskModel(RiskModel):
         Total variance is factor variance plus specific variance, so this caps the
         risk the portfolio takes through its factor exposures while leaving the
         stock-specific bets free (MOSEK Portfolio Cookbook, section 5.3.2).
+
+        >>> from mofinopt import risk
+        >>> model = risk.FactorRiskModel(
+        ...     [[1.0], [0.5]], [[0.04]], {"a": 0.01, "b": 0.02}, assets=["a", "b"], factors=["market"]
+        ... )
+        >>> model.max_factor_volatility(0.10)
+        FactorRiskModel.max_factor_volatility(0.1)
+        >>> model.max_factor_volatility(-0.10)
+        Traceback (most recent call last):
+            ...
+        ValueError: max_factor_volatility: limit must be positive
         """
         return _MaxFactorVolatility(self, limit)
 
@@ -125,6 +176,17 @@ class FactorRiskModel(RiskModel):
 
         Caps the stock-specific (idiosyncratic) risk, which factor exposures cannot
         hedge, while leaving the factor bets free (MOSEK Portfolio Cookbook, section 5.3.2).
+
+        >>> from mofinopt import risk
+        >>> model = risk.FactorRiskModel(
+        ...     [[1.0], [0.5]], [[0.04]], {"a": 0.01, "b": 0.02}, assets=["a", "b"], factors=["market"]
+        ... )
+        >>> model.max_specific_volatility(0.05)
+        FactorRiskModel.max_specific_volatility(0.05)
+        >>> model.max_specific_volatility(-0.05)
+        Traceback (most recent call last):
+            ...
+        ValueError: max_specific_volatility: limit must be positive
         """
         return _MaxSpecificVolatility(self, limit)
 
@@ -132,6 +194,17 @@ class FactorRiskModel(RiskModel):
         """Constraint: limits on factor exposures, e.g. ``{"market": (0, 0), "value": (None, 0.1)}``.
 
         Each value is ``(lower, upper)``; either side may be ``None`` (open).
+
+        >>> from mofinopt import risk
+        >>> model = risk.FactorRiskModel(
+        ...     [[1.0], [0.5]], [[0.04]], {"a": 0.01, "b": 0.02}, assets=["a", "b"], factors=["market"]
+        ... )
+        >>> model.exposure_bounds({"market": (0.0, 0.5)})
+        FactorRiskModel.exposure_bounds({'market': (0.0, 0.5)})
+        >>> model.exposure_bounds({"value": (0.0, 0.5)})
+        Traceback (most recent call last):
+            ...
+        ValueError: exposure_bounds: unknown factors ['value']; the model has ['market']
         """
         return _ExposureBounds(self, dict(bounds))
 

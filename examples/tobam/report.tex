@@ -1,0 +1,183 @@
+% Copyright (c) 2026 Jebel-Quant
+% SPDX-License-Identifier: MIT
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{amsmath,booktabs,tikz}
+\usepackage[hidelinks]{hyperref}
+\setlength{\parskip}{0.45em}
+\setlength{\parindent}{0pt}
+\title{\vspace{-1.6cm}Does maximum diversification beat minimum variance?\\[0.2em]
+  \large Repeating TOBAM's experiments with moFinOpt}
+\author{}
+\date{24 December 2026}
+\begin{document}
+\maketitle
+\vspace{-1.6cm}
+
+\section*{Summary}
+TOBAM's research argues that the \emph{most-diversified portfolio} (MDP) is a better
+equity portfolio than the market index, equal weights or minimum variance. We recomputed
+the experiments in its three research papers and in one dashboard.
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item \textbf{The theory replicates.} All 96 checks on the worked examples and stated
+    properties hold. We found one misprint.
+  \item \textbf{The advantage over the index points the same way.} The MDP had the higher
+    Sharpe ratio in all six of our market studies, significantly so in two.
+  \item \textbf{The advantage over minimum variance does not reappear.} The MDP led in two
+    studies and trailed in four. No difference is statistically significant.
+\end{itemize}
+The market studies use public data in place of TOBAM's licensed data. They test whether
+the claims carry over to other universes; they cannot refute the original results.
+
+\section*{Method}
+\textbf{The portfolios.} For weights $w$, asset volatilities $\sigma$ and covariance
+$\Sigma$, the diversification ratio is
+\[
+  \mathrm{DR}(w) = \frac{w^\top\sigma}{\sqrt{w^\top\Sigma w}} .
+\]
+It is 1 for a single asset and grows as the holdings become less correlated. The MDP
+maximises it over long-only portfolios. We compare it with minimum variance (MV), equal
+weights (EW) and the capitalisation-weighted market, and in the 2013 study also with
+equal risk contributions (ERC). The optimised portfolios are solved as conic programs
+with moFinOpt and MOSEK.
+
+\textbf{The back-tests.} Each study follows its paper's schedule. At every rebalancing
+date the covariance is estimated from past daily returns only; the weights then drift
+until the next date.
+\begin{center}\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+Study & Rebalancing & Window & Main limits \\ \midrule
+2008 paper, US and Europe & monthly & 250 days & 10\% weight; stocks: 4\% of risk \\
+2013 paper, World & May and November & one year & 10\% weight, regional limits \\
+2022 dashboard, US & monthly & two years & as in 2008 \\ \bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{The data.} TOBAM used MSCI, S\&P, Dow Jones and Bloomberg data. We used two
+substitutes with opposite weaknesses:
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item \emph{Ken French's portfolios} (49 US industries, 25 European portfolios, 100
+    regional ones) have no survivorship bias. But each is already diversified, which
+    leaves the MDP less to gain.
+  \item \emph{S\&P 500 members with Yahoo prices} are single stocks, selected by the index
+    membership of the day. But prices survive for only 151 of about 500 members in 1996
+    and 284 in 2008, which flatters every strategy against the index.
+\end{itemize}
+
+\textbf{Significance.} We give each difference in Sharpe ratios a 95\% interval from a
+block bootstrap (six-month blocks, 5000 draws). We also checked the optimiser against an
+independent least-squares solver, and the back-test returns against a plain loop.
+
+\section*{Results}
+\textbf{Worked examples.} The portfolio tables of the 2013 paper are reproduced to their
+printed precision. They show the MDP's main theoretical appeal: it alone is unaffected
+when an asset is duplicated, leveraged, or repackaged with others. The misprint is in
+equation 7.5 of the 2019 paper, which gives the weights $(0.31, 0.32, 0.36)$. These sum to
+0.99; the second should be 0.336.
+
+\textbf{Market studies.} Table~1 sets the published Sharpe ratios beside ours.
+
+\begin{center}\small
+\textbf{Table 1.} Sharpe ratios, published and recomputed (best in bold; return/risk for 2022)\\[0.4em]
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+Study & Universe & Market & EW & MV & MDP \\ \midrule
+US, 1992--2008 & \emph{paper: S\&P 500} & 0.39 & 0.54 & 0.59 & \textbf{0.66} \\
+ & 49 industries & 0.44 & \textbf{0.58} & 0.49 & 0.55 \\
+ & S\&P 500 survivors, from 1996 & 0.29 & 0.70 & 0.75 & \textbf{0.84} \\ \addlinespace
+Europe, 1992--2008 & \emph{paper: Euro Stoxx Large Cap} & 0.37 & 0.52 & 0.87 & \textbf{0.96} \\
+ & 25 portfolios & 0.53 & 0.53 & \textbf{0.70} & 0.56 \\ \addlinespace
+World, 1999--2010 & \emph{paper: MSCI World} & 0.00 & 0.16 & 0.36 & \textbf{0.42} \\
+ & 100 regional portfolios & 0.10 & 0.32 & \textbf{0.55} & 0.43 \\ \addlinespace
+US, 1999--2022 & \emph{dashboard: fund and index} & 0.29 & -- & 0.41 & \textbf{0.54} \\
+ & S\&P 500 survivors & 0.43 & 0.66 & \textbf{0.85} & 0.78 \\
+ & 49 industries & 0.43 & 0.53 & \textbf{0.66} & 0.52 \\ \bottomrule
+\end{tabular}
+\end{center}
+
+In every published comparison the MDP comes first. In ours it does so once, on the
+S\&P 500 survivors to 2008. Figure~1 shows why we would not read much into the order
+of the MDP and MV: every interval for the difference contains zero.
+
+\begin{center}
+\begin{tikzpicture}[x=9.5cm,y=0.52cm,font=\small]
+  \draw[gray!60] (0,0.4) -- (0,6.6);
+  \foreach \t/\l in {-0.4/$-0.4$,-0.2/$-0.2$,0/0,0.2/$+0.2$,0.4/$+0.4$}
+    {\draw[gray] (\t,0.4) -- (\t,0.25); \node[below] at (\t,0.25) {\l};}
+  \draw[gray] (-0.4,0.4) -- (0.4,0.4);
+  \foreach \y/\n/\m/\a/\b in {
+    6/{US 1996--2008, survivors}/0.08/-0.19/0.33,
+    5/{US 1992--2008, industries}/0.06/-0.18/0.28,
+    4/{US 1999--2022, survivors}/-0.04/-0.31/0.22,
+    3/{US 1999--2022, industries}/-0.12/-0.31/0.07,
+    2/{World 1999--2010}/-0.12/-0.26/0.01,
+    1/{Europe 1992--2008}/-0.14/-0.38/0.09}
+    {\draw[thick,blue!60!black] (\a,\y) -- (\b,\y);
+     \fill[blue!60!black] (\m,\y) circle (2.2pt);
+     \node[left] at (-0.42,\y) {\n};}
+  \node[gray!70!black,font=\footnotesize] at (-0.2,7.1) {MV better};
+  \node[gray!70!black,font=\footnotesize] at (0.2,7.1) {MDP better};
+\end{tikzpicture}
+
+\small\textbf{Figure 1.} Sharpe ratio of the MDP minus that of minimum variance, with 95\% intervals\\
+(net of the cash return in every study, unlike the 2022 rows of Table~1)
+\end{center}
+
+Other findings from the papers can be sorted the same way.
+
+\emph{Confirmed on our data:}
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item The MDP has the highest diversification ratio throughout. On US industries it is
+    1.54 times the market's; TOBAM reports about 1.5 for the Eurozone. On the 25 European
+    portfolios the figure is only 1.07.
+  \item It is robust to the universe. After dropping a random third of the US assets, its
+    returns still have a correlation of 0.90 to 0.98 with the original.
+  \item MV leans on calm stocks. In September 2022 it held 72\% in the least volatile
+    fifth of the S\&P 500 stocks, against 34\% for the MDP.
+\end{itemize}
+\emph{Not confirmed:}
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item The 2008 paper's Eurozone return beyond the Fama--French factors ($t = 4.14$)
+    disappears on the European portfolios ($t = 0.32$).
+\end{itemize}
+
+\section*{Discussion}
+The two halves of the evidence have different standing. The properties of the MDP are
+mathematics, and they hold. Its performance is an empirical claim resting on a few market
+histories, and those histories are short: with 12 to 24 years of data, a gap of 0.1 in
+the Sharpe ratio cannot be told apart from chance.
+
+Our substitutes also tilt the comparison. The European and World universes consist of
+portfolios that are already diversified, and there the MDP has little room to work: its
+ratio is barely above the market's. Those are two of its four losses to MV. The other two,
+on US data to 2022, are harder to put down to the universe, since the MDP was much more
+diversified than MV in both.
+
+Some design choices differ from the papers as well. The World study uses a 10\% cap instead
+of 1.5\%, has no turnover penalty, and replaces an unpublished covariance estimator with
+a simple lead-lag correction. No study deducts trading costs. That matters less between
+the MDP and MV, whose turnover is similar, than between either of them and the index.
+
+Some experiments could not be repeated: Lehman's factor attribution (2008), the MSCI
+minimum volatility index (2013), and TOBAM's own fund (2019, 2022). TOBAM's other
+dashboards were not studied.
+
+\textbf{Conclusion.} The case for the MDP as a well-defined, unbiased way to diversify
+stands. The case that it earns more per unit of risk than minimum variance is unproven on
+our data. Settling it needs the original universes: point-in-time constituents of the MSCI
+World or S\&P 500, with delisted stocks included. The code would need only a new data
+loader.
+
+\section*{Sources}
+{\small\setlength{\parskip}{0.2em}
+Y.~Choueifaty and Y.~Coignard, ``Toward Maximum Diversification'', \emph{Journal of Portfolio Management} 35(1), 2008.\par
+Y.~Choueifaty, T.~Froidure and J.~Reynier, ``Properties of the Most Diversified Portfolio'', \emph{Journal of Investment Strategies} 2(2), 2013.\par
+T.~Froidure, K.~Jalalzai and Y.~Choueifaty, ``Portfolio Rho-Presentativity'', \emph{International Journal of Theoretical and Applied Finance} 22(7), 2019.\par
+TOBAM, ``Maximum Diversification vs Minimum Volatility'', dashboard, November 2022.\par
+Data: Kenneth R.~French data library; Yahoo Finance; github.com/fja05680/sp500; FRED.\par
+Code and full results: \texttt{examples/tobam} in the moFinOpt repository.\par}
+\end{document}

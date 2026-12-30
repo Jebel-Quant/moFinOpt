@@ -84,6 +84,12 @@ def build_model(
     size. The caller owns the returned model and must ``dispose()`` it (or use it as a
     context manager).
 
+    >>> from mofinopt.factor import build_model
+    >>> model, weights = build_model([0.1, -0.1], [[0.0], [0.0]], [[0.01]], [0.01, 0.01])
+    >>> int(weights.getSize())
+    2
+    >>> model.dispose()
+
     Returns:
         The model and its weight variable ``w``.
 

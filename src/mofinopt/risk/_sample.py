@@ -46,7 +46,13 @@ class SampleCovariance(RiskModel):
         self._g = psd_factor(sigma)
 
     def covariance(self) -> NDArray[np.float64]:
-        """The covariance matrix (a copy), rows and columns in :attr:`assets` order."""
+        """The covariance matrix (a copy), rows and columns in :attr:`assets` order.
+
+        >>> from mofinopt import risk
+        >>> model = risk.SampleCovariance([[0.04, 0.01], [0.01, 0.09]], assets=["a", "b"])
+        >>> model.covariance().tolist()
+        [[0.04, 0.01], [0.01, 0.09]]
+        """
         return self._sigma.copy()
 
     def _risk_vector(self, problem: Problem) -> mf.Expression:

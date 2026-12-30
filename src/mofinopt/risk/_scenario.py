@@ -147,11 +147,25 @@ class ScenarioRiskModel(RiskModel):
         return self._probabilities.copy()
 
     def expected_returns(self) -> dict[Hashable, float]:
-        """The probability-weighted mean return of each asset, ``p' R``."""
+        """The probability-weighted mean return of each asset, ``p' R``.
+
+        >>> from mofinopt import risk
+        >>> scenarios = [[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02], [0.04, 0.01]]
+        >>> model = risk.ScenarioRiskModel(scenarios, assets=["a", "b"])
+        >>> {asset: round(mean, 4) for asset, mean in model.expected_returns().items()}
+        {'a': 0.01, 'b': 0.0}
+        """
         return labelled(self._probabilities @ self._scenarios, self._assets)
 
     def covariance(self) -> NDArray[np.float64]:
-        """The probability-weighted scenario covariance, ``sum_s p_s (r_s - m)(r_s - m)'``."""
+        """The probability-weighted scenario covariance, ``sum_s p_s (r_s - m)(r_s - m)'``.
+
+        >>> from mofinopt import risk
+        >>> scenarios = [[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02], [0.04, 0.01]]
+        >>> model = risk.ScenarioRiskModel(scenarios, assets=["a", "b"])
+        >>> (1e4 * model.covariance()).round(1).tolist()
+        [[6.5, 1.0], [1.0, 1.5]]
+        """
         return self._centred.T @ self._centred
 
     def cvar(self, weights: Vector, confidence: float = 0.95) -> float:
@@ -160,6 +174,14 @@ class ScenarioRiskModel(RiskModel):
         Losses are negative returns, so a positive CVaR is a loss. The tail holds
         exactly ``1 - confidence`` of probability: a scenario straddling the cut counts
         in part (Rockafellar and Uryasev's definition for discrete distributions).
+
+        The average loss in the worst two of four equally likely scenarios:
+
+        >>> from mofinopt import risk
+        >>> scenarios = [[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02], [0.04, 0.01]]
+        >>> model = risk.ScenarioRiskModel(scenarios, assets=["a", "b"])
+        >>> round(model.cvar({"a": 0.5, "b": 0.5}, confidence=0.5), 4)
+        0.01
         """
         level = _confidence("cvar", confidence)
         return _tail_mean(-(self._scenarios @ self._weights(weights)), self._probabilities, level)
@@ -239,6 +261,14 @@ class ScenarioRiskModel(RiskModel):
         return when ``target`` is ``None``. It is in units of return, like the
         volatility, and for scenarios symmetric about the mean it is the volatility
         divided by ``sqrt(2)``.
+
+        >>> from mofinopt import risk
+        >>> scenarios = [[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02], [0.04, 0.01]]
+        >>> model = risk.ScenarioRiskModel(scenarios, assets=["a", "b"])
+        >>> round(model.semi_deviation({"a": 0.5, "b": 0.5}), 4)
+        0.0112
+        >>> round(model.semi_deviation({"a": 0.5, "b": 0.5}, target=0.0), 4)
+        0.0079
         """
         tau = _target("semi_deviation", target)
         returns = self._scenarios @ self._weights(weights)
@@ -389,6 +419,12 @@ class ScenarioRiskModel(RiskModel):
         It is never below :meth:`cvar`, and is at most the worst loss (its limit as
         ``z -> 0``). For normally distributed losses with mean ``m`` and standard
         deviation ``s`` it is ``m + s sqrt(-2 log(1 - confidence))``.
+
+        >>> from mofinopt import risk
+        >>> scenarios = [[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02], [0.04, 0.01]]
+        >>> model = risk.ScenarioRiskModel(scenarios, assets=["a", "b"])
+        >>> round(model.evar({"a": 0.5, "b": 0.5}, confidence=0.5), 4)
+        0.0116
         """
         level = _confidence("evar", confidence)
         keep = self._probabilities > 0
@@ -422,6 +458,12 @@ class ScenarioRiskModel(RiskModel):
         the worst loss (as ``d -> inf``); for normal returns with mean ``m`` and
         standard deviation ``s`` it is ``-m + d s^2 / 2``. Unlike :meth:`evar`, ``d`` is
         fixed rather than optimised. Scenarios of probability zero are left out.
+
+        >>> from mofinopt import risk
+        >>> scenarios = [[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02], [0.04, 0.01]]
+        >>> model = risk.ScenarioRiskModel(scenarios, assets=["a", "b"])
+        >>> round(model.entropic_risk({"a": 0.5, "b": 0.5}, risk_aversion=20.0), 4)
+        -0.0025
         """
         d = _risk_aversion("entropic_risk", risk_aversion)
         keep = self._probabilities > 0
@@ -453,6 +495,14 @@ class ScenarioRiskModel(RiskModel):
         The scenario returns are simple returns and ``w`` the fractions of wealth held,
         the rest earning nothing. ``-inf`` when a scenario of positive probability
         loses all the wealth or more. Scenarios of probability zero are left out.
+
+        >>> from mofinopt import risk
+        >>> scenarios = [[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02], [0.04, 0.01]]
+        >>> model = risk.ScenarioRiskModel(scenarios, assets=["a", "b"])
+        >>> round(model.growth({"a": 0.5, "b": 0.5}), 4)
+        0.0049
+        >>> model.growth({"a": 40.0, "b": 0.0})
+        -inf
         """
         keep = self._probabilities > 0
         wealth = 1.0 + self._scenarios[keep] @ self._weights(weights)
@@ -486,6 +536,14 @@ class ScenarioRiskModel(RiskModel):
         "Data-driven distributionally robust optimization using the Wasserstein metric",
         Math. Programming 171). A zero radius gives :meth:`cvar` back; a cash position
         is not perturbed.
+
+        >>> from mofinopt import risk
+        >>> scenarios = [[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02], [0.04, 0.01]]
+        >>> model = risk.ScenarioRiskModel(scenarios, assets=["a", "b"])
+        >>> round(model.robust_cvar({"a": 0.5, "b": 0.5}, confidence=0.5, radius=0.0), 4)
+        0.01
+        >>> round(model.robust_cvar({"a": 0.5, "b": 0.5}, confidence=0.5, radius=0.01), 4)
+        0.02
         """
         level = _confidence("robust_cvar", confidence)
         size = _radius("robust_cvar", radius)
@@ -549,6 +607,12 @@ class ScenarioRiskModel(RiskModel):
         The deviation is from the mean (Konno and Yamazaki's L1 risk; MOSEK Portfolio
         Cookbook, section 8.1.1.3). For normal returns it is ``sqrt(2 / pi)`` times the
         volatility. The median-based variant is ``alpha_shortfall(w, alpha=0.5)``.
+
+        >>> from mofinopt import risk
+        >>> scenarios = [[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02], [0.04, 0.01]]
+        >>> model = risk.ScenarioRiskModel(scenarios, assets=["a", "b"])
+        >>> round(model.mad({"a": 0.5, "b": 0.5}), 4)
+        0.015
         """
         y = self._portfolio_returns(weights)
         p = self._probabilities
@@ -580,6 +644,12 @@ class ScenarioRiskModel(RiskModel):
         those above it. It equals ``alpha * (mean + CVaR at confidence 1 - alpha)``,
         the mean's distance from the worst ``alpha`` of outcomes; ``alpha = 0.5`` gives
         half the mean absolute deviation from the median.
+
+        >>> from mofinopt import risk
+        >>> scenarios = [[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02], [0.04, 0.01]]
+        >>> model = risk.ScenarioRiskModel(scenarios, assets=["a", "b"])
+        >>> round(model.alpha_shortfall({"a": 0.5, "b": 0.5}, alpha=0.25), 4)
+        0.005
         """
         level = _alpha("alpha_shortfall", alpha)
         y = self._portfolio_returns(weights)
@@ -616,6 +686,16 @@ class ScenarioRiskModel(RiskModel):
         deviations, linear in the tails, so outlying scenarios weigh less. It is in
         units of squared return: when no scenario deviates from the mean by more than
         the threshold, it equals the variance.
+
+        No return is further than 0.05 from the mean, so the Huber risk is the variance:
+
+        >>> from mofinopt import risk
+        >>> scenarios = [[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02], [0.04, 0.01]]
+        >>> model = risk.ScenarioRiskModel(scenarios, assets=["a", "b"])
+        >>> round(1e4 * model.huber({"a": 0.5, "b": 0.5}, threshold=0.05), 2)
+        2.5
+        >>> round(1e4 * model.variance({"a": 0.5, "b": 0.5}), 2)
+        2.5
         """
         c = _threshold("huber", threshold)
         y = self._portfolio_returns(weights)
@@ -684,6 +764,12 @@ class ScenarioRiskModel(RiskModel):
         The first lower partial moment of the active return: only scenarios in which
         the portfolio trails the benchmark count. For active returns symmetric about
         zero it is half the :meth:`absolute_tracking_error`.
+
+        >>> from mofinopt import risk
+        >>> scenarios = [[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02], [0.04, 0.01]]
+        >>> model = risk.ScenarioRiskModel(scenarios, assets=["a", "b"])
+        >>> round(model.downside_tracking_error({"a": 1.0, "b": 0.0}, {"a": 0.5, "b": 0.5}), 5)
+        0.00375
         """
         active = self._scenarios @ (self._weights(weights) - self._benchmark(benchmark_weights))
         return float(self._probabilities @ np.maximum(-active, 0.0))
@@ -830,6 +916,18 @@ class ScenarioRiskModel(RiskModel):
         """Entropic drawdown at risk: the EVaR (see :meth:`evar`) of the periods' drawdowns, each weighted ``1 / T``.
 
         It is never below :meth:`cdar` at the same confidence, nor above :meth:`drawdown`.
+
+        It lies between the CDaR and the largest drawdown:
+
+        >>> from mofinopt import risk
+        >>> scenarios = [[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02], [0.04, 0.01]]
+        >>> model = risk.ScenarioRiskModel(scenarios, assets=["a", "b"])
+        >>> round(model.edar({"a": 0.5, "b": 0.5}, confidence=0.5), 4)
+        0.0182
+        >>> round(model.cdar({"a": 0.5, "b": 0.5}, confidence=0.5), 4)
+        0.0175
+        >>> round(model.drawdown({"a": 0.5, "b": 0.5}), 4)
+        0.02
         """
         level = _confidence("edar", confidence)
         drawdowns = self._drawdowns(weights)

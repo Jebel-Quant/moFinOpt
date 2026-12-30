@@ -35,6 +35,17 @@ _UNATTRIBUTABLE = (Custom,)
 class PortfolioResult:
     """An optimal portfolio and its key statistics.
 
+    >>> from mofinopt import constraint, objective, optimize, risk
+    >>> model = risk.SampleCovariance([[0.04, 0.01], [0.01, 0.09]], assets=["a", "b"])
+    >>> goal = objective.MeanVariance({"a": 0.06, "b": 0.10}, risk_aversion=4.0)
+    >>> result = optimize(model, goal, [constraint.LongOnly(), constraint.FullyInvested()])
+    >>> round(result.expected_return, 2), round(result.volatility, 2)
+    (0.07, 0.18)
+    >>> round(result.net_exposure, 3)
+    1.0
+    >>> result.status
+    'optimal'
+
     Attributes:
         weights: Optimal weights as ``{asset: weight}``, in the risk model's asset order.
         expected_return: ``mu' w`` if the objective used expected returns, else ``None``.
@@ -120,6 +131,17 @@ class Attribution:
     ``max_tracking_error`` and ``exposure_bounds``; for the plain ``MeanVariance``
     objective (no penalties, no uncertainty) of a single-period problem whose risk model
     has a positive definite covariance and is not a ``RobustFactorRiskModel``.
+
+    Being fully invested adds to both of the unconstrained weights:
+
+    >>> from mofinopt import constraint, objective, optimize, risk
+    >>> model = risk.SampleCovariance([[0.04, 0.01], [0.01, 0.09]], assets=["a", "b"])
+    >>> goal = objective.MeanVariance({"a": 0.06, "b": 0.10}, risk_aversion=4.0)
+    >>> attribution = optimize(model, goal, [constraint.FullyInvested()]).attribution
+    >>> {asset: round(weight, 3) for asset, weight in attribution.unconstrained.items()}
+    {'a': 0.314, 'b': 0.243}
+    >>> {asset: round(move, 3) for asset, move in attribution.contributions["FullyInvested()"].items()}
+    {'a': 0.322, 'b': 0.121}
 
     Attributes:
         unconstrained: ``w_hat`` as ``{asset: weight}``.

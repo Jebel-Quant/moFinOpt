@@ -171,6 +171,15 @@ class ScenarioRiskModel(RiskModel):
         model, as long as that model has the same assets (in any order): the rows are
         built on this model's own scenarios. So one problem can cap the CVaR on several
         scenario sets, say stressed periods, while its objective uses another model (#181).
+
+        >>> from mofinopt import risk
+        >>> model = risk.ScenarioRiskModel([[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02]], assets=["a", "b"])
+        >>> model.max_cvar(0.02, confidence=0.9)
+        ScenarioRiskModel.max_cvar(0.02, confidence=0.9)
+        >>> model.max_cvar(0.02, confidence=90)
+        Traceback (most recent call last):
+            ...
+        ValueError: max_cvar: confidence must be between 0 and 1, got 90
         """
         return _MaxCVaR(self, limit, confidence)
 
@@ -209,6 +218,16 @@ class ScenarioRiskModel(RiskModel):
         One Rockafellar-Uryasev LP per scenario set, summed into a single limit row. Like
         :meth:`max_cvar`, it works with any optimised risk model whose assets match the
         sets' (Wen et al. 2013, *Asset Allocation under the Basel Accord Risk Measures*).
+
+        >>> from mofinopt import risk
+        >>> calm = risk.ScenarioRiskModel([[0.02, 0.01], [-0.01, 0.00]])
+        >>> stressed = risk.ScenarioRiskModel([[-0.05, -0.01], [0.01, -0.03]])
+        >>> risk.ScenarioRiskModel.max_average_cvar([calm, stressed], 0.03, confidence=0.9)
+        ScenarioRiskModel.max_average_cvar(<2 models>, 0.03, confidence=0.9)
+        >>> risk.ScenarioRiskModel.max_average_cvar([calm, stressed], 0.03, coefficients=[1.0, -1.0])
+        Traceback (most recent call last):
+            ...
+        ValueError: max_average_cvar: coefficients must be finite, non-negative and not all zero
         """
         sets, c = _scenario_sets("max_average_cvar", models, coefficients)
         return _MaxAverageCVaR(sets, limit, confidence, c)
@@ -228,7 +247,17 @@ class ScenarioRiskModel(RiskModel):
         return float(np.sqrt(self._probabilities @ shortfall**2))
 
     def max_semi_deviation(self, limit: float, target: float | None = None) -> Constraint:
-        """Constraint: the portfolio's downside deviation (see :meth:`semi_deviation`) is at most ``limit``."""
+        """Constraint: the portfolio's downside deviation (see :meth:`semi_deviation`) is at most ``limit``.
+
+        >>> from mofinopt import risk
+        >>> model = risk.ScenarioRiskModel([[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02]], assets=["a", "b"])
+        >>> model.max_semi_deviation(0.02, target=0.0)
+        ScenarioRiskModel.max_semi_deviation(0.02, target=0.0)
+        >>> model.max_semi_deviation(-0.02)
+        Traceback (most recent call last):
+            ...
+        ValueError: max_semi_deviation: limit must be positive and finite
+        """
         return _MaxSemiDeviation(self, limit, target)
 
     def worst_realization(self, weights: Vector) -> float:
@@ -245,7 +274,17 @@ class ScenarioRiskModel(RiskModel):
         return float(np.max(-(self._scenarios @ self._weights(weights))))
 
     def max_worst_realization(self, limit: float) -> Constraint:
-        """Constraint: the portfolio's worst loss (see :meth:`worst_realization`) is at most ``limit``."""
+        """Constraint: the portfolio's worst loss (see :meth:`worst_realization`) is at most ``limit``.
+
+        >>> from mofinopt import risk
+        >>> model = risk.ScenarioRiskModel([[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02]], assets=["a", "b"])
+        >>> model.max_worst_realization(0.02)
+        ScenarioRiskModel.max_worst_realization(0.02)
+        >>> model.max_worst_realization(float("inf"))
+        Traceback (most recent call last):
+            ...
+        ValueError: max_worst_realization: limit must be finite
+        """
         return _MaxWorstRealization(self, limit)
 
     def lower_partial_moment(self, weights: Vector, target: float | None = None) -> float:
@@ -266,7 +305,17 @@ class ScenarioRiskModel(RiskModel):
         return float(self._probabilities @ np.maximum(reference - returns, 0.0))
 
     def max_lower_partial_moment(self, limit: float, target: float | None = None) -> Constraint:
-        """Constraint: the expected shortfall (see :meth:`lower_partial_moment`) is at most ``limit``."""
+        """Constraint: the expected shortfall (see :meth:`lower_partial_moment`) is at most ``limit``.
+
+        >>> from mofinopt import risk
+        >>> model = risk.ScenarioRiskModel([[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02]], assets=["a", "b"])
+        >>> model.max_lower_partial_moment(0.01, target=0.0)
+        ScenarioRiskModel.max_lower_partial_moment(0.01, target=0.0)
+        >>> model.max_lower_partial_moment(-0.01)
+        Traceback (most recent call last):
+            ...
+        ValueError: max_lower_partial_moment: limit must be positive and finite
+        """
         return _MaxLowerPartialMoment(self, limit, target)
 
     def gini(self, weights: Vector) -> float:
@@ -293,6 +342,15 @@ class ScenarioRiskModel(RiskModel):
 
         Needs equally likely scenarios (``ValueError`` otherwise): the linear form sorts
         the scenario returns through a sorting network, ``O(T log^2 T)`` rows.
+
+        >>> from mofinopt import risk
+        >>> model = risk.ScenarioRiskModel([[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02]], assets=["a", "b"])
+        >>> model.max_gini(0.02)
+        ScenarioRiskModel.max_gini(0.02)
+        >>> model.max_gini(-0.02)
+        Traceback (most recent call last):
+            ...
+        ValueError: max_gini: limit must be positive and finite
         """
         self._check_equally_likely("max_gini")
         return _MaxGini(self, limit)
@@ -338,7 +396,17 @@ class ScenarioRiskModel(RiskModel):
         return _evar(losses, self._probabilities[keep], level)
 
     def max_evar(self, limit: float, confidence: float = 0.95) -> Constraint:
-        """Constraint: the portfolio's EVaR (see :meth:`evar`) is at most ``limit``."""
+        """Constraint: the portfolio's EVaR (see :meth:`evar`) is at most ``limit``.
+
+        >>> from mofinopt import risk
+        >>> model = risk.ScenarioRiskModel([[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02]], assets=["a", "b"])
+        >>> model.max_evar(0.03, confidence=0.9)
+        ScenarioRiskModel.max_evar(0.03, confidence=0.9)
+        >>> model.max_evar(0.03, confidence=90)
+        Traceback (most recent call last):
+            ...
+        ValueError: max_evar: confidence must be between 0 and 1, got 90
+        """
         return _MaxEVaR(self, limit, confidence)
 
     def _evar(self, problem: Problem, confidence: float) -> mf.Expression:
@@ -362,7 +430,17 @@ class ScenarioRiskModel(RiskModel):
         return (top + float(np.log(self._probabilities[keep] @ np.exp(exponents - top)))) / d
 
     def max_entropic_risk(self, limit: float, risk_aversion: float) -> Constraint:
-        """Constraint: the portfolio's entropic risk (see :meth:`entropic_risk`) is at most ``limit``."""
+        """Constraint: the portfolio's entropic risk (see :meth:`entropic_risk`) is at most ``limit``.
+
+        >>> from mofinopt import risk
+        >>> model = risk.ScenarioRiskModel([[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02]], assets=["a", "b"])
+        >>> model.max_entropic_risk(0.01, risk_aversion=2.0)
+        ScenarioRiskModel.max_entropic_risk(0.01, risk_aversion=2.0)
+        >>> model.max_entropic_risk(0.01, risk_aversion=0)
+        Traceback (most recent call last):
+            ...
+        ValueError: max_entropic_risk: risk_aversion must be positive and finite, got 0
+        """
         return _MaxEntropicRisk(self, limit, risk_aversion)
 
     def _entropic_risk(self, problem: Problem, risk_aversion: float) -> mf.Variable:
@@ -416,7 +494,17 @@ class ScenarioRiskModel(RiskModel):
         return self.cvar(w, level) + size * _dual_norm(w, which) / (1.0 - level)
 
     def max_robust_cvar(self, limit: float, confidence: float = 0.95, *, radius: float, norm: str = "l1") -> Constraint:
-        """Constraint: the worst-case CVaR (see :meth:`robust_cvar`) is at most ``limit``."""
+        """Constraint: the worst-case CVaR (see :meth:`robust_cvar`) is at most ``limit``.
+
+        >>> from mofinopt import risk
+        >>> model = risk.ScenarioRiskModel([[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02]], assets=["a", "b"])
+        >>> model.max_robust_cvar(0.03, radius=0.001, norm="l2")
+        ScenarioRiskModel.max_robust_cvar(0.03, confidence=0.95, radius=0.001, norm='l2')
+        >>> model.max_robust_cvar(0.03, radius=-0.001)
+        Traceback (most recent call last):
+            ...
+        ValueError: max_robust_cvar: radius must be finite and non-negative, got -0.001
+        """
         return _MaxRobustCVaR(self, limit, confidence, radius, norm)
 
     def _robust_cvar(self, problem: Problem, confidence: float, radius: float, norm: str) -> mf.Expression:
@@ -467,7 +555,17 @@ class ScenarioRiskModel(RiskModel):
         return float(p @ np.abs(y - p @ y))
 
     def max_mad(self, limit: float) -> Constraint:
-        """Constraint: the portfolio's mean absolute deviation (see :meth:`mad`) is at most ``limit``."""
+        """Constraint: the portfolio's mean absolute deviation (see :meth:`mad`) is at most ``limit``.
+
+        >>> from mofinopt import risk
+        >>> model = risk.ScenarioRiskModel([[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02]], assets=["a", "b"])
+        >>> model.max_mad(0.02)
+        ScenarioRiskModel.max_mad(0.02)
+        >>> model.max_mad(-0.02)
+        Traceback (most recent call last):
+            ...
+        ValueError: max_mad: limit must be positive
+        """
         return _MaxMAD(self, limit)
 
     def _mad(self, problem: Problem) -> mf.Expression:
@@ -493,7 +591,17 @@ class ScenarioRiskModel(RiskModel):
         return float(np.min(level * (p @ y - y) + below))
 
     def max_alpha_shortfall(self, limit: float, alpha: float = 0.05) -> Constraint:
-        """Constraint: the portfolio's alpha-shortfall (see :meth:`alpha_shortfall`) is at most ``limit``."""
+        """Constraint: the portfolio's alpha-shortfall (see :meth:`alpha_shortfall`) is at most ``limit``.
+
+        >>> from mofinopt import risk
+        >>> model = risk.ScenarioRiskModel([[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02]], assets=["a", "b"])
+        >>> model.max_alpha_shortfall(0.03, alpha=0.1)
+        ScenarioRiskModel.max_alpha_shortfall(0.03, alpha=0.1)
+        >>> model.max_alpha_shortfall(0.03, alpha=10)
+        Traceback (most recent call last):
+            ...
+        ValueError: max_alpha_shortfall: alpha must be between 0 and 1, got 10
+        """
         return _MaxAlphaShortfall(self, limit, alpha)
 
     def _alpha_shortfall(self, problem: Problem, alpha: float) -> mf.Expression:
@@ -525,7 +633,17 @@ class ScenarioRiskModel(RiskModel):
         return float(p @ np.where(z <= c, z**2, 2 * c * z - c**2))
 
     def max_huber(self, limit: float, threshold: float) -> Constraint:
-        """Constraint: the portfolio's Huber risk (see :meth:`huber`) is at most ``limit``."""
+        """Constraint: the portfolio's Huber risk (see :meth:`huber`) is at most ``limit``.
+
+        >>> from mofinopt import risk
+        >>> model = risk.ScenarioRiskModel([[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02]], assets=["a", "b"])
+        >>> model.max_huber(0.01, threshold=0.02)
+        ScenarioRiskModel.max_huber(0.01, threshold=0.02)
+        >>> model.max_huber(0.01, threshold=0)
+        Traceback (most recent call last):
+            ...
+        ValueError: max_huber: threshold must be positive and finite, got 0
+        """
         return _MaxHuber(self, limit, threshold)
 
     def _huber(self, problem: Problem, threshold: float) -> mf.Expression:
@@ -547,7 +665,17 @@ class ScenarioRiskModel(RiskModel):
         return float(self._probabilities @ np.abs(active))
 
     def max_absolute_tracking_error(self, benchmark_weights: Vector, limit: float) -> Constraint:
-        """Constraint: :meth:`absolute_tracking_error` is at most ``limit`` (Cookbook, eq. 7.3)."""
+        """Constraint: :meth:`absolute_tracking_error` is at most ``limit`` (Cookbook, eq. 7.3).
+
+        >>> from mofinopt import risk
+        >>> model = risk.ScenarioRiskModel([[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02]], assets=["a", "b"])
+        >>> model.max_absolute_tracking_error({"a": 0.6, "b": 0.4}, 0.01)
+        ScenarioRiskModel.max_absolute_tracking_error(..., 0.01)
+        >>> model.max_absolute_tracking_error({"a": 0.6, "b": 0.4}, -0.01)
+        Traceback (most recent call last):
+            ...
+        ValueError: max_absolute_tracking_error: limit must be positive
+        """
         return _MaxAbsoluteTrackingError(self, benchmark_weights, limit)
 
     def downside_tracking_error(self, weights: Vector, benchmark_weights: Vector) -> float:
@@ -561,7 +689,17 @@ class ScenarioRiskModel(RiskModel):
         return float(self._probabilities @ np.maximum(-active, 0.0))
 
     def max_downside_tracking_error(self, benchmark_weights: Vector, limit: float) -> Constraint:
-        """Constraint: :meth:`downside_tracking_error` is at most ``limit`` (Cookbook, eq. 7.4)."""
+        """Constraint: :meth:`downside_tracking_error` is at most ``limit`` (Cookbook, eq. 7.4).
+
+        >>> from mofinopt import risk
+        >>> model = risk.ScenarioRiskModel([[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02]], assets=["a", "b"])
+        >>> model.max_downside_tracking_error({"a": 0.6, "b": 0.4}, 0.01)
+        ScenarioRiskModel.max_downside_tracking_error(..., 0.01)
+        >>> model.max_downside_tracking_error({"a": 0.6, "b": 0.4}, -0.01)
+        Traceback (most recent call last):
+            ...
+        ValueError: max_downside_tracking_error: limit must be positive
+        """
         return _MaxDownsideTrackingError(self, benchmark_weights, limit)
 
     def _absolute_tracking_error(self, problem: Problem, benchmark: NDArray[np.float64]) -> mf.Expression:
@@ -589,7 +727,17 @@ class ScenarioRiskModel(RiskModel):
         return float(np.max(self._drawdowns(weights)))
 
     def max_drawdown(self, limit: float) -> Constraint:
-        """Constraint: the portfolio's maximum drawdown (see :meth:`drawdown`) is at most ``limit`` (eq. 2.13)."""
+        """Constraint: the portfolio's maximum drawdown (see :meth:`drawdown`) is at most ``limit`` (eq. 2.13).
+
+        >>> from mofinopt import risk
+        >>> model = risk.ScenarioRiskModel([[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02]], assets=["a", "b"])
+        >>> model.max_drawdown(0.1)
+        ScenarioRiskModel.max_drawdown(0.1)
+        >>> model.max_drawdown(-0.1)
+        Traceback (most recent call last):
+            ...
+        ValueError: max_drawdown: limit must be positive
+        """
         return _MaxDrawdown(self, limit)
 
     def _drawdowns(self, weights: Vector) -> NDArray[np.float64]:
@@ -610,7 +758,17 @@ class ScenarioRiskModel(RiskModel):
         return float(np.mean(self._drawdowns(weights)))
 
     def max_average_drawdown(self, limit: float) -> Constraint:
-        """Constraint: the portfolio's mean drawdown (see :meth:`average_drawdown`) is at most ``limit``."""
+        """Constraint: the portfolio's mean drawdown (see :meth:`average_drawdown`) is at most ``limit``.
+
+        >>> from mofinopt import risk
+        >>> model = risk.ScenarioRiskModel([[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02]], assets=["a", "b"])
+        >>> model.max_average_drawdown(0.05)
+        ScenarioRiskModel.max_average_drawdown(0.05)
+        >>> model.max_average_drawdown(-0.05)
+        Traceback (most recent call last):
+            ...
+        ValueError: max_average_drawdown: limit must be positive
+        """
         return _MaxAverageDrawdown(self, limit)
 
     def cdar(self, weights: Vector, confidence: float = 0.95) -> float:
@@ -631,7 +789,17 @@ class ScenarioRiskModel(RiskModel):
         return _tail_mean(drawdowns, np.full(drawdowns.size, 1.0 / drawdowns.size), level)
 
     def max_cdar(self, limit: float, confidence: float = 0.95) -> Constraint:
-        """Constraint: the portfolio's CDaR (see :meth:`cdar`) is at most ``limit``."""
+        """Constraint: the portfolio's CDaR (see :meth:`cdar`) is at most ``limit``.
+
+        >>> from mofinopt import risk
+        >>> model = risk.ScenarioRiskModel([[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02]], assets=["a", "b"])
+        >>> model.max_cdar(0.1, confidence=0.9)
+        ScenarioRiskModel.max_cdar(0.1, confidence=0.9)
+        >>> model.max_cdar(0.1, confidence=90)
+        Traceback (most recent call last):
+            ...
+        ValueError: max_cdar: confidence must be between 0 and 1, got 90
+        """
         return _MaxCDaR(self, limit, confidence)
 
     def ulcer_index(self, weights: Vector) -> float:
@@ -645,7 +813,17 @@ class ScenarioRiskModel(RiskModel):
         return float(np.sqrt(np.mean(self._drawdowns(weights) ** 2)))
 
     def max_ulcer_index(self, limit: float) -> Constraint:
-        """Constraint: the portfolio's ulcer index (see :meth:`ulcer_index`) is at most ``limit``."""
+        """Constraint: the portfolio's ulcer index (see :meth:`ulcer_index`) is at most ``limit``.
+
+        >>> from mofinopt import risk
+        >>> model = risk.ScenarioRiskModel([[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02]], assets=["a", "b"])
+        >>> model.max_ulcer_index(0.05)
+        ScenarioRiskModel.max_ulcer_index(0.05)
+        >>> model.max_ulcer_index(-0.05)
+        Traceback (most recent call last):
+            ...
+        ValueError: max_ulcer_index: limit must be positive
+        """
         return _MaxUlcerIndex(self, limit)
 
     def edar(self, weights: Vector, confidence: float = 0.95) -> float:
@@ -658,7 +836,17 @@ class ScenarioRiskModel(RiskModel):
         return _evar(drawdowns, np.full(drawdowns.size, 1.0 / drawdowns.size), level)
 
     def max_edar(self, limit: float, confidence: float = 0.95) -> Constraint:
-        """Constraint: the portfolio's EDaR (see :meth:`edar`) is at most ``limit``."""
+        """Constraint: the portfolio's EDaR (see :meth:`edar`) is at most ``limit``.
+
+        >>> from mofinopt import risk
+        >>> model = risk.ScenarioRiskModel([[0.02, 0.01], [-0.03, 0.00], [0.01, -0.02]], assets=["a", "b"])
+        >>> model.max_edar(0.1, confidence=0.9)
+        ScenarioRiskModel.max_edar(0.1, confidence=0.9)
+        >>> model.max_edar(0.1, confidence=90)
+        Traceback (most recent call last):
+            ...
+        ValueError: max_edar: confidence must be between 0 and 1, got 90
+        """
         return _MaxEDaR(self, limit, confidence)
 
     def _average_drawdown(self, problem: Problem) -> mf.Expression:

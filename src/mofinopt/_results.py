@@ -13,7 +13,7 @@ from numpy.typing import NDArray
 
 from mofinopt._logging import current_run_id, fields
 from mofinopt._logging import optimizer_logger as _log
-from mofinopt._problem import Gradient, Limit, Problem, align, labelled
+from mofinopt._problem import Limit, Problem, align, labelled
 from mofinopt._solver import _Solution
 from mofinopt.constraint import Custom
 from mofinopt.errors import OptimizationError

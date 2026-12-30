@@ -7,14 +7,14 @@ from __future__ import annotations
 import math
 from collections.abc import Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, ClassVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import mosek.fusion as mf
 import numpy as np
 
 from mofinopt._bounds import Bound, bounded, check_bound, is_real
 from mofinopt._constraint import Constraint
-from mofinopt._problem import as_dict, check_labels, is_mapping, labels
+from mofinopt._problem import Labels, as_dict, check_labels, is_mapping, labels
 from mofinopt.uncertainty import _check_uncertainty, _repr, _worst_case_return
 
 if TYPE_CHECKING:
@@ -217,7 +217,7 @@ def _frame_labels(
     """The row names and assets; a DataFrame lends its index and columns for those not given."""
     if not hasattr(rows, "columns"):
         return names, assets
-    frame = cast("Any", rows)
+    frame = cast(Any, rows)
     return list(frame.index) if names is None else names, list(frame.columns) if assets is None else assets
 
 
@@ -281,7 +281,7 @@ class LinearConstraints(Constraint):
                 msg = f"LinearConstraints: A must have one column per asset ({n}), got {matrix.shape[1]}"
                 raise ValueError(msg)
             return matrix
-        given = cast("Labels", self.assets)
+        given = cast(Labels, self.assets)
         check_labels(given, problem.assets, "LinearConstraints.assets")
         column = {label: index for index, label in enumerate(given)}
         return matrix[:, [column[asset] for asset in problem.assets]]
@@ -296,7 +296,7 @@ class LinearConstraints(Constraint):
         high = np.full(rows, np.inf if self.upper is None else self.upper)
         equal = low == high
         expr = mf.Expr.mul(mf.Matrix.dense(matrix), problem.weights)
-        names = cast("Labels", self.names)
+        names = cast(Labels, self.names)
 
         def gradient(_: NDArray[np.float64]) -> NDArray[np.float64]:
             """The rows of ``A``: the rows are linear in the weights."""

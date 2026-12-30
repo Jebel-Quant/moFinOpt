@@ -4,6 +4,10 @@
 
 They call back into the model that made them, so this module names ``ScenarioRiskModel``
 in annotations only.
+
+Most set ``model`` and ``limit`` themselves instead of calling ``_MaxVolatility.__init__``,
+which requires a positive limit: theirs may be negative (a CVaR, a worst loss) or must
+also be finite, with a message of their own.
 """
 
 from __future__ import annotations
@@ -193,7 +197,8 @@ class _MaxWorstRealization(_MaxVolatility):
         if not np.isfinite(limit):
             msg = "max_worst_realization: limit must be finite"
             raise ValueError(msg)
-        super().__init__(model, limit)
+        self.model = model
+        self.limit = float(limit)
 
     def _apply(self, problem: Problem) -> None:
         """Cap the worst-loss bound; refuse a limit made by a different model."""
@@ -212,7 +217,8 @@ class _MaxLowerPartialMoment(_MaxVolatility):
         if not (limit > 0 and np.isfinite(limit)):
             msg = "max_lower_partial_moment: limit must be positive and finite"
             raise ValueError(msg)
-        super().__init__(model, limit)
+        self.model = model
+        self.limit = float(limit)
         self.target = _target("max_lower_partial_moment", target)
 
     def __repr__(self) -> str:
@@ -236,7 +242,8 @@ class _MaxGini(_MaxVolatility):
         if not (limit > 0 and np.isfinite(limit)):
             msg = "max_gini: limit must be positive and finite"
             raise ValueError(msg)
-        super().__init__(model, float(limit))
+        self.model = model
+        self.limit = float(limit)
 
     def _apply(self, problem: Problem) -> None:
         """Cap the Gini bound; refuse a limit made by a different model."""
@@ -255,7 +262,8 @@ class _MaxEVaR(_MaxVolatility):
         if not np.isfinite(limit):
             msg = "max_evar: limit must be finite"
             raise ValueError(msg)
-        super().__init__(model, float(limit))
+        self.model = model
+        self.limit = float(limit)
         self.confidence = _confidence("max_evar", confidence)
 
     def __repr__(self) -> str:
@@ -279,7 +287,8 @@ class _MaxEntropicRisk(_MaxVolatility):
         if not np.isfinite(limit):
             msg = "max_entropic_risk: limit must be finite"
             raise ValueError(msg)
-        super().__init__(model, float(limit))
+        self.model = model
+        self.limit = float(limit)
         self.risk_aversion = _risk_aversion("max_entropic_risk", risk_aversion)
 
     def __repr__(self) -> str:
@@ -307,7 +316,8 @@ class _MaxCVaR(_MaxVolatility):
         if not np.isfinite(limit):
             msg = "max_cvar: limit must be finite"
             raise ValueError(msg)
-        super().__init__(model, float(limit))
+        self.model = model
+        self.limit = float(limit)
         self.confidence = _confidence("max_cvar", confidence)
 
     def __repr__(self) -> str:
@@ -364,7 +374,9 @@ class _MaxSemiDeviation(_MaxVolatility):
         if not (limit > 0 and np.isfinite(limit)):
             msg = "max_semi_deviation: limit must be positive and finite"
             raise ValueError(msg)
-        super().__init__(model, float(limit), _target("max_semi_deviation", target))
+        self.model = model
+        self.limit = float(limit)
+        self.target = _target("max_semi_deviation", target)
 
     def __repr__(self) -> str:
         """Read like the call that made it."""
@@ -387,7 +399,8 @@ class _MaxRobustCVaR(_MaxVolatility):
         if not np.isfinite(limit):
             msg = "max_robust_cvar: limit must be finite"
             raise ValueError(msg)
-        super().__init__(model, float(limit))
+        self.model = model
+        self.limit = float(limit)
         self.confidence = _confidence("max_robust_cvar", confidence)
         self.radius = _radius("max_robust_cvar", radius)
         self.norm = _norm("max_robust_cvar", norm)

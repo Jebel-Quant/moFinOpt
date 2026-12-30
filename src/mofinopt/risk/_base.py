@@ -107,7 +107,7 @@ class RiskModel(ABC):
             ...
         ValueError: max_volatility: limit must be positive
         """
-        return _MaxVolatility(self, limit)
+        return MaxVolatility(self, limit)
 
     def _benchmark(self, benchmark_weights: Vector) -> NDArray[np.float64]:
         """Align benchmark weights onto the model's assets; they must be finite."""
@@ -142,7 +142,7 @@ class RiskModel(ABC):
             ...
         ValueError: max_tracking_error: limit must be positive
         """
-        return _MaxTrackingError(self, benchmark_weights, limit)
+        return MaxTrackingError(self, benchmark_weights, limit)
 
     @abstractmethod
     def _risk_vector(self, problem: Problem) -> mf.Expression:
@@ -164,7 +164,7 @@ class RiskModel(ABC):
         return mf.Expr.mul(mf.Matrix.dense(g.T), mf.Expr.sub(problem.weights, benchmark))
 
 
-class _MaxVolatility(Constraint):
+class MaxVolatility(Constraint):
     """``volatility <= limit``, bound to the risk model that created it."""
 
     #: The method name that made it, for messages and the repr.
@@ -196,7 +196,7 @@ class _MaxVolatility(Constraint):
         problem.cap_volatility(self.limit)
 
 
-class _MaxTrackingError(_MaxVolatility):
+class MaxTrackingError(MaxVolatility):
     """``tracking error <= limit``, bound to the risk model that created it."""
 
     _name = "max_tracking_error"
@@ -216,7 +216,7 @@ class _MaxTrackingError(_MaxVolatility):
         problem.cap_tracking_error(self.benchmark, self.limit)
 
 
-def _risk_aversion(name: str, risk_aversion: float) -> float:
+def check_risk_aversion(name: str, risk_aversion: float) -> float:
     """Require a positive, finite risk aversion."""
     if not (0 < risk_aversion < float("inf")):
         msg = f"{name}: risk_aversion must be positive and finite, got {risk_aversion!r}"

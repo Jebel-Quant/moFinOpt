@@ -68,7 +68,7 @@ def model_size(model: mf.Model) -> dict[str, int]:
     }
 
 
-class _SolverLog:
+class SolverLog:
     """A stream for ``Model.setLogHandler`` that forwards MOSEK's log line by line."""
 
     def __init__(self) -> None:
@@ -97,4 +97,4 @@ class _SolverLog:
 def attach_solver_log(model: mf.Model) -> None:
     """Send MOSEK's log for ``model`` to ``mofinopt.solver``, if that logger wants ``DEBUG``."""
     if solver_logger.isEnabledFor(logging.DEBUG):
-        model.setLogHandler(_SolverLog())
+        model.setLogHandler(SolverLog())

@@ -29,12 +29,12 @@ import mosek.fusion as mf
 import numpy as np
 from numpy.typing import NDArray
 
-from mofinopt._constraint import Constraint, _homogeneous
+from mofinopt._constraint import Constraint, homogeneous
 from mofinopt._logging import run
 from mofinopt._problem import Labels, Problem, Vector, align, labelled
-from mofinopt._solver import _DEFAULT_OPTIONS, _log_solve, _solve, _status_reason
+from mofinopt._solver import DEFAULT_OPTIONS, log_solve, solve, status_reason
 from mofinopt._tree import ScenarioTree
-from mofinopt._tree_goals import TreeLimit, TreeObjective, _confidence, _TreeBuild
+from mofinopt._tree_goals import TreeBuild, TreeLimit, TreeObjective, check_confidence
 from mofinopt.constraint import Budget
 from mofinopt.errors import OptimizationError
 from mofinopt.risk import SampleCovariance
@@ -119,7 +119,7 @@ class TreePlan:
         >>> round(plan.cvar(0.5), 3)
         0.056
         """
-        _confidence(confidence, "TreePlan.cvar")
+        check_confidence(confidence, "TreePlan.cvar")
         losses = np.array([self.initial_wealth - w for w in self.terminal_wealth.values()])
         p = np.array(list(self.leaf_probabilities.values()))
         order = np.argsort(-losses)
@@ -144,7 +144,7 @@ def _checked_constraints(constraints: Iterable[object]) -> list[Constraint]:
             raise TypeError(msg)
         if isinstance(item, Budget) and type(item).__name__ in {"Budget", "FullyInvested"} and float(item.total) == 1.0:
             continue  # each node already invests exactly its wealth
-        if isinstance(item, Budget) or not _homogeneous(item) or not _is_library_constraint(item):
+        if isinstance(item, Budget) or not homogeneous(item) or not _is_library_constraint(item):
             refused.append(repr(item))
             continue
         kept.append(item)
@@ -213,7 +213,7 @@ def _build_tree(
     start: NDArray[np.float64],
     start_wealth: float,
     rates: NDArray[np.float64],
-) -> _TreeBuild:
+) -> TreeBuild:
     """Add a Problem per decision node, the wealth dynamics, the limits and the objective to ``model``."""
     assets = tree.asset_labels
     n = len(assets)
@@ -256,7 +256,7 @@ def _build_tree(
     leaves = tree.leaves
     terminal = mf.Expr.reshape(mf.Expr.vstack([arriving(leaf)[1] for leaf in leaves]), len(leaves))
     probabilities = tree.path_probabilities()[list(leaves)]
-    build = _TreeBuild(tree, model, problems, costs, terminal, probabilities, start_wealth + float(flows[0]))
+    build = TreeBuild(tree, model, problems, costs, terminal, probabilities, start_wealth + float(flows[0]))
     for limit in limits:
         with build.root.owned_by(limit):
             limit._apply(build)
@@ -339,11 +339,11 @@ def optimize_tree(
 
     with run() as run_id, mf.Model("mofinopt-tree") as model:
         build = _build_tree(model, tree, objective, checked, limits, start, start_wealth, rates)
-        _solve(model)
+        solve(model)
         status = model.getPrimalSolutionStatus()
-        _log_solve(model, " on the tree", status, None)
+        log_solve(model, " on the tree", status, None)
         if status != mf.SolutionStatus.Optimal:
-            reason = _status_reason(model.getProblemStatus(), build.root, _DEFAULT_OPTIONS)
+            reason = status_reason(model.getProblemStatus(), build.root, DEFAULT_OPTIONS)
             msg = f"No optimal plan on the tree: {reason}."
             raise OptimizationError(msg)
         value = float(model.primalObjValue())

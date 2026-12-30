@@ -42,7 +42,6 @@ _GENERIC_FRAMES = frozenset(
         "apply",
         "constrain",
         "limit",
-        "_build",
         "__init__",
         "owned_by",
         "function",
@@ -56,20 +55,20 @@ _GENERIC_FRAMES = frozenset(
 #: The exporter's own modules, whose frames say nothing about what the library is building.
 _EXPORTER = "mofinopt._export"
 
-_RESERVED = frozenset(
+RESERVED = frozenset(
     {"np", "M", "Model", "Expr", "Domain", "Var", "Matrix", "ObjectiveSense", "weights", "value", "scale_level"}
 )
 
 
 @dataclass(frozen=True)
-class _Ref:
+class Ref:
     """A reference to the result of statement ``index``."""
 
     index: int
 
 
 @dataclass(frozen=True)
-class _Call:
+class Call:
     """``head(args...)``; ``head`` is a dotted name or a ``(receiver, method)`` pair."""
 
     head: str | tuple[Any, str]
@@ -77,7 +76,7 @@ class _Call:
 
 
 @dataclass(frozen=True)
-class _Seq:
+class Seq:
     """A list or tuple literal of nodes."""
 
     items: tuple[Any, ...]
@@ -85,10 +84,10 @@ class _Seq:
 
 
 @dataclass
-class _Stmt:
+class Stmt:
     """One recorded call, or a comment (``call`` None)."""
 
-    call: _Call | None
+    call: Call | None
     hint: str
     pure: bool
     comment: str | None = None
@@ -97,19 +96,19 @@ class _Stmt:
 
 def _refs(node: Any) -> Iterator[int]:
     """The statements ``node`` refers to."""
-    if isinstance(node, _Ref):
+    if isinstance(node, Ref):
         yield node.index
-    elif isinstance(node, _Call):
+    elif isinstance(node, Call):
         if isinstance(node.head, tuple):
             yield from _refs(node.head[0])
         for arg in node.args:
             yield from _refs(arg)
-    elif isinstance(node, _Seq):
+    elif isinstance(node, Seq):
         for item in node.items:
             yield from _refs(item)
 
 
-def _float(value: float) -> str:
+def float_source(value: float) -> str:
     """Python source for a float, including infinities."""
     if math.isinf(value):
         return "float('inf')" if value > 0 else "-float('inf')"
@@ -125,7 +124,7 @@ def _scalar(value: Any) -> str | None:
     if isinstance(value, numbers.Integral):
         return repr(int(value))
     if isinstance(value, numbers.Real):
-        return _float(float(value))
+        return float_source(float(value))
     if isinstance(value, str):
         return repr(value)
     if type(value).__name__ == "ObjectiveSense":
@@ -133,7 +132,7 @@ def _scalar(value: Any) -> str | None:
     return None
 
 
-def _identifier(text: str) -> str:
+def identifier(text: str) -> str:
     """A Python identifier built from ``text``."""
     stem = re.sub(r"\W+", "_", text).strip("_").lower() or "t"
     if stem[0].isdigit() or keyword.iskeyword(stem):
@@ -141,7 +140,7 @@ def _identifier(text: str) -> str:
     return stem
 
 
-def _unique(stem: str, taken: set[str]) -> str:
+def unique_name(stem: str, taken: set[str]) -> str:
     """``stem``, or ``stem2``, ``stem3``... if taken."""
     if stem not in taken:
         return stem
@@ -151,8 +150,8 @@ def _unique(stem: str, taken: set[str]) -> str:
     return f"{stem}{n}"
 
 
-class _Tracer:
-    """Record Fusion calls as statements, for ``_Renderer`` to write as a script."""
+class Tracer:
+    """Record Fusion calls as statements, for ``Renderer`` to write as a script."""
 
     def __init__(self, model: mf.Model, arrays: dict[str, np.ndarray], imported: frozenset[str]) -> None:
         """Trace calls on ``model``; name ``arrays`` by their key, ``imported`` ones come from a module."""
@@ -162,7 +161,7 @@ class _Tracer:
         self.arrays = arrays
         self.imported = imported
         self.used_arrays: dict[str, np.ndarray] = {}
-        self.statements: list[_Stmt] = []
+        self.statements: list[Stmt] = []
         self.index: dict[int, int] = {}
         self.alive: list[Any] = []  # keeps traced objects alive, so their ids stay unique
         self.depth = 0
@@ -181,7 +180,7 @@ class _Tracer:
 
     def comment(self, text: str) -> None:
         """Add a comment line (whitespace runs, newlines included, become one space)."""
-        self.statements.append(_Stmt(None, "", pure=False, comment=" ".join(text.split())))
+        self.statements.append(Stmt(None, "", pure=False, comment=" ".join(text.split())))
 
     def array(self, value: np.ndarray) -> str:
         """The name of a float array: a known one (or its transpose), else a new one."""
@@ -193,7 +192,7 @@ class _Tracer:
             if known.ndim == 2 and known.T.shape == value.shape and np.array_equal(known.T, value):
                 self.used_arrays[name] = known
                 return f"{name}.T"
-        name = _unique(_identifier(f"data{len(self.arrays)}"), set(self.arrays) | _RESERVED)
+        name = unique_name(identifier(f"data{len(self.arrays)}"), set(self.arrays) | RESERVED)
         self.arrays[name] = value
         self.used_arrays[name] = value
         return name
@@ -203,7 +202,7 @@ class _Tracer:
         if value is self.model:
             return "M"
         if id(value) in self.index:
-            return _Ref(self.index[id(value)])
+            return Ref(self.index[id(value)])
         scalar = _scalar(value)
         if scalar is not None:
             return scalar
@@ -221,16 +220,16 @@ class _Tracer:
                 return repr([int(v) for v in value])
             return self.array(np.asarray(value, dtype=np.float64))
         items = tuple(self.node(v) for v in value)
-        return _Seq(items, "[]" if isinstance(value, list) else "()")
+        return Seq(items, "[]" if isinstance(value, list) else "()")
 
     def record(
         self, head: str | tuple[Any, str], args: tuple, kwargs: dict, result: Any, *, pure: bool, hint: str
     ) -> None:
         """Add the statement ``result = head(*args, **kwargs)``."""
-        nodes = tuple(self.node(a) for a in args) + tuple(_Call(f"{k}=", (self.node(v),)) for k, v in kwargs.items())
+        nodes = tuple(self.node(a) for a in args) + tuple(Call(f"{k}=", (self.node(v),)) for k, v in kwargs.items())
         head_node = (self.node(head[0]), head[1]) if isinstance(head, tuple) else head
-        call = _Call(head_node, nodes)
-        self.statements.append(_Stmt(call, hint, pure, refs=list(_refs(call))))
+        call = Call(head_node, nodes)
+        self.statements.append(Stmt(call, hint, pure, refs=list(_refs(call))))
         if result is not None and not isinstance(result, (numbers.Number, str)):
             self.bind(result, len(self.statements) - 1)
 
@@ -261,7 +260,7 @@ def _purpose(*, by_key: bool = True) -> str | None:
 
 
 @contextlib.contextmanager
-def _patched(owner: type, attr: str, value: Any) -> Iterator[None]:
+def patched(owner: type, attr: str, value: Any) -> Iterator[None]:
     """Set ``owner.attr`` to ``value`` for the block, restoring (or removing) it after."""
     had = attr in owner.__dict__
     original = owner.__dict__.get(attr)
@@ -276,7 +275,7 @@ def _patched(owner: type, attr: str, value: Any) -> Iterator[None]:
 
 
 def _wrap(
-    stack: contextlib.ExitStack, tracer: _Tracer, owner: type, attr: str, *, head: Any, pure: bool, hint: Any
+    stack: contextlib.ExitStack, tracer: Tracer, owner: type, attr: str, *, head: Any, pure: bool, hint: Any
 ) -> None:
     """Replace ``owner.attr`` (until ``stack`` closes) by a version that records its top-level calls."""
     original = owner.__dict__[attr]
@@ -296,7 +295,7 @@ def _wrap(
         tracer.record(head(args), call_args, kwargs, result, pure=pure, hint=hint(args))
         return result
 
-    stack.enter_context(_patched(owner, attr, staticmethod(traced) if static else traced))
+    stack.enter_context(patched(owner, attr, staticmethod(traced) if static else traced))
 
 
 def _variable_hint(args: tuple) -> str:
@@ -316,7 +315,7 @@ def _method_head(attr: str) -> Any:
     return lambda args: (args[0], attr)
 
 
-def _wrap_static(stack: contextlib.ExitStack, tracer: _Tracer) -> None:
+def _wrap_static(stack: contextlib.ExitStack, tracer: Tracer) -> None:
     """Trace the public static functions of ``Expr``, ``Domain``, ``Var`` and ``Matrix``."""
     for name, default in _STATIC_CLASSES.items():
         cls = getattr(mf, name)
@@ -326,14 +325,14 @@ def _wrap_static(stack: contextlib.ExitStack, tracer: _Tracer) -> None:
                 _wrap(stack, tracer, cls, attr, head=lambda _a, h=head: h, pure=True, hint=_expression_hint(default))
 
 
-def _wrap_model(stack: contextlib.ExitStack, tracer: _Tracer) -> None:
+def _wrap_model(stack: contextlib.ExitStack, tracer: Tracer) -> None:
     """Trace the methods that add to a ``Model``."""
     for attr in _MODEL_METHODS:
         hint = _variable_hint if attr in ("variable", "parameter") else (lambda _a, a=attr: _purpose() or a)
         _wrap(stack, tracer, mf.Model, attr, head=_method_head(attr), pure=False, hint=hint)
 
 
-def _wrap_objects(stack: contextlib.ExitStack, tracer: _Tracer) -> None:
+def _wrap_objects(stack: contextlib.ExitStack, tracer: Tracer) -> None:
     """Trace the slicing and typing methods of Fusion's variables, expressions and parameters."""
     classes = {cls for cls in vars(mf).values() if isinstance(cls, type)}
     for cls in classes:
@@ -345,7 +344,7 @@ def _wrap_objects(stack: contextlib.ExitStack, tracer: _Tracer) -> None:
 
 
 @contextlib.contextmanager
-def _tracing(tracer: _Tracer) -> Iterator[None]:
+def tracing(tracer: Tracer) -> Iterator[None]:
     """Patch the Fusion API so that ``tracer`` records every call made by the library."""
     with contextlib.ExitStack() as stack:
         _wrap_static(stack, tracer)

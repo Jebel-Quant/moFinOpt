@@ -13,9 +13,9 @@ import mosek.fusion as mf
 import numpy as np
 
 from mofinopt._problem import check_labels, labels
-from mofinopt.objective._base import Objective, _check_benchmark
+from mofinopt._worst_case import check_uncertainty, nominal_repr, worst_case_return
+from mofinopt.objective._base import Objective, check_benchmark
 from mofinopt.risk import GaussianMixture
-from mofinopt.uncertainty import _check_uncertainty, _repr, _worst_case_return
 
 if TYPE_CHECKING:
     from numpy.typing import ArrayLike, NDArray
@@ -41,16 +41,16 @@ class MaximizeReturn(Objective):
     expected_returns: Vector
     uncertainty: UncertaintySet | None = None
 
-    __repr__ = _repr
+    __repr__ = nominal_repr
 
     def __post_init__(self) -> None:
         """Require ``uncertainty`` to be an uncertainty set or ``None``."""
-        _check_uncertainty("MaximizeReturn", self.uncertainty)
+        check_uncertainty("MaximizeReturn", self.uncertainty)
 
     def _expression(self, problem: Problem) -> mf.Expression:
         """Return ``mu' w`` (plus ``rate * cash`` with a cash position), less the worst-case shortfall."""
         mu = problem.align(self.expected_returns, "expected_returns", finite=True)
-        return _worst_case_return(problem, mu, self.uncertainty)
+        return worst_case_return(problem, mu, self.uncertainty)
 
 
 @dataclass(frozen=True)
@@ -103,7 +103,7 @@ class MinimizeActiveRisk(Objective):
 
     def __post_init__(self) -> None:
         """Require finite benchmark weights, one per asset."""
-        _check_benchmark("MinimizeActiveRisk", self.benchmark_weights)
+        check_benchmark("MinimizeActiveRisk", self.benchmark_weights)
 
     def _maximizes(self) -> bool:
         """Tracking error is minimised."""
@@ -254,14 +254,14 @@ class MeanVariance(Objective):
     risk_aversion: float = 1.0
     uncertainty: UncertaintySet | None = None
 
-    __repr__ = _repr
+    __repr__ = nominal_repr
 
     def __post_init__(self) -> None:
         """Require positive risk aversion and an uncertainty set or ``None``."""
         if not self.risk_aversion > 0:
             msg = "MeanVariance: risk_aversion must be positive"
             raise ValueError(msg)
-        _check_uncertainty("MeanVariance", self.uncertainty)
+        check_uncertainty("MeanVariance", self.uncertainty)
 
     def _expression(self, problem: Problem) -> mf.Expression:
         """Return ``mu' w - (gamma / 2) v`` with ``v >= variance``.
@@ -275,7 +275,7 @@ class MeanVariance(Objective):
             penalty = mf.Expr.mul(0.5 * self.risk_aversion, problem.variance())
         else:
             penalty = mf.Expr.mul(0.5, mf.Expr.mul(swept, problem.variance()))
-        return mf.Expr.sub(_worst_case_return(problem, mu, self.uncertainty), penalty)
+        return mf.Expr.sub(worst_case_return(problem, mu, self.uncertainty), penalty)
 
 
 @dataclass(frozen=True, eq=False, repr=False)
@@ -302,17 +302,17 @@ class MeanVolatility(Objective):
     risk_aversion: float = 1.0
     uncertainty: UncertaintySet | None = None
 
-    __repr__ = _repr
+    __repr__ = nominal_repr
 
     def __post_init__(self) -> None:
         """Require a finite, non-negative risk aversion and an uncertainty set or ``None``."""
         if not (self.risk_aversion >= 0 and math.isfinite(self.risk_aversion)):
             msg = "MeanVolatility: risk_aversion must be finite and non-negative"
             raise ValueError(msg)
-        _check_uncertainty("MeanVolatility", self.uncertainty)
+        check_uncertainty("MeanVolatility", self.uncertainty)
 
     def _expression(self, problem: Problem) -> mf.Expression:
         """Return the (worst-case) return ``mu' w`` less ``delta t``, with ``t >= volatility``."""
         mu = problem.align(self.expected_returns, "expected_returns", finite=True)
-        wc_return = _worst_case_return(problem, mu, self.uncertainty)
+        wc_return = worst_case_return(problem, mu, self.uncertainty)
         return mf.Expr.sub(wc_return, mf.Expr.mul(float(self.risk_aversion), problem.volatility()))

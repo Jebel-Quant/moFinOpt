@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from mofinopt import OptimizationError, constraint, frontier, multiperiod, objective, optimize, risk, risk_budgeting
-from mofinopt._logging import _SolverLog, current_run_id, fields, run
+from mofinopt._logging import SolverLog, current_run_id, fields, run
 
 MODEL = risk.SampleCovariance(np.diag([0.04, 0.09, 0.16]), assets=("a", "b", "c"))
 MU = {"a": 0.05, "b": 0.08, "c": 0.10}
@@ -199,7 +199,7 @@ class TestSolverStream:
 
     def test_buffers_partial_lines_until_flush(self, caplog: pytest.LogCaptureFixture) -> None:
         """Complete lines are logged on write, the rest on flush, blank lines never."""
-        stream = _SolverLog()
+        stream = SolverLog()
         with caplog.at_level(logging.DEBUG, logger="mofinopt.solver"):
             stream.write("first\n\nsec")
             assert [record.getMessage() for record in caplog.records] == ["first"]

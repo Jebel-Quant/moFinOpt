@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from mofinopt import OptimizationError, estimate, risk, risk_budgeting
-from mofinopt.optimizer import _polish
+from mofinopt._newton import polish_weights
 
 
 def _weights(result) -> np.ndarray:
@@ -145,7 +145,7 @@ def test_polish_keeps_weights_positive() -> None:
     """A Newton step that would push a weight to zero or below is not taken."""
     covariance = np.array([[1.266, 1.372], [1.372, 1.894]])
     start = np.array([0.264, 2.02])
-    assert np.array_equal(_polish(covariance, np.array([0.5, 0.5]), start), start)
+    assert np.array_equal(polish_weights(covariance, np.array([0.5, 0.5]), start), start)
 
 
 class TestSignsCallSite:

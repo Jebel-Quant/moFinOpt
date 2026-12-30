@@ -15,7 +15,7 @@ import numpy as np
 from mofinopt._bounds import Bound, bounded, check_bound, is_real
 from mofinopt._constraint import Constraint
 from mofinopt._problem import Labels, as_dict, check_labels, is_mapping, labels
-from mofinopt.uncertainty import _check_uncertainty, _repr, _worst_case_return
+from mofinopt._worst_case import check_uncertainty, nominal_repr, worst_case_return
 
 if TYPE_CHECKING:
     from numpy.typing import ArrayLike, NDArray
@@ -41,21 +41,21 @@ class MinReturn(Constraint):
     target: float
     uncertainty: UncertaintySet | None = None
 
-    __repr__ = _repr
+    __repr__ = nominal_repr
 
     def __post_init__(self) -> None:
         """Require a finite target and an uncertainty set or ``None``."""
         if not math.isfinite(self.target):
             msg = "MinReturn: target must be finite"
             raise ValueError(msg)
-        _check_uncertainty("MinReturn", self.uncertainty)
+        check_uncertainty("MinReturn", self.uncertainty)
 
     _homogeneous: ClassVar[bool] = True
 
     def _apply(self, problem: Problem) -> None:
         """Add ``mu' w (+ rate * cash) - shortfall >= target``."""
         mu = problem.align(self.expected_returns, "MinReturn.expected_returns", finite=True)
-        wc_return = _worst_case_return(problem, mu, self.uncertainty)
+        wc_return = worst_case_return(problem, mu, self.uncertainty)
         # Without uncertainty the return is linear in the weights, with gradient mu.
         rows = mu[None, :]
         gradient = None if self.uncertainty is not None else (lambda _: rows)

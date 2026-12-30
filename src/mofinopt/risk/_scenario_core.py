@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from mofinopt._problem import Problem
 
 
-class _ScenarioCore(RiskModel):
+class ScenarioCore(RiskModel):
     """Return scenarios with probabilities, and the volatility they imply; see ``ScenarioRiskModel``."""
 
     def __init__(

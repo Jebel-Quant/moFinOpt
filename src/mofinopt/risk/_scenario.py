@@ -14,14 +14,14 @@ from numpy.typing import ArrayLike, NDArray
 
 from mofinopt._constraint import Constraint
 from mofinopt._problem import Vector
-from mofinopt.risk._scenario_checks import _confidence, _set_weights
-from mofinopt.risk._scenario_deviation import _DeviationMeasures
-from mofinopt.risk._scenario_drawdown import _DrawdownMeasures
-from mofinopt.risk._scenario_limits import _MaxAverageCVaR
-from mofinopt.risk._scenario_tail import _TailMeasures
+from mofinopt.risk._scenario_checks import check_confidence, set_weights
+from mofinopt.risk._scenario_deviation import DeviationMeasures
+from mofinopt.risk._scenario_drawdown import DrawdownMeasures
+from mofinopt.risk._scenario_limits import MaxAverageCVaR
+from mofinopt.risk._scenario_tail import TailMeasures
 
 
-class ScenarioRiskModel(_TailMeasures, _DeviationMeasures, _DrawdownMeasures):
+class ScenarioRiskModel(TailMeasures, DeviationMeasures, DrawdownMeasures):
     """Risk from return scenarios: ``T`` joint outcomes of the ``n`` asset returns.
 
     The scenarios are the rows of a ``T x n`` array, each with a probability (equal if
@@ -93,7 +93,7 @@ class ScenarioRiskModel(_TailMeasures, _DeviationMeasures, _DrawdownMeasures):
         >>> round(risk.ScenarioRiskModel.average_cvar([calm, stressed], [0.5, 0.5], confidence=0.5), 4)
         0.0125
         """
-        level = _confidence("average_cvar", confidence)
+        level = check_confidence("average_cvar", confidence)
         sets, c = _scenario_sets("average_cvar", models, coefficients)
         return float(sum(ck * model.cvar(weights, level) for model, ck in zip(sets, c, strict=True)))
 
@@ -121,7 +121,7 @@ class ScenarioRiskModel(_TailMeasures, _DeviationMeasures, _DrawdownMeasures):
         ValueError: max_average_cvar: coefficients must be finite, non-negative and not all zero
         """
         sets, c = _scenario_sets("max_average_cvar", models, coefficients)
-        return _MaxAverageCVaR(sets, limit, confidence, c)
+        return MaxAverageCVaR(sets, limit, confidence, c)
 
 
 def _scenario_sets(
@@ -136,4 +136,4 @@ def _scenario_sets(
     if any(len(model.assets) != len(first) or set(model.assets) != set(first) for model in sets[1:]):
         msg = f"{name}: every scenario model must have the same assets"
         raise ValueError(msg)
-    return sets, _set_weights(name, len(sets), coefficients)
+    return sets, set_weights(name, len(sets), coefficients)

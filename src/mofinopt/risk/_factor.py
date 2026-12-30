@@ -22,7 +22,7 @@ from mofinopt._bounds import (
 from mofinopt._constraint import Constraint
 from mofinopt._linalg import psd_factor
 from mofinopt._problem import Labels, Vector, align, labelled, labels
-from mofinopt.risk._base import RiskModel, _MaxVolatility
+from mofinopt.risk._base import MaxVolatility, RiskModel
 
 if TYPE_CHECKING:
     from mofinopt._problem import Problem
@@ -243,7 +243,7 @@ class FactorRiskModel(RiskModel):
         )
 
 
-class _MaxFactorVolatility(_MaxVolatility):
+class _MaxFactorVolatility(MaxVolatility):
     """``factor volatility <= limit``, bound to the factor model that created it."""
 
     _name = "max_factor_volatility"
@@ -257,7 +257,7 @@ class _MaxFactorVolatility(_MaxVolatility):
         problem.cap_norm(model._factor_risk_vector(problem), self.limit)
 
 
-class _MaxSpecificVolatility(_MaxVolatility):
+class _MaxSpecificVolatility(MaxVolatility):
     """``specific volatility <= limit``, bound to the factor model that created it."""
 
     _name = "max_specific_volatility"

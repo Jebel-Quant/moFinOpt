@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 from mofinopt import constraint, objective, optimize, risk
-from mofinopt._problem import Problem, _sorting_network
+from mofinopt._problem import Problem, sorting_network
 
 ASSETS = ("a", "b", "c", "d")
 LONG_ONLY = [constraint.LongOnly(), constraint.FullyInvested()]
@@ -175,7 +175,7 @@ def test_sorting_network_sorts(n: int) -> None:
     inputs = [list(rng.normal(size=n)) for _ in range(20)]
     if n <= 13:
         inputs += [list(bits) for bits in itertools.product([0, 1], repeat=n)]  # the 0-1 principle
-    network = _sorting_network(n)
+    network = sorting_network(n)
     for values in inputs:
         for i, j in network:
             if values[i] > values[j]:
@@ -203,7 +203,7 @@ def test_gini_size_at_t_5000() -> None:
     t = 5000
     model = risk.ScenarioRiskModel(np.random.default_rng(0).normal(size=(t, 3)))
     rows, variables = _size(model, model._gini)
-    comparators = len(_sorting_network(t))
+    comparators = len(sorting_network(t))
     assert comparators <= t * math.ceil(math.log2(t)) ** 2 / 4
     assert rows == t + 3 * comparators
     assert variables == t + 2 * comparators

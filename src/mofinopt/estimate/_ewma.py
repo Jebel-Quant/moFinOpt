@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 
 #: The shrinkage targets ``ledoit_wolf`` accepts.
-from mofinopt.estimate._covariance import _returns
+from mofinopt.estimate._covariance import returns_table
 from mofinopt.estimate._mean import MeanEstimate
 
 
@@ -95,7 +95,7 @@ def ewma(returns: ArrayLike, halflife: float, assets: Iterable[Hashable] | None 
         ValueError: If the returns or the half-life are invalid.
 
     """
-    x, names = _returns(returns, assets)
+    x, names = returns_table(returns, assets)
     beta = _decay(halflife, "ewma")
     return SampleCovariance(_ewma_second_moment(x, beta), assets=names)
 
@@ -154,7 +154,7 @@ def iewma(
             no standardised returns to correlate (they are all zero).
 
     """
-    x, names = _returns(returns, assets)
+    x, names = returns_table(returns, assets)
     beta_vol = _decay(volatility_halflife, "iewma", "volatility_halflife")
     beta_cor = _decay(correlation_halflife, "iewma", "correlation_halflife")
     _check_clip(clip, "iewma")
@@ -389,7 +389,7 @@ def cm_iewma(
             candidate covariance is singular (it must be inverted).
 
     """
-    x, names = _returns(returns, assets)
+    x, names = returns_table(returns, assets)
     pairs = list(halflife_pairs)
     betas = _halflife_betas(pairs)
     _check_clip(clip, "cm_iewma")
@@ -429,6 +429,6 @@ def ewma_mean(returns: ArrayLike, halflife: float, assets: Iterable[Hashable] | 
         ValueError: If the returns are invalid or the half-life is not positive.
 
     """
-    x, names = _returns(returns, assets)
+    x, names = returns_table(returns, assets)
     weights = _ewma_weights(x.shape[0], _decay(halflife, "ewma_mean"))
     return MeanEstimate(weights @ x, names)

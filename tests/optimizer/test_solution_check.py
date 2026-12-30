@@ -94,16 +94,16 @@ class TestSolutionCheck:
     def test_correct_solutions_are_solved_once(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """A solution within tolerance is returned after one solve."""
         runs = []
-        original = solver_module._run
-        monkeypatch.setattr(solver_module, "_run", lambda model: (runs.append(model), original(model)))
+        original = solver_module.run
+        monkeypatch.setattr(solver_module, "run", lambda model: (runs.append(model), original(model)))
         optimize(MODEL, OBJECTIVE, [constraint.LongOnly(), constraint.FullyInvested()])
         assert len(runs) == 1
 
     def test_a_violated_solution_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """A reported solution that violates its constraints is never returned, nor solved again."""
         runs = []
-        original = solver_module._run
-        monkeypatch.setattr(solver_module, "_run", lambda model: (runs.append(model), original(model)))
+        original = solver_module.run
+        monkeypatch.setattr(solver_module, "run", lambda model: (runs.append(model), original(model)))
         monkeypatch.setattr(solver_module, "_primal_violation", lambda model: 0.5)
         with pytest.raises(OptimizationError, match=r"violates the constraints by 0\.5"):
             optimize(MODEL, OBJECTIVE, [constraint.LongOnly(), constraint.FullyInvested()])

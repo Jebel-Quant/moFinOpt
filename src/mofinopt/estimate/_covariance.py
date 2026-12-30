@@ -62,7 +62,9 @@ class ShrunkCovariance(SampleCovariance):
         return self._target
 
 
-def _returns(returns: ArrayLike, assets: Iterable[Hashable] | None) -> tuple[NDArray[np.float64], tuple[Hashable, ...]]:
+def returns_table(
+    returns: ArrayLike, assets: Iterable[Hashable] | None
+) -> tuple[NDArray[np.float64], tuple[Hashable, ...]]:
     """Check a ``T x n`` returns table and label its columns.
 
     Raises:
@@ -81,7 +83,7 @@ def _returns(returns: ArrayLike, assets: Iterable[Hashable] | None) -> tuple[NDA
     return x, labels(assets, x.shape[1], "asset")
 
 
-def _sample(x: NDArray[np.float64], ddof: int) -> NDArray[np.float64]:
+def sample_covariance(x: NDArray[np.float64], ddof: int) -> NDArray[np.float64]:
     """The sample covariance of the columns of ``x``, dividing by ``T - ddof``."""
     centred = x - x.mean(axis=0)
     return centred.T @ centred / (x.shape[0] - ddof)
@@ -95,8 +97,8 @@ def sample(returns: ArrayLike, assets: Iterable[Hashable] | None = None) -> Samp
     estimation error is largest. Prefer :func:`ledoit_wolf` or :func:`pca_factor_model`
     there.
     """
-    x, names = _returns(returns, assets)
-    return SampleCovariance(_sample(x, ddof=1), assets=names)
+    x, names = returns_table(returns, assets)
+    return SampleCovariance(sample_covariance(x, ddof=1), assets=names)
 
 
 def _intensity(numerator: float, denominator: float, periods: int) -> float:
@@ -190,9 +192,9 @@ def ledoit_wolf(
     if target not in TARGETS:
         msg = f"ledoit_wolf: target must be one of {', '.join(TARGETS)}; got {target!r}"
         raise ValueError(msg)
-    x, names = _returns(returns, assets)
+    x, names = returns_table(returns, assets)
     x = x - x.mean(axis=0)
-    s = _sample(x, ddof=0)
+    s = sample_covariance(x, ddof=0)
     build = {"identity": _identity, "constant_correlation": _constant_correlation, "single_factor": _single_factor}
     prior, shrinkage = build[target](x, s)
     return ShrunkCovariance(shrinkage * prior + (1.0 - shrinkage) * s, shrinkage, target, assets=names)
@@ -206,9 +208,9 @@ def oas(returns: ArrayLike, assets: Iterable[Hashable] | None = None) -> ShrunkC
 
         s = min(1, ((1 - 2/n) tr(S^2) + tr(S)^2) / ((T + 1 - 2/n) (tr(S^2) - tr(S)^2 / n)))
     """
-    x, names = _returns(returns, assets)
+    x, names = returns_table(returns, assets)
     t, n = x.shape
-    s = _sample(x, ddof=0)
+    s = sample_covariance(x, ddof=0)
     trace, trace_sq = float(np.trace(s)), float((s**2).sum())
     denominator = (t + 1.0 - 2.0 / n) * (trace_sq - trace**2 / n)
     shrinkage = 1.0 if denominator <= 0.0 else min(1.0, ((1.0 - 2.0 / n) * trace_sq + trace**2) / denominator)
@@ -241,13 +243,13 @@ def pca_factor_model(returns: ArrayLike, factors: int, assets: Iterable[Hashable
         ValueError: If ``factors`` is not an integer in ``1 .. n``, or bad ``returns``.
 
     """
-    x, names = _returns(returns, assets)
+    x, names = returns_table(returns, assets)
     n = x.shape[1]
     if isinstance(factors, bool) or not isinstance(factors, int | np.integer) or not 1 <= factors <= n:
         msg = f"pca_factor_model: factors must be an integer from 1 to the number of assets ({n}), got {factors!r}"
         raise ValueError(msg)
     k = int(factors)
-    s = _sample(x, ddof=1)
+    s = sample_covariance(x, ddof=1)
     eigenvalues, eigenvectors = np.linalg.eigh(s)  # ascending
     top = np.argsort(eigenvalues)[::-1][:k]
     exposures = eigenvectors[:, top]

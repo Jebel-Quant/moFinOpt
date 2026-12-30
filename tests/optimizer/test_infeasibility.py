@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 
 from mofinopt import OptimizationError, constraint, frontier, multiperiod, objective, optimize, risk
-from mofinopt._diagnosis import _certificate_owners, _diagnosis, _irreducible
+from mofinopt._diagnosis import certificate_owners, diagnosis, irreducible
 
 ASSETS = ("a", "b", "c", "d", "e")
 _A = np.random.default_rng(0).normal(size=(5, 5))
@@ -166,22 +166,22 @@ class TestHelpers:
     def test_no_certificate_means_no_candidates(self) -> None:
         """Without a certificate (MOSEK reports none) there is nothing to read."""
         model = SimpleNamespace(getDualSolutionStatus=lambda: mf.SolutionStatus.Undefined)
-        assert _certificate_owners(model, []) == []  # type: ignore[arg-type]
+        assert certificate_owners(model, []) == []  # type: ignore[arg-type]
 
     def test_falls_back_to_every_constraint(self) -> None:
         """Candidates that are feasible on their own: search all constraints instead."""
         conflict = {(0, 1), (0, 3)}
-        chosen = _irreducible([(0, 0), (0, 1), (0, 2), (0, 3)], [(0, 0)], lambda keys: conflict <= set(keys))
+        chosen = irreducible([(0, 0), (0, 1), (0, 2), (0, 3)], [(0, 0)], lambda keys: conflict <= set(keys))
         assert chosen == [(0, 1), (0, 3)]
 
     def test_nothing_to_name(self) -> None:
         """If even all constraints together are feasible, no user constraint is to blame."""
-        assert _irreducible([(0, 0)], [], lambda keys: False) == []
+        assert irreducible([(0, 0)], [], lambda keys: False) == []
 
     def test_plain_message_when_nothing_is_found(self) -> None:
         """No certificate and nothing infeasible on re-solving: the plain message, nothing named."""
         model = SimpleNamespace(getDualSolutionStatus=lambda: mf.SolutionStatus.Undefined)
-        reason, conflicting = _diagnosis(model, [], lambda keys: False)()  # type: ignore[arg-type]
+        reason, conflicting = diagnosis(model, [], lambda keys: False)()  # type: ignore[arg-type]
         assert reason.startswith("the constraints are infeasible (no portfolio")
         assert conflicting == ()
 

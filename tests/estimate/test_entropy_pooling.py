@@ -399,6 +399,6 @@ def test_solver_failure_raises(monkeypatch: pytest.MonkeyPatch) -> None:
         model.setSolverParam("intpntMaxIterations", 1)  # type: ignore[attr-defined]
         model.solve()  # type: ignore[attr-defined]
 
-    monkeypatch.setattr(_views, "_run", stop_early)
+    monkeypatch.setattr(_views, "run", stop_early)
     with pytest.raises(OptimizationError, match="entropy_pooling: the solver found no optimal posterior"):
         estimate.entropy_pooling(_scenarios(), views=[estimate.mean_view(0, "==", 0.02)])

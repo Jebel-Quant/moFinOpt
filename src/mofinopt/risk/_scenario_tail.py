@@ -12,15 +12,23 @@ from numpy.typing import NDArray
 
 from mofinopt._constraint import Constraint
 from mofinopt._problem import Vector
-from mofinopt.risk._scenario_checks import _confidence, _dual_norm, _evar, _norm, _radius, _risk_aversion, _tail_mean
-from mofinopt.risk._scenario_core import _ScenarioCore
-from mofinopt.risk._scenario_limits import _MaxCVaR, _MaxEntropicRisk, _MaxEVaR, _MaxRobustCVaR, _MaxWorstRealization
+from mofinopt.risk._scenario_checks import (
+    check_confidence,
+    check_norm,
+    check_radius,
+    check_risk_aversion,
+    dual_norm,
+    evar,
+    tail_mean,
+)
+from mofinopt.risk._scenario_core import ScenarioCore
+from mofinopt.risk._scenario_limits import MaxCVaR, MaxEntropicRisk, MaxEVaR, MaxRobustCVaR, MaxWorstRealization
 
 if TYPE_CHECKING:
     from mofinopt._problem import Problem
 
 
-class _TailMeasures(_ScenarioCore):
+class TailMeasures(ScenarioCore):
     """The measures that weigh the losses in the tail, or the whole return through a utility."""
 
     def cvar(self, weights: Vector, confidence: float = 0.95) -> float:
@@ -38,8 +46,8 @@ class _TailMeasures(_ScenarioCore):
         >>> round(model.cvar({"a": 0.5, "b": 0.5}, confidence=0.5), 4)
         0.01
         """
-        level = _confidence("cvar", confidence)
-        return _tail_mean(-(self._scenarios @ self._weights(weights)), self._probabilities, level)
+        level = check_confidence("cvar", confidence)
+        return tail_mean(-(self._scenarios @ self._weights(weights)), self._probabilities, level)
 
     def max_cvar(self, limit: float, confidence: float = 0.95) -> Constraint:
         """Constraint: the portfolio's CVaR (see :meth:`cvar`) is at most ``limit`` (Cookbook, eq. 8.15).
@@ -58,7 +66,7 @@ class _TailMeasures(_ScenarioCore):
             ...
         ValueError: max_cvar: confidence must be between 0 and 1, got 90
         """
-        return _MaxCVaR(self, limit, confidence)
+        return MaxCVaR(self, limit, confidence)
 
     def worst_realization(self, weights: Vector) -> float:
         """The worst loss ``max_s -r_s' w`` over the scenarios (minimax; Young 1998).
@@ -85,7 +93,7 @@ class _TailMeasures(_ScenarioCore):
             ...
         ValueError: max_worst_realization: limit must be finite
         """
-        return _MaxWorstRealization(self, limit)
+        return MaxWorstRealization(self, limit)
 
     def _worst_realization(self, problem: Problem) -> mf.Variable:
         """Upper bound on the worst loss, built once."""
@@ -106,10 +114,10 @@ class _TailMeasures(_ScenarioCore):
         >>> round(model.evar({"a": 0.5, "b": 0.5}, confidence=0.5), 4)
         0.0116
         """
-        level = _confidence("evar", confidence)
+        level = check_confidence("evar", confidence)
         keep = self._probabilities > 0
         losses = -(self._scenarios[keep] @ self._weights(weights))
-        return _evar(losses, self._probabilities[keep], level)
+        return evar(losses, self._probabilities[keep], level)
 
     def max_evar(self, limit: float, confidence: float = 0.95) -> Constraint:
         """Constraint: the portfolio's EVaR (see :meth:`evar`) is at most ``limit``.
@@ -123,7 +131,7 @@ class _TailMeasures(_ScenarioCore):
             ...
         ValueError: max_evar: confidence must be between 0 and 1, got 90
         """
-        return _MaxEVaR(self, limit, confidence)
+        return MaxEVaR(self, limit, confidence)
 
     def _evar(self, problem: Problem, confidence: float) -> mf.Expression:
         """Upper bound on the EVaR at ``confidence`` (exponential cones), built once per level."""
@@ -145,7 +153,7 @@ class _TailMeasures(_ScenarioCore):
         >>> round(model.entropic_risk({"a": 0.5, "b": 0.5}, risk_aversion=20.0), 4)
         -0.0025
         """
-        d = _risk_aversion("entropic_risk", risk_aversion)
+        d = check_risk_aversion("entropic_risk", risk_aversion)
         keep = self._probabilities > 0
         exponents = -d * (self._scenarios[keep] @ self._weights(weights))
         top = float(np.max(exponents))
@@ -163,7 +171,7 @@ class _TailMeasures(_ScenarioCore):
             ...
         ValueError: max_entropic_risk: risk_aversion must be positive and finite, got 0
         """
-        return _MaxEntropicRisk(self, limit, risk_aversion)
+        return MaxEntropicRisk(self, limit, risk_aversion)
 
     def _entropic_risk(self, problem: Problem, risk_aversion: float) -> mf.Variable:
         """Upper bound on the entropic risk at ``risk_aversion`` (exponential cones), built once per level."""
@@ -225,11 +233,11 @@ class _TailMeasures(_ScenarioCore):
         >>> round(model.robust_cvar({"a": 0.5, "b": 0.5}, confidence=0.5, radius=0.01), 4)
         0.02
         """
-        level = _confidence("robust_cvar", confidence)
-        size = _radius("robust_cvar", radius)
-        which = _norm("robust_cvar", norm)
+        level = check_confidence("robust_cvar", confidence)
+        size = check_radius("robust_cvar", radius)
+        which = check_norm("robust_cvar", norm)
         w = self._weights(weights)
-        return self.cvar(w, level) + size * _dual_norm(w, which) / (1.0 - level)
+        return self.cvar(w, level) + size * dual_norm(w, which) / (1.0 - level)
 
     def max_robust_cvar(self, limit: float, confidence: float = 0.95, *, radius: float, norm: str = "l1") -> Constraint:
         """Constraint: the worst-case CVaR (see :meth:`robust_cvar`) is at most ``limit``.
@@ -243,7 +251,7 @@ class _TailMeasures(_ScenarioCore):
             ...
         ValueError: max_robust_cvar: radius must be finite and non-negative, got -0.001
         """
-        return _MaxRobustCVaR(self, limit, confidence, radius, norm)
+        return MaxRobustCVaR(self, limit, confidence, radius, norm)
 
     def _robust_cvar(self, problem: Problem, confidence: float, radius: float, norm: str) -> mf.Expression:
         """Upper bound on the worst-case CVaR: the CVaR bound plus the scaled dual norm of the weights."""

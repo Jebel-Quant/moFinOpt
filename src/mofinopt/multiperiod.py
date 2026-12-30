@@ -54,12 +54,12 @@ import mosek.fusion as mf
 import numpy as np
 from numpy.typing import NDArray
 
-from mofinopt._build import _check_arguments
-from mofinopt._diagnosis import _diagnosis, _Key
+from mofinopt._build import check_arguments
+from mofinopt._diagnosis import Key, diagnosis
 from mofinopt._logging import fields, run
 from mofinopt._problem import Problem, Vector, align
-from mofinopt._results import PortfolioResult, _result
-from mofinopt._solver import _INFEASIBLE, _Solution, _solve, _solved_weights
+from mofinopt._results import PortfolioResult, make_result
+from mofinopt._solver import INFEASIBLE, Solution, solve, solved_weights
 from mofinopt._tree import ScenarioTree
 from mofinopt._tree_goals import (
     ExpectedLogWealth,
@@ -74,7 +74,7 @@ from mofinopt._tree_goals import (
 from mofinopt._tree_solve import NodeResult, TreePlan, optimize_tree
 from mofinopt.constraint import Constraint, SelfFinancing
 from mofinopt.objective import Objective
-from mofinopt.objective._base import _Ratio
+from mofinopt.objective._base import Ratio
 from mofinopt.risk import RiskModel
 
 _log = logging.getLogger(__name__)
@@ -124,8 +124,8 @@ class Period:
 
     def __post_init__(self) -> None:
         """Type-check the parts and store the constraints as a tuple."""
-        checked = tuple(_check_arguments(self.risk_model, self.objective, self.constraints))
-        if isinstance(self.objective, _Ratio):
+        checked = tuple(check_arguments(self.risk_model, self.objective, self.constraints))
+        if isinstance(self.objective, Ratio):
             msg = (
                 f"multiperiod.Period does not support objective.{type(self.objective).__name__}: a plan adds "
                 "the periods' objectives, and a sum of ratios has no conic form; use MeanVolatility or MeanVariance"
@@ -219,7 +219,7 @@ def optimize(
         lists = [list(period.constraints) for period in periods]
         problems = _build_plan(model, periods, lists, initial_weights, terminal)
 
-        def infeasible(keys: list[_Key]) -> bool:
+        def infeasible(keys: list[Key]) -> bool:
             """Rebuild the plan with only the constraints ``keys`` names; True if still infeasible."""
             # Unlike optimize, no subset fails to build here: SelfFinancing (whose Cash can't
             # be dropped) is refused in plans, and integer problems are not diagnosed.
@@ -231,19 +231,19 @@ def optimize(
             )
             with mf.Model("mofinopt-multiperiod-diagnosis") as trial:
                 _build_plan(trial, periods, kept, initial_weights, terminal)
-                _solve(trial)
-                return trial.getProblemStatus() in _INFEASIBLE
+                solve(trial)
+                return trial.getProblemStatus() in INFEASIBLE
 
-        diagnose = _diagnosis(model, problems, infeasible)
-        solution = _solved_weights(model, problems[0], " in the plan", diagnose=diagnose)
+        diagnose = diagnosis(model, problems, infeasible)
+        solution = solved_weights(model, problems[0], " in the plan", diagnose=diagnose)
         results = []
         for period, problem in zip(periods, problems, strict=True):
             w = np.asarray(problem.weights.level(), dtype=np.float64)
             if problem.previous is not None:
                 # Report turnover (and exact costs) against the period before.
                 problem.initial = np.asarray(problem.previous.weights.level(), dtype=np.float64)
-            plan_solution = _Solution(w, solution.status, solution.mip_gap)
-            results.append(_result(period.risk_model, period.objective, plan_solution, problem))
+            plan_solution = Solution(w, solution.status, solution.mip_gap)
+            results.append(make_result(period.risk_model, period.objective, plan_solution, problem))
     return Plan(tuple(results))
 
 

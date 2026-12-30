@@ -9,12 +9,12 @@ from collections.abc import Callable, Sequence
 import mosek.fusion as mf
 import numpy as np
 
-from mofinopt._build import _build
+from mofinopt._build import build
 from mofinopt._constraint import Constraint
 from mofinopt._logging import fields
 from mofinopt._logging import optimizer_logger as _log
 from mofinopt._problem import Problem, Vector
-from mofinopt._solver import _INFEASIBLE, _STATUS_MESSAGES, _Diagnose, _solve, _SolverOptions
+from mofinopt._solver import INFEASIBLE, STATUS_MESSAGES, Diagnose, SolverOptions, solve
 from mofinopt.objective import Objective
 from mofinopt.risk import RiskModel
 
@@ -22,14 +22,14 @@ from mofinopt.risk import RiskModel
 _CERTIFICATE_SHARE = 1e-6
 
 #: ``(period, position in Problem.applied)``: one applied constraint of one period.
-_Key = tuple[int, int]
+Key = tuple[int, int]
 
 
-def _rebuilt(
+def rebuilt(
     risk_model: RiskModel,
     objective: Objective,
     initial_weights: Vector | None,
-    options: _SolverOptions,
+    options: SolverOptions,
     sweep: tuple[str, float] | None = None,
 ) -> Callable[[list[Constraint]], bool]:
     """A test whether the problem with only the given constraints is still infeasible.
@@ -52,17 +52,17 @@ def _rebuilt(
                 parameters[sweep[0]] = model.parameter(sweep[0])
                 parameters[sweep[0]].setValue(sweep[1])
             try:
-                _build(model, risk_model, objective, constraints, initial_weights, parameters)
+                build(model, risk_model, objective, constraints, initial_weights, parameters)
             except (TypeError, ValueError):
                 return False
             options.apply(model)
-            _solve(model)
-            return model.getProblemStatus() in _INFEASIBLE
+            solve(model)
+            return model.getProblemStatus() in INFEASIBLE
 
     return infeasible
 
 
-def _diagnosis(model: mf.Model, problems: Sequence[Problem], infeasible: Callable[[list[_Key]], bool]) -> _Diagnose:
+def diagnosis(model: mf.Model, problems: Sequence[Problem], infeasible: Callable[[list[Key]], bool]) -> Diagnose:
     """Explain an infeasible ``model``: which constraints (of which period) conflict.
 
     Returns a function, called only once the solve has failed, that gives the reason
@@ -72,11 +72,11 @@ def _diagnosis(model: mf.Model, problems: Sequence[Problem], infeasible: Callabl
     def diagnose() -> tuple[str, tuple[Constraint, ...]]:
         """Name the conflicting constraints, from the certificate and re-solves without each."""
         _log.info("infeasible: looking for the conflicting constraints", extra=fields("diagnosis"))
-        owners = _certificate_owners(model, problems)
+        owners = certificate_owners(model, problems)
         keys = [(t, i) for t, problem in enumerate(problems) for i in range(len(problem.applied))]
         candidates = [(t, i) for t, owner in owners for i, item in enumerate(problems[t].applied) if item is owner]
         internal = list(dict.fromkeys(owner for _, owner in owners if isinstance(owner, str)))
-        chosen = _irreducible(keys, candidates, infeasible)
+        chosen = irreducible(keys, candidates, infeasible)
         period = len(problems) > 1
         names = [f"{f'period {t}: ' if period else ''}{problems[t].applied[i]!r}" for t, i in chosen]
         # By identity: constraints with dict or array fields are not hashable. A plan may
@@ -84,7 +84,7 @@ def _diagnosis(model: mf.Model, problems: Sequence[Problem], infeasible: Callabl
         unique = {id(problems[t].applied[i]): problems[t].applied[i] for t, i in chosen}
         conflicting = tuple(unique.values())
         if not names and not internal:
-            return _STATUS_MESSAGES[mf.ProblemStatus.PrimalInfeasible], ()
+            return STATUS_MESSAGES[mf.ProblemStatus.PrimalInfeasible], ()
         parts = names + [f"the {name}" for name in internal]
         listed = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
         verb = "cannot be met" if len(parts) == 1 else "conflict"
@@ -93,7 +93,7 @@ def _diagnosis(model: mf.Model, problems: Sequence[Problem], infeasible: Callabl
     return diagnose
 
 
-def _certificate_owners(model: mf.Model, problems: Sequence[Problem]) -> list[tuple[int, object]]:
+def certificate_owners(model: mf.Model, problems: Sequence[Problem]) -> list[tuple[int, object]]:
     """``(period, owner)`` of every limit with a material entry in MOSEK's infeasibility certificate.
 
     The certificate is a combination of the constraints that proves they can't all
@@ -117,7 +117,7 @@ def _certificate_owners(model: mf.Model, problems: Sequence[Problem]) -> list[tu
     return owners
 
 
-def _irreducible(keys: list[_Key], candidates: list[_Key], infeasible: Callable[[list[_Key]], bool]) -> list[_Key]:
+def irreducible(keys: list[Key], candidates: list[Key], infeasible: Callable[[list[Key]], bool]) -> list[Key]:
     """Shrink ``candidates`` to a conflicting set from which no constraint can be dropped.
 
     A deletion filter: drop each constraint in turn and keep it out if the rest stays

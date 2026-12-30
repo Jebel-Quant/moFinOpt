@@ -42,7 +42,7 @@ def test_nothing_is_shown_as_a_quotation(docstrings) -> None:
 
 def test_text_and_output_stay_in_their_places(docstrings) -> None:
     """The block holds the statements and their output; the text around it is unchanged."""
-    text = docstrings["mofinopt.risk._scenario_tail._TailMeasures.cvar"]
+    text = docstrings["mofinopt.risk._scenario_tail.TailMeasures.cvar"]
     before, block, after = re.split(r"^```(?:pycon)?$", text, flags=re.MULTILINE)
     assert before.endswith("equally likely scenarios:\n\n")
     assert block.startswith("\n>>> from mofinopt import risk\n")

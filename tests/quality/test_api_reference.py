@@ -101,7 +101,7 @@ def test_links_lead_to_public_names(docstrings) -> None:
     ("name", "link"),
     [
         # next to the method, although other classes have a method of the same name
-        ("risk._scenario_tail._TailMeasures.max_cvar", "[`cvar`][mofinopt.risk.ScenarioRiskModel.cvar]"),
+        ("risk._scenario_tail.TailMeasures.max_cvar", "[`cvar`][mofinopt.risk.ScenarioRiskModel.cvar]"),
         ("optimizer.optimize", "[`constraint.MaxTurnover`][mofinopt.constraint.MaxTurnover]"),
         ("optimizer.optimize", "**Topics:** [Finding a portfolio](topics.md#finding-a-portfolio)"),
     ],

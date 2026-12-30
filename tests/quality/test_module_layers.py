@@ -17,10 +17,11 @@ MODULES = sorted(PACKAGE.rglob("*.py"))
 
 #: The parts of the package, lowest first. A part may import only from the layers below its own.
 LAYERS = (
-    {"errors", "_constraint", "_export_trace", "_linalg", "_logging", "_stats"},
+    {"errors", "_constraint", "_export_trace", "_linalg", "_logging", "_newton", "_stats"},
     {"_problem"},
     {"_bounds", "_solver", "_tree"},
     {"factor", "portfolio", "risk", "uncertainty"},
+    {"_worst_case"},
     {"estimate", "objective", "_tree_goals"},
     {"constraint"},
     {"_build", "_export_script", "_results", "_tree_solve"},

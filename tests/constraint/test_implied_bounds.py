@@ -9,7 +9,7 @@ import pytest
 from api_data import sample_model, values
 
 from mofinopt import constraint, multiperiod, objective, optimize
-from mofinopt._problem._core import _sum_of_others
+from mofinopt._problem._core import sum_of_others
 
 LONG_ONLY = [constraint.LongOnly(), constraint.FullyInvested()]
 
@@ -19,18 +19,18 @@ class TestSumOfOthers:
 
     def test_finite(self) -> None:
         """Each entry gets the sum of the others."""
-        np.testing.assert_allclose(_sum_of_others(np.array([0.1, 0.2, 0.3])), [0.5, 0.4, 0.3])
+        np.testing.assert_allclose(sum_of_others(np.array([0.1, 0.2, 0.3])), [0.5, 0.4, 0.3])
 
     def test_one_infinite(self) -> None:
         """Only the infinite entry itself still has finite others."""
-        result = _sum_of_others(np.array([0.0, -np.inf, 0.1]))
+        result = sum_of_others(np.array([0.0, -np.inf, 0.1]))
         assert np.isnan(result[0])
         assert result[1] == pytest.approx(0.1)
         assert np.isnan(result[2])
 
     def test_two_infinite(self) -> None:
         """With two infinite entries, every sum of the others is undefined."""
-        assert np.isnan(_sum_of_others(np.array([-np.inf, -np.inf, 0.0]))).all()
+        assert np.isnan(sum_of_others(np.array([-np.inf, -np.inf, 0.0]))).all()
 
 
 @pytest.mark.usefixtures("mosek_license")

@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from mofinopt._problem import Vector
 
 #: The shrinkage targets ``ledoit_wolf`` accepts.
-from mofinopt.estimate._covariance import _returns, _sample
+from mofinopt.estimate._covariance import returns_table, sample_covariance
 
 
 class MeanEstimate(Mapping[Hashable, float]):
@@ -218,12 +218,12 @@ def james_stein(
             ``Sigma`` is not positive definite.
 
     """
-    x, names = _returns(returns, assets)
+    x, names = returns_table(returns, assets)
     t, n = x.shape
     mean = x.mean(axis=0)
     sigma = _covariance_for(covariance, names, "james_stein")
     if sigma is None:
-        sigma = _sample(x, ddof=1)
+        sigma = sample_covariance(x, ddof=1)
     if target is None:
         b = np.full(n, mean.mean())
         estimated = 1
@@ -268,7 +268,7 @@ def jorion(
             ``Sigma`` is not positive definite.
 
     """
-    x, names = _returns(returns, assets)
+    x, names = returns_table(returns, assets)
     t, n = x.shape
     mean = x.mean(axis=0)
     sigma = _covariance_for(covariance, names, "jorion")
@@ -276,7 +276,7 @@ def jorion(
         if t <= n + 2:
             msg = f"jorion: needs T > n + 2 periods to estimate the covariance, got T = {t} for n = {n}"
             raise ValueError(msg)
-        sigma = (t - 1) / (t - n - 2) * _sample(x, ddof=1)
+        sigma = (t - 1) / (t - n - 2) * sample_covariance(x, ddof=1)
     ones = np.ones(n)
     solved = _inverse_times(sigma, np.column_stack([ones, mean]), "jorion")
     b = float(ones @ solved[:, 1] / (ones @ solved[:, 0]))

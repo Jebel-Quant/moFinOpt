@@ -25,7 +25,7 @@ from mofinopt._problem._core import (
 )
 from mofinopt._problem._risk import RiskMixin
 from mofinopt._problem._scenario import ScenarioMixin
-from mofinopt._problem._scenario import _sorting_network as _sorting_network
+from mofinopt._problem._scenario import sorting_network as sorting_network
 
 
 class Problem(RiskMixin, ScenarioMixin):

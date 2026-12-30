@@ -14,11 +14,11 @@ from numpy.typing import NDArray
 from mofinopt._logging import current_run_id, fields
 from mofinopt._logging import optimizer_logger as _log
 from mofinopt._problem import Gradient, Limit, Problem, align, labelled
-from mofinopt._solver import _Solution
+from mofinopt._solver import Solution
 from mofinopt.constraint import Custom
 from mofinopt.errors import OptimizationError
 from mofinopt.objective import MaximizeDiversification, MaximizeSharpe, MeanVariance, Objective
-from mofinopt.objective._ratio import _asset_volatilities
+from mofinopt.objective._ratio import asset_volatilities
 from mofinopt.risk import FactorRiskModel, RiskModel, RobustFactorRiskModel
 
 #: Cash above its cap, after returning overpaid costs, that counts as an overpayment (#137).
@@ -156,8 +156,8 @@ class Attribution:
     residual: dict[Hashable, float]
 
 
-def _result(
-    risk_model: RiskModel, objective: Objective | None, solution: _Solution, problem: Problem
+def make_result(
+    risk_model: RiskModel, objective: Objective | None, solution: Solution, problem: Problem
 ) -> PortfolioResult:
     """Summarise the solved weights (and ``problem``'s cash) as a :class:`PortfolioResult`."""
     w = solution.weights
@@ -170,7 +170,7 @@ def _result(
         sharpe_ratio = (expected_return - objective.risk_free * float(w.sum())) / volatility
     diversification_ratio = None
     if isinstance(objective, MaximizeDiversification):
-        diversification_ratio = float(_asset_volatilities(risk_model) @ w) / volatility
+        diversification_ratio = float(asset_volatilities(risk_model) @ w) / volatility
     return PortfolioResult(
         weights=labelled(w, risk_model.assets),
         expected_return=expected_return,
@@ -259,7 +259,7 @@ def _owner_keys(limits: list[Limit]) -> dict[int, str]:
     return keys
 
 
-def _shadow_prices(problem: Problem, solution: _Solution) -> dict[str, float | dict[Hashable, float]] | None:
+def _shadow_prices(problem: Problem, solution: Solution) -> dict[str, float | dict[Hashable, float]] | None:
     """Each owner's gain per unit relaxation, summed over its rows by label; ``None`` with integers."""
     if solution.mip_gap is not None or problem.maximizes is None:
         return None
@@ -280,7 +280,7 @@ def _shadow_prices(problem: Problem, solution: _Solution) -> dict[str, float | d
     }
 
 
-def _attributable(risk_model: RiskModel, objective: Objective | None, solution: _Solution, problem: Problem) -> bool:
+def _attributable(risk_model: RiskModel, objective: Objective | None, solution: Solution, problem: Problem) -> bool:
     """Whether :func:`_attribution` applies: a plain continuous ``MeanVariance`` with every limit differentiable."""
     return not (
         type(objective) is not MeanVariance
@@ -305,7 +305,7 @@ def _pulls(problem: Problem, w: NDArray[np.float64]) -> dict[str, NDArray[np.flo
 
 
 def _attribution(
-    risk_model: RiskModel, objective: Objective | None, solution: _Solution, problem: Problem
+    risk_model: RiskModel, objective: Objective | None, solution: Solution, problem: Problem
 ) -> Attribution | None:
     """The :class:`Attribution` of a plain ``MeanVariance`` portfolio, or ``None`` where it does not apply."""
     if not _attributable(risk_model, objective, solution, problem):

@@ -26,11 +26,11 @@ Run bare `make <target>`. Never call `.venv/bin/…` directly.
 
 ```
 src/mofinopt/      # the package (src layout)
-  risk/           # a package (#143): _base (RiskModel, _MaxVolatility), _sample, _factor, _robust, _scenario
+  risk/           # a package (#143): _base (RiskModel, MaxVolatility), _sample, _factor, _robust, _scenario
                   #   (+ _scenario_limits: the max_* constraints, _scenario_checks: argument checks, #283), _mixture; __init__ re-exports the six models, so users still write risk.X.
-                  #   ScenarioRiskModel (#307) = _TailMeasures (_scenario_tail: CVaR, EVaR, worst loss, entropic risk, growth)
-                  #   + _DeviationMeasures (_scenario_deviation: semi-deviation, LPM, Gini, MAD, alpha-shortfall, Huber, tracking)
-                  #   + _DrawdownMeasures (_scenario_drawdown), all on _ScenarioCore (_scenario_core: data, covariance); a new
+                  #   ScenarioRiskModel (#307) = TailMeasures (_scenario_tail: CVaR, EVaR, worst loss, entropic risk, growth)
+                  #   + DeviationMeasures (_scenario_deviation: semi-deviation, LPM, Gini, MAD, alpha-shortfall, Huber, tracking)
+                  #   + DrawdownMeasures (_scenario_drawdown), all on ScenarioCore (_scenario_core: data, covariance); a new
                   #   measure goes into one of these, average_cvar / max_average_cvar (several models) stay in _scenario.
                   #   docs/api/risk.md and scenario-risk.md set inherited_members, else the API pages would lose these methods;
                   #   docs/extensions/doctest_fences.py (griffe, set in mkdocs.yml) puts docstring examples into code blocks there
@@ -64,7 +64,7 @@ src/mofinopt/      # the package (src layout)
                   #   (expected shortfall below target/mean; Problem.lower_partial_moment = p'u on Problem._shortfalls,
                   #   the u that semi_deviation's cone also uses, cached per target) and gini (sum p_s p_k |x_s - x_k|,
                   #   numpy for any p; optimised only with equal p, else ValueError: Problem.gini = OWA weights on a
-                  #   relaxed Batcher merge-exchange sorting network, _sorting_network, O(T log^2 T) rows; no exact
+                  #   relaxed Batcher merge-exchange sorting network, sorting_network, O(T log^2 T) rows; no exact
                   #   LP is O(T), the permutahedron's extension complexity is Theta(T log T); slow beyond T ~ 2000)
                   #   robust_cvar(w, confidence, radius=, norm="l1"|"linf"|"l2") / max_robust_cvar / MinimizeRobustCVaR
                   #   (#150): worst CVaR over a Wasserstein ball, unbounded support, = cvar + radius ||w||_* / (1 - c)
@@ -120,11 +120,11 @@ src/mofinopt/      # the package (src layout)
                   #   .view_multipliers (#182): lambda per view, q_s ∝ p_s exp(a_s' lambda) on p_s > 0, 0 for slack
                   #   views; Newton's lambda, else the least-squares fit of log(q/p) when the polish fails; None if
                   #   the solver's q has a zero; empty without views)
-  objective/      # a package (#170): _base (Objective, Penalty, _Ratio, Penalized), _penalty (penalties and costs),
+  objective/      # a package (#170): _base (Objective, Penalty, Ratio, Penalized), _penalty (penalties and costs),
                   #   _return_risk (return / risk / tracking objectives, MaximizeExpectedUtility), _ratio (MaximizeSharpe,
                   #   MaximizeDiversification), _scenario (the ScenarioRiskModel objectives); __init__ re-exports the
-                  #   public names, so users still write objective.X; optimizer / multiperiod import _Ratio and
-                  #   _asset_volatilities from the submodules.
+                  #   public names, so users still write objective.X; optimizer / multiperiod import Ratio and
+                  #   asset_volatilities from the submodules.
                   #   MaximizeReturn, MinimizeRisk, MeanVariance, MeanVolatility (mu'w - delta * vol),
                   #   MaximizeSharpe(mu, risk_free) (tangency; Modeling Cookbook 3.3.4): _build._homogenise calls
                   #   Problem.homogenise (weights become y = z w, scale z); constraints write constants through
@@ -132,7 +132,7 @@ src/mofinopt/      # the package (src layout)
                   #   Constraint._homogeneous = True (not inherited; others are refused by name); needs a positive
                   #   Budget; result weights y / z and sharpe_ratio; refused by frontier, penalties, multiperiod, Cash;
                   #   MaximizeDiversification() (w'sigma / vol, sigma = sqrt(diag covariance())) shares it through the
-                  #   _Ratio base (_numerator, _infeasible_reason, _cash_reason); result diversification_ratio;
+                  #   Ratio base (_numerator, _infeasible_reason, _cash_reason); result diversification_ratio;
                   #   MinimizeTrackingError (||R w - r_bm||^2 over T x n scenarios, rotated cone; ch. 12);
                   #   MinimizeActiveRisk(benchmark_weights) (ex-ante sigma(w - w_bm) under the risk model; ch. 7.4.2);
                   #   MinimizeAbsoluteTrackingError, MinimizeDownsideTrackingError (7.4.3; need a ScenarioRiskModel);
@@ -185,20 +185,20 @@ src/mofinopt/      # the package (src layout)
   uncertainty.py  # expected-return uncertainty sets (ch. 10.2-10.3.2): Box(radius) -> radius'|w| via Problem.gross,
                   #   Ellipsoid(Q, radius, assets=None) -> radius * ||G'w|| via Problem.norm. Passed as uncertainty=
                   #   to MaximizeReturn / MeanVariance / MeanVolatility / MinReturn, which subtract the shortfall
-                  #   (_worst_case_return); results still report the nominal mu'w. Robust factor model: risk.RobustFactorRiskModel
+                  #   (_worst_case.worst_case_return); results still report the nominal mu'w. Robust factor model: risk.RobustFactorRiskModel
                   #   Box.estimate / Ellipsoid.estimate(returns, confidence, bootstrap=None, seed=None) (#150, ch. 10.4):
                   #   z s_i / sqrt(T) per asset and S / T with radius sqrt(chi2_n(c)); _stats.chi2_quantile, no scipy
-  _solver.py      # runs and checks one solve (_run, _solve, _solved_weights, _SolverOptions, _Solution); below estimate
-                  #   (entropy_pooling uses _run), so it imports no risk model, objective or constraint module (#282)
-  _build.py       # _check_arguments, _build, _homogenise: the Fusion model of one optimisation
-  _diagnosis.py   # _diagnosis, _irreducible, _certificate_owners, _rebuilt: names the conflicting constraints
-  _results.py     # PortfolioResult and Attribution (public as optimizer.X), _result, shadow prices, attribution
+  _solver.py      # runs and checks one solve (run, solve, solved_weights, SolverOptions, Solution); below estimate
+                  #   (entropy_pooling uses run), so it imports no risk model, objective or constraint module (#282)
+  _build.py       # check_arguments, build, _homogenise: the Fusion model of one optimisation
+  _diagnosis.py   # diagnosis, irreducible, certificate_owners, rebuilt: names the conflicting constraints
+  _results.py     # PortfolioResult and Attribution (public as optimizer.X), make_result, shadow prices, attribution
                   #   all four log to mofinopt.optimizer (_logging.optimizer_logger), a documented name; nothing
                   #   imports a private name from optimizer.py (tests/quality/test_module_layers.py)
   optimizer.py    # optimize(risk_model, objective, constraints, *, initial_weights=None) -> PortfolioResult;
                   #   OptimizationError on failure. frontier(..., risk_aversions= | max_volatilities=) builds once
                   #   and re-solves with the value as a Fusion parameter (Problem.parameters).
-                  #   Every solve goes through _solve: a reported solution violating a row/bound/cone by > 1e-4
+                  #   Every solve goes through solve: a reported solution violating a row/bound/cone by > 1e-4
                   #   (_primal_violation, MOSEK's getpviol*, integer solutions included) raises OptimizationError
                   #   (a safety net since MOSEK 11.2.11 fixed the presolve bug of #129, #193); Budget refuses a second total.
                   #   Both take time_limit= (s, optimizerMaxTime), mip_gap= (mioTolRelGap) and accept_feasible=;
@@ -206,20 +206,20 @@ src/mofinopt/      # the package (src layout)
                   #   shadow_prices ({repr: gain per unit relaxation}, from the duals of Problem.limits; None with
                   #   integers or ratio objectives, whose rows are rescaled) and attribution (MeanVariance only, Modeling Cookbook 8.5.2: w_hat + one move per
                   #   constraint + residual, needs a Limit.gradient on every limit; None otherwise).
-                  #   Infeasible (continuous) solves: _diagnosis reads the certificate's limit rows
-                  #   (_certificate_owners), then _irreducible drops each candidate and re-solves a fresh model
-                  #   (_rebuilt; multiperiod._build_plan) -> OptimizationError(msg, conflicting=...); Custom rows are
+                  #   Infeasible (continuous) solves: diagnosis reads the certificate's limit rows
+                  #   (certificate_owners), then irreducible drops each candidate and re-solves a fresh model
+                  #   (rebuilt; multiperiod._build_plan) -> OptimizationError(msg, conflicting=...); Custom rows are
                   #   invisible to the certificate, so candidates that aren't infeasible alone fall back to all.
                   #   risk_budgeting(risk_model, budgets=None, *, signs=None): risk parity / budgeting (ch. 9.3.2,
                   #   Problem.log_weights exp cones); its own function, since constraints break the budgets;
                   #   signs=+1/-1 per asset solves in that orthant (Problem.log_abs_weights, gross exposure 1),
                   #   signs="auto" lets binaries pick it (9.3.3, position_indicator, big-M sqrt(1/(kappa lambda_min)),
-                  #   first asset long); _polish adds Newton steps (on s*w) so contributions match to machine precision
-  _export.py      # three modules (#283): _export (to_fusion, comments), _export_trace (_Tracer records the calls),
-                  #   _export_script (_Renderer writes them)
+                  #   first asset long); _newton.polish_weights adds Newton steps (on s*w) so contributions match to machine precision
+  _export.py      # three modules (#283): _export (to_fusion, comments), _export_trace (Tracer records the calls),
+                  #   _export_script (Renderer writes them)
                   #   to_fusion(risk_model, objective, constraints, *, initial_weights, time_limit, mip_gap, data=,
                   #   data_module=) -> str (#175): a standalone Fusion script of the model optimize builds. Runs
-                  #   _build._build under a tracer (no solve, no license): Fusion objects stay real, a side table
+                  #   _build.build under a tracer (no solve, no license): Fusion objects stay real, a side table
                   #   maps id -> statement; it patches the static functions of Expr/Domain/Var/Matrix, Model's
                   #   variable/constraint/objective/parameter/setSolverParam and the slicing methods, under one lock,
                   #   and restores them. A depth counter skips Fusion's own calls. ProblemCore.owned_by and the
@@ -234,7 +234,7 @@ src/mofinopt/      # the package (src layout)
                   #   (Problem(previous=..., suffix="_t") names its variables per period, trades measure w_t - w_{t-1});
                   #   cookbook ch. 11 eq. 11.5/11.6; SelfFinancing refused (costs only in the objective)
                   #   scenario trees (#189, #295), re-exported here: _tree.py (ScenarioTree and its checks) <-
-                  #   _tree_goals.py (tree objectives + limits, and _TreeBuild, the model they add rows to) <-
+                  #   _tree_goals.py (tree objectives + limits, and TreeBuild, the model they add rows to) <-
                   #   _tree_solve.py (optimize_tree, TreePlan): one Problem per decision node, homogenised with the node's
                   #   wealth as scale z (positions in money, so only homogeneous constraint.* apply; budget
                   #   sum(x) = z implied; z = arriving value + cash flow - proportional costs, z >= 0); terminal
@@ -255,7 +255,7 @@ src/mofinopt/      # the package (src layout)
                   #   Problem.apply runs each constraint inside owned_by(item); a row whose right-hand side is a
                   #   user's limit goes through Problem.constrain(expr, relation, value, labels=, gradient=) (linear,
                   #   scales by z when homogenised, drops infinite rows with their labels) or Problem.limit(expr, domain,
-                  #   side, labels=, gradient=), never model.constraint, so results can price it and _diagnosis can
+                  #   side, labels=, gradient=), never model.constraint, so results can price it and diagnosis can
                   #   name it (definitional rows like z >= |w| stay unrecorded)
   errors.py       # OptimizationError; LicenseError (subclass) when MOSEK can't check out a license
   _logging.py     # logging helpers: run() gives each public call a run_id (contextvar; PortfolioResult.run_id),
@@ -268,7 +268,7 @@ src/mofinopt/      # the package (src layout)
   factor.py       # cash-neutral, vol-capped (<=10%), leverage-capped (<=5) portfolio under a factor model;
                   #   formulation="exposure" (y = B'w, default) | "direct" (L'B'w in the cone); build_model() needs no license
   _bounds.py      # shared (lower, upper) bound helpers and factor-input checks (constraint, risk, factor)
-  _constraint.py  # the Constraint ABC (_stage, _homogeneous) and _homogeneous(item); risk builds its limits on it
+  _constraint.py  # the Constraint ABC (_stage, _homogeneous) and homogeneous(item); risk builds its limits on it
                   #   without importing constraint, which imports objective, which imports risk (#144); users
                   #   reach it as constraint.Constraint
   _linalg.py      # psd_factor: PSD square root via eigh (shared)

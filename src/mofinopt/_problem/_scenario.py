@@ -167,7 +167,7 @@ class ScenarioMixin(ProblemCore):
     def _sorted_gini(self, returns: NDArray[np.float64]) -> mf.Expression:
         """The ordered weighted average of the scenario returns through a relaxed sorting network.
 
-        Batcher's merge-exchange network (:func:`_sorting_network`) sorts ``x = R w``
+        Batcher's merge-exchange network (:func:`sorting_network`) sorts ``x = R w``
         ascending. Each comparator ``(i, j)`` is relaxed to ``hi >= x_i``, ``hi >= x_j``,
         ``lo + hi = x_i + x_j``, with ``hi`` going to the upper position ``j``. The
         weights ``c_i`` increase with the position, so for any fixed ``x`` the smallest
@@ -177,7 +177,7 @@ class ScenarioMixin(ProblemCore):
         ``T`` rows for ``x = R w``.
         """
         t = returns.shape[0]
-        network = _sorting_network(t)
+        network = sorting_network(t)
         size = t + 2 * len(network)
         values = self.model.variable(size, mf.Domain.unbounded())  # x, then (lo, hi) per comparator
         self.model.constraint(
@@ -548,7 +548,7 @@ class ScenarioMixin(ProblemCore):
         return self.cached(f"robust_growth:{radius!r}:{norm}", build)
 
 
-def _sorting_network(n: int) -> list[tuple[int, int]]:
+def sorting_network(n: int) -> list[tuple[int, int]]:
     """Comparators ``(i, j)``, ``i < j``, of Batcher's merge exchange sort of ``n`` items (ascending).
 
     Knuth, *The Art of Computer Programming* 3, section 5.2.2, Algorithm M: about

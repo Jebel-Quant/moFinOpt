@@ -8,7 +8,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 
-def _target(name: str, target: float | None) -> float | None:
+def check_target(name: str, target: float | None) -> float | None:
     """Require a finite target return, or ``None`` for the portfolio's mean."""
     if target is None:
         return None
@@ -18,7 +18,7 @@ def _target(name: str, target: float | None) -> float | None:
     return float(target)
 
 
-def _confidence(name: str, confidence: float) -> float:
+def check_confidence(name: str, confidence: float) -> float:
     """Require a confidence level strictly between 0 and 1."""
     if not 0 < confidence < 1:
         msg = f"{name}: confidence must be between 0 and 1, got {confidence!r}"
@@ -30,7 +30,7 @@ def _confidence(name: str, confidence: float) -> float:
 WASSERSTEIN_NORMS = {"l1": "max", "linf": "sum", "l2": "l2"}
 
 
-def _radius(name: str, radius: float) -> float:
+def check_radius(name: str, radius: float) -> float:
     """Require a finite, non-negative Wasserstein radius."""
     if not 0 <= radius < float("inf"):
         msg = f"{name}: radius must be finite and non-negative, got {radius!r}"
@@ -38,7 +38,7 @@ def _radius(name: str, radius: float) -> float:
     return float(radius)
 
 
-def _norm(name: str, norm: str) -> str:
+def check_norm(name: str, norm: str) -> str:
     """Require one of the norms in :data:`WASSERSTEIN_NORMS`."""
     if norm not in WASSERSTEIN_NORMS:
         msg = f"{name}: norm must be one of {', '.join(map(repr, WASSERSTEIN_NORMS))}, got {norm!r}"
@@ -46,7 +46,7 @@ def _norm(name: str, norm: str) -> str:
     return norm
 
 
-def _dual_norm(weights: NDArray[np.float64], norm: str) -> float:
+def dual_norm(weights: NDArray[np.float64], norm: str) -> float:
     """The dual of ``norm`` applied to ``weights``: ``l1 -> max |w|``, ``linf -> sum |w|``, ``l2 -> ||w||``."""
     dual = WASSERSTEIN_NORMS[norm]
     if dual == "max":
@@ -56,7 +56,7 @@ def _dual_norm(weights: NDArray[np.float64], norm: str) -> float:
     return float(np.linalg.norm(weights))
 
 
-def _alpha(name: str, alpha: float) -> float:
+def check_alpha(name: str, alpha: float) -> float:
     """Require an alpha-shortfall level strictly between 0 and 1."""
     if not 0 < alpha < 1:
         msg = f"{name}: alpha must be between 0 and 1, got {alpha!r}"
@@ -64,7 +64,7 @@ def _alpha(name: str, alpha: float) -> float:
     return float(alpha)
 
 
-def _risk_aversion(name: str, risk_aversion: float) -> float:
+def check_risk_aversion(name: str, risk_aversion: float) -> float:
     """Require a positive, finite risk aversion."""
     if not 0 < risk_aversion < float("inf"):
         msg = f"{name}: risk_aversion must be positive and finite, got {risk_aversion!r}"
@@ -72,7 +72,7 @@ def _risk_aversion(name: str, risk_aversion: float) -> float:
     return float(risk_aversion)
 
 
-def _threshold(name: str, threshold: float) -> float:
+def check_threshold(name: str, threshold: float) -> float:
     """Require a positive, finite Huber threshold."""
     if not 0 < threshold < float("inf"):
         msg = f"{name}: threshold must be positive and finite, got {threshold!r}"
@@ -80,7 +80,7 @@ def _threshold(name: str, threshold: float) -> float:
     return float(threshold)
 
 
-def _set_weights(name: str, count: int, coefficients: ArrayLike | None) -> NDArray[np.float64]:
+def set_weights(name: str, count: int, coefficients: ArrayLike | None) -> NDArray[np.float64]:
     """One finite, non-negative coefficient per scenario set, not all zero; ``1 / count`` each by default."""
     if coefficients is None:
         return np.full(count, 1.0 / count)
@@ -94,7 +94,7 @@ def _set_weights(name: str, count: int, coefficients: ArrayLike | None) -> NDArr
     return c
 
 
-def _tail_mean(losses: NDArray[np.float64], p: NDArray[np.float64], confidence: float) -> float:
+def tail_mean(losses: NDArray[np.float64], p: NDArray[np.float64], confidence: float) -> float:
     """Mean of ``losses`` over their worst ``1 - confidence`` of probability ``p``.
 
     A loss straddling the cut counts in part (Rockafellar and Uryasev's definition for
@@ -108,7 +108,7 @@ def _tail_mean(losses: NDArray[np.float64], p: NDArray[np.float64], confidence: 
     return float(taken @ losses[order] / tail)
 
 
-def _evar(losses: NDArray[np.float64], p: NDArray[np.float64], confidence: float) -> float:
+def evar(losses: NDArray[np.float64], p: NDArray[np.float64], confidence: float) -> float:
     """``min_{z > 0} z (log sum_s p_s exp(L_s / z) - log(1 - confidence))`` for losses ``L``.
 
     The function is convex in ``z``, so it is unimodal in ``log z``: a golden-section

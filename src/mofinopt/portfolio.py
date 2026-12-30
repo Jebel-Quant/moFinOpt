@@ -19,6 +19,8 @@ from numpy.typing import ArrayLike, NDArray
 
 from mofinopt._linalg import psd_factor
 
+__all__ = ["long_only_markowitz"]
+
 
 def long_only_markowitz(
     mean: ArrayLike,

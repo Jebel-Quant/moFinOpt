@@ -28,6 +28,11 @@ Run bare `make <target>`. Never call `.venv/bin/…` directly.
 src/mofinopt/      # the package (src layout)
   risk/           # a package (#143): _base (RiskModel, _MaxVolatility), _sample, _factor, _robust, _scenario
                   #   (+ _scenario_limits: the max_* constraints, _scenario_checks: argument checks, #283), _mixture; __init__ re-exports the six models, so users still write risk.X.
+                  #   ScenarioRiskModel (#307) = _TailMeasures (_scenario_tail: CVaR, EVaR, worst loss, entropic risk, growth)
+                  #   + _DeviationMeasures (_scenario_deviation: semi-deviation, LPM, Gini, MAD, alpha-shortfall, Huber, tracking)
+                  #   + _DrawdownMeasures (_scenario_drawdown), all on _ScenarioCore (_scenario_core: data, covariance); a new
+                  #   measure goes into one of these, average_cvar / max_average_cvar (several models) stay in _scenario.
+                  #   docs/api.md sets inherited_members for mofinopt.risk, else the API page would lose these methods
                   #   high-level API: RiskModel ABC (covariance, volatility, risk_contributions),
                   #   SampleCovariance, FactorRiskModel; risk limits are methods
                   #   (model.max_volatility(x), factor_model.exposure_bounds({...}), max_factor_volatility,

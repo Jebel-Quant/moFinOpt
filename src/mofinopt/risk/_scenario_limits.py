@@ -3,7 +3,7 @@
 """The limits a ``ScenarioRiskModel`` hands out: ``max_cvar``, ``max_drawdown`` and the rest.
 
 They call back into the model that made them, so this module names ``ScenarioRiskModel``
-in annotations only.
+and its base classes in annotations only.
 
 Most set ``model`` and ``limit`` themselves instead of calling ``_MaxVolatility.__init__``,
 which requires a positive limit: theirs may be negative (a CVaR, a worst loss) or must
@@ -35,6 +35,9 @@ if TYPE_CHECKING:
     from mofinopt._problem import Problem
     from mofinopt.risk._mixture import GaussianMixture
     from mofinopt.risk._scenario import ScenarioRiskModel
+    from mofinopt.risk._scenario_deviation import _DeviationMeasures
+    from mofinopt.risk._scenario_drawdown import _DrawdownMeasures
+    from mofinopt.risk._scenario_tail import _TailMeasures
 
 
 class _MaxAbsoluteTrackingError(_MaxTrackingError):
@@ -45,7 +48,7 @@ class _MaxAbsoluteTrackingError(_MaxTrackingError):
     def _apply(self, problem: Problem) -> None:
         """Cap the bound; refuse a limit made by a different model."""
         self._check_model(problem)
-        bound = cast("ScenarioRiskModel", self.model)._absolute_tracking_error(problem, self.benchmark)
+        bound = cast("_DeviationMeasures", self.model)._absolute_tracking_error(problem, self.benchmark)
         problem.limit(bound, mf.Domain.lessThan(self.limit), "upper")
 
 
@@ -57,7 +60,7 @@ class _MaxDownsideTrackingError(_MaxTrackingError):
     def _apply(self, problem: Problem) -> None:
         """Cap the bound; refuse a limit made by a different model."""
         self._check_model(problem)
-        bound = cast("ScenarioRiskModel", self.model)._downside_tracking_error(problem, self.benchmark)
+        bound = cast("_DeviationMeasures", self.model)._downside_tracking_error(problem, self.benchmark)
         problem.limit(bound, mf.Domain.lessThan(self.limit), "upper")
 
 
@@ -69,7 +72,7 @@ class _MaxDrawdown(_MaxVolatility):
     def _apply(self, problem: Problem) -> None:
         """Cap the drawdown bound; refuse a limit made by a different model."""
         self._check_model(problem)
-        drawdown = cast("ScenarioRiskModel", self.model)._drawdown(problem)
+        drawdown = cast("_DrawdownMeasures", self.model)._drawdown(problem)
         problem.limit(drawdown, mf.Domain.lessThan(float(self.limit)), "upper")
 
 
@@ -81,7 +84,7 @@ class _MaxMAD(_MaxVolatility):
     def _apply(self, problem: Problem) -> None:
         """Cap the MAD bound; refuse a limit made by a different model."""
         self._check_model(problem)
-        mad = cast("ScenarioRiskModel", self.model)._mad(problem)
+        mad = cast("_DeviationMeasures", self.model)._mad(problem)
         problem.limit(mad, mf.Domain.lessThan(float(self.limit)), "upper")
 
 
@@ -90,7 +93,7 @@ class _MaxAlphaShortfall(_MaxVolatility):
 
     _name = "max_alpha_shortfall"
 
-    def __init__(self, model: ScenarioRiskModel, limit: float, alpha: float) -> None:
+    def __init__(self, model: _DeviationMeasures, limit: float, alpha: float) -> None:
         """Require a positive limit and ``alpha`` in (0, 1)."""
         super().__init__(model, limit)
         self.alpha = _alpha("max_alpha_shortfall", alpha)
@@ -102,7 +105,7 @@ class _MaxAlphaShortfall(_MaxVolatility):
     def _apply(self, problem: Problem) -> None:
         """Cap the alpha-shortfall bound; refuse a limit made by a different model."""
         self._check_model(problem)
-        bound = cast("ScenarioRiskModel", self.model)._alpha_shortfall(problem, self.alpha)
+        bound = cast("_DeviationMeasures", self.model)._alpha_shortfall(problem, self.alpha)
         problem.limit(bound, mf.Domain.lessThan(self.limit), "upper")
 
 
@@ -111,7 +114,7 @@ class _MaxHuber(_MaxVolatility):
 
     _name = "max_huber"
 
-    def __init__(self, model: ScenarioRiskModel, limit: float, threshold: float) -> None:
+    def __init__(self, model: _DeviationMeasures, limit: float, threshold: float) -> None:
         """Require a positive limit and a positive, finite threshold."""
         super().__init__(model, limit)
         self.threshold = _threshold("max_huber", threshold)
@@ -123,7 +126,7 @@ class _MaxHuber(_MaxVolatility):
     def _apply(self, problem: Problem) -> None:
         """Cap the Huber bound; refuse a limit made by a different model."""
         self._check_model(problem)
-        bound = cast("ScenarioRiskModel", self.model)._huber(problem, self.threshold)
+        bound = cast("_DeviationMeasures", self.model)._huber(problem, self.threshold)
         problem.limit(bound, mf.Domain.lessThan(self.limit), "upper")
 
 
@@ -135,7 +138,7 @@ class _MaxAverageDrawdown(_MaxVolatility):
     def _apply(self, problem: Problem) -> None:
         """Cap the mean-drawdown bound; refuse a limit made by a different model."""
         self._check_model(problem)
-        bound = cast("ScenarioRiskModel", self.model)._average_drawdown(problem)
+        bound = cast("_DrawdownMeasures", self.model)._average_drawdown(problem)
         problem.limit(bound, mf.Domain.lessThan(self.limit), "upper")
 
 
@@ -147,14 +150,14 @@ class _MaxUlcerIndex(_MaxVolatility):
     def _apply(self, problem: Problem) -> None:
         """Cap the ulcer-index bound; refuse a limit made by a different model."""
         self._check_model(problem)
-        bound = cast("ScenarioRiskModel", self.model)._ulcer_index(problem)
+        bound = cast("_DrawdownMeasures", self.model)._ulcer_index(problem)
         problem.limit(bound, mf.Domain.lessThan(self.limit), "upper")
 
 
 class _MaxDrawdownAtRisk(_MaxVolatility):
     """``CDaR <= limit`` or ``EDaR <= limit`` at a confidence level, bound to the scenario model."""
 
-    def __init__(self, model: ScenarioRiskModel, limit: float, confidence: float) -> None:
+    def __init__(self, model: _DrawdownMeasures, limit: float, confidence: float) -> None:
         """Require a positive limit (drawdowns are never negative) and a confidence level in (0, 1)."""
         super().__init__(model, limit)
         self.confidence = _confidence(self._name, confidence)
@@ -192,7 +195,7 @@ class _MaxWorstRealization(_MaxVolatility):
 
     _name = "max_worst_realization"
 
-    def __init__(self, model: ScenarioRiskModel, limit: float) -> None:
+    def __init__(self, model: _TailMeasures, limit: float) -> None:
         """Require a finite limit; it may be negative (every scenario must then gain)."""
         if not np.isfinite(limit):
             msg = "max_worst_realization: limit must be finite"
@@ -203,7 +206,7 @@ class _MaxWorstRealization(_MaxVolatility):
     def _apply(self, problem: Problem) -> None:
         """Cap the worst-loss bound; refuse a limit made by a different model."""
         self._check_model(problem)
-        bound = cast("ScenarioRiskModel", self.model)._worst_realization(problem)
+        bound = cast("_TailMeasures", self.model)._worst_realization(problem)
         problem.limit(bound, mf.Domain.lessThan(self.limit), "upper")
 
 
@@ -212,7 +215,7 @@ class _MaxLowerPartialMoment(_MaxVolatility):
 
     _name = "max_lower_partial_moment"
 
-    def __init__(self, model: ScenarioRiskModel, limit: float, target: float | None) -> None:
+    def __init__(self, model: _DeviationMeasures, limit: float, target: float | None) -> None:
         """Require a positive, finite limit and a finite target (or ``None``)."""
         if not (limit > 0 and np.isfinite(limit)):
             msg = "max_lower_partial_moment: limit must be positive and finite"
@@ -228,7 +231,7 @@ class _MaxLowerPartialMoment(_MaxVolatility):
     def _apply(self, problem: Problem) -> None:
         """Cap the expected shortfall; refuse a limit made by a different model."""
         self._check_model(problem)
-        bound = cast("ScenarioRiskModel", self.model)._lower_partial_moment(problem, self.target)
+        bound = cast("_DeviationMeasures", self.model)._lower_partial_moment(problem, self.target)
         problem.limit(bound, mf.Domain.lessThan(self.limit), "upper")
 
 
@@ -237,7 +240,7 @@ class _MaxGini(_MaxVolatility):
 
     _name = "max_gini"
 
-    def __init__(self, model: ScenarioRiskModel, limit: float) -> None:
+    def __init__(self, model: _DeviationMeasures, limit: float) -> None:
         """Require a positive, finite limit."""
         if not (limit > 0 and np.isfinite(limit)):
             msg = "max_gini: limit must be positive and finite"
@@ -248,7 +251,7 @@ class _MaxGini(_MaxVolatility):
     def _apply(self, problem: Problem) -> None:
         """Cap the Gini bound; refuse a limit made by a different model."""
         self._check_model(problem)
-        bound = cast("ScenarioRiskModel", self.model)._gini(problem)
+        bound = cast("_DeviationMeasures", self.model)._gini(problem)
         problem.limit(bound, mf.Domain.lessThan(self.limit), "upper")
 
 
@@ -257,7 +260,7 @@ class _MaxEVaR(_MaxVolatility):
 
     _name = "max_evar"
 
-    def __init__(self, model: ScenarioRiskModel | GaussianMixture, limit: float, confidence: float) -> None:
+    def __init__(self, model: _TailMeasures | GaussianMixture, limit: float, confidence: float) -> None:
         """Require a finite limit and a confidence level in (0, 1); a negative limit is allowed."""
         if not np.isfinite(limit):
             msg = "max_evar: limit must be finite"
@@ -273,7 +276,7 @@ class _MaxEVaR(_MaxVolatility):
     def _apply(self, problem: Problem) -> None:
         """Cap the EVaR bound; refuse a limit made by a different model."""
         self._check_model(problem)
-        evar = cast("ScenarioRiskModel | GaussianMixture", self.model)._evar(problem, self.confidence)
+        evar = cast("_TailMeasures | GaussianMixture", self.model)._evar(problem, self.confidence)
         problem.limit(evar, mf.Domain.lessThan(self.limit), "upper")
 
 
@@ -282,7 +285,7 @@ class _MaxEntropicRisk(_MaxVolatility):
 
     _name = "max_entropic_risk"
 
-    def __init__(self, model: ScenarioRiskModel, limit: float, risk_aversion: float) -> None:
+    def __init__(self, model: _TailMeasures, limit: float, risk_aversion: float) -> None:
         """Require a finite limit (of any sign) and a positive, finite risk aversion."""
         if not np.isfinite(limit):
             msg = "max_entropic_risk: limit must be finite"
@@ -298,7 +301,7 @@ class _MaxEntropicRisk(_MaxVolatility):
     def _apply(self, problem: Problem) -> None:
         """Cap the entropic-risk bound; refuse a limit made by a different model."""
         self._check_model(problem)
-        bound = cast("ScenarioRiskModel", self.model)._entropic_risk(problem, self.risk_aversion)
+        bound = cast("_TailMeasures", self.model)._entropic_risk(problem, self.risk_aversion)
         problem.limit(bound, mf.Domain.lessThan(self.limit), "upper")
 
 
@@ -307,7 +310,7 @@ class _MaxCVaR(_MaxVolatility):
 
     _name = "max_cvar"
 
-    def __init__(self, model: ScenarioRiskModel, limit: float, confidence: float) -> None:
+    def __init__(self, model: _TailMeasures, limit: float, confidence: float) -> None:
         """Require a finite limit and a confidence level in (0, 1).
 
         A CVaR can be negative (a portfolio that gains even in its worst outcomes),
@@ -326,7 +329,7 @@ class _MaxCVaR(_MaxVolatility):
 
     def _apply(self, problem: Problem) -> None:
         """Cap the CVaR bound on the model's own scenarios, whichever model is optimised (assets must match)."""
-        cvar = cast("ScenarioRiskModel", self.model)._cvar(problem, self.confidence)
+        cvar = cast("_TailMeasures", self.model)._cvar(problem, self.confidence)
         problem.limit(cvar, mf.Domain.lessThan(self.limit), "upper")
 
 
@@ -369,7 +372,7 @@ class _MaxSemiDeviation(_MaxVolatility):
 
     _name = "max_semi_deviation"
 
-    def __init__(self, model: ScenarioRiskModel, limit: float, target: float | None) -> None:
+    def __init__(self, model: _DeviationMeasures, limit: float, target: float | None) -> None:
         """Require a positive, finite limit and a finite target (or ``None``)."""
         if not (limit > 0 and np.isfinite(limit)):
             msg = "max_semi_deviation: limit must be positive and finite"
@@ -385,7 +388,7 @@ class _MaxSemiDeviation(_MaxVolatility):
     def _apply(self, problem: Problem) -> None:
         """Cap the downside deviation; refuse a limit made by a different model."""
         self._check_model(problem)
-        bound = cast("ScenarioRiskModel", self.model)._semi_deviation(problem, self.target)
+        bound = cast("_DeviationMeasures", self.model)._semi_deviation(problem, self.target)
         problem.limit(bound, mf.Domain.lessThan(self.limit), "upper")
 
 
@@ -394,7 +397,7 @@ class _MaxRobustCVaR(_MaxVolatility):
 
     _name = "max_robust_cvar"
 
-    def __init__(self, model: ScenarioRiskModel, limit: float, confidence: float, radius: float, norm: str) -> None:
+    def __init__(self, model: _TailMeasures, limit: float, confidence: float, radius: float, norm: str) -> None:
         """Require a finite limit (of any sign), a confidence level in (0, 1), a radius and a known norm."""
         if not np.isfinite(limit):
             msg = "max_robust_cvar: limit must be finite"
@@ -415,6 +418,6 @@ class _MaxRobustCVaR(_MaxVolatility):
     def _apply(self, problem: Problem) -> None:
         """Cap the worst-case CVaR bound; refuse a limit made by a different model."""
         self._check_model(problem)
-        model = cast("ScenarioRiskModel", self.model)
+        model = cast("_TailMeasures", self.model)
         bound = model._robust_cvar(problem, self.confidence, self.radius, self.norm)
         problem.limit(bound, mf.Domain.lessThan(self.limit), "upper")

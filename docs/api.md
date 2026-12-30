@@ -27,6 +27,8 @@ from mofinopt import constraint, objective, optimize, risk, uncertainty
 ## Risk models
 
 ::: mofinopt.risk
+    options:
+      inherited_members: true
 
 ## Estimating risk models
 

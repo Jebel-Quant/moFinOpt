@@ -236,8 +236,7 @@ class _MaxGini(_MaxVolatility):
         if not (limit > 0 and np.isfinite(limit)):
             msg = "max_gini: limit must be positive and finite"
             raise ValueError(msg)
-        self.model = model
-        self.limit = float(limit)
+        super().__init__(model, float(limit))
 
     def _apply(self, problem: Problem) -> None:
         """Cap the Gini bound; refuse a limit made by a different model."""

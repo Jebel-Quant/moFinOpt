@@ -72,22 +72,27 @@ def public_objects() -> Iterator[tuple[str, object]]:
                     yield f"{info.name}.{name}", item
 
 
+def is_method(member: object) -> bool:
+    """Whether an attribute in a class body is a method or a property."""
+    return inspect.isfunction(member) or isinstance(member, (staticmethod, classmethod, property))
+
+
 def public_methods(cls: type) -> dict[str, type]:
     """The public methods and properties of ``cls`` that this package defines, with the class defining each."""
     found: dict[str, type] = {}
     for owner in cls.__mro__:
         if owner.__module__.startswith("mofinopt"):
             for name, member in vars(owner).items():
-                is_method = inspect.isfunction(member) or isinstance(member, (staticmethod, classmethod, property))
-                if is_method and not name.startswith("_"):
+                if is_method(member) and not name.startswith("_"):
                     found.setdefault(name, owner)
     return found
 
 
 def has_example(item: object) -> bool:
     """Whether the item's docstring has a ``>>>`` example; for a class, one on a method of its own counts too."""
-    documented = [item, *vars(item).values()] if inspect.isclass(item) else [item]
-    return any(">>>" in (part.__doc__ or "") for part in documented)
+    # Methods only: any other attribute has the docstring of its type, and that of int has a >>>.
+    methods = [member for member in vars(item).values() if is_method(member)] if inspect.isclass(item) else []
+    return any(">>>" in (part.__doc__ or "") for part in (item, *methods))
 
 
 def without_docstring(node: ast.AST) -> list[ast.stmt]:

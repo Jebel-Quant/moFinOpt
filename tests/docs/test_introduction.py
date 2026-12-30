@@ -23,7 +23,7 @@ from types import ModuleType
 
 import pytest
 
-INTRODUCTION = Path(__file__).resolve().parents[1] / "docs" / "introduction"
+INTRODUCTION = Path(__file__).resolve().parents[2] / "docs" / "introduction"
 EXAMPLES = INTRODUCTION / "examples"
 CHAPTERS = INTRODUCTION / "chapters"
 

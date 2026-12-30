@@ -14,7 +14,7 @@ from pathlib import Path
 import mofinopt
 
 PACKAGE = Path(mofinopt.__file__).parent
-ROOT = Path(__file__).parents[1]
+ROOT = Path(__file__).parents[2]
 MODULES = sorted(PACKAGE.rglob("*.py"))
 
 

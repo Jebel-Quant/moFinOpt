@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-NOTEBOOKS = sorted((Path(__file__).parent.parent / "docs" / "notebooks").glob("*.py"))
+NOTEBOOKS = sorted((Path(__file__).parents[2] / "docs" / "notebooks").glob("*.py"))
 CHARTS = [path for path in NOTEBOOKS if "plotly.graph_objects" in path.read_text(encoding="utf-8")]
 #: The page, and the plot area of Plotly's default template.
 BACKGROUNDS = ("#ffffff", "#e5ecf6")

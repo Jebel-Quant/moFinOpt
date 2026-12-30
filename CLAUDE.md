@@ -105,7 +105,7 @@ src/mofinopt/      # the package (src layout)
                   #   and denoise (Marchenko-Pastur clipping of correlation eigenvalues, sample variances kept); detone
                   #   (largest correlation eigenvalues zeroed, rescaled; singular) and gerber (Gerber et al. 2022 PSD statistic,
                   #   thresholds on the population std as in skfolio, sample variances kept): tests compare both with skfolio's
-                  #   results, stored in tests/skfolio_reference.py; ewma_mean (ewma weights) -> MeanEstimate
+                  #   results, stored in tests/estimate/skfolio_reference.py; ewma_mean (ewma weights) -> MeanEstimate
                   #   expected returns (ch. 4.1), in _mean: james_stein (target mean of means by default,
                   #   N_eff - 1 as in 4.5, alpha clipped to [0, 1]: positive part, 0 when N_eff too low), jorion
                   #   (Sigma (T-1)/(T-n-2) S unless given), black_litterman (eq. 4.1, Q in full, views as matrix or
@@ -194,7 +194,7 @@ src/mofinopt/      # the package (src layout)
   _diagnosis.py   # _diagnosis, _irreducible, _certificate_owners, _rebuilt: names the conflicting constraints
   _results.py     # PortfolioResult and Attribution (public as optimizer.X), _result, shadow prices, attribution
                   #   all four log to mofinopt.optimizer (_logging.optimizer_logger), a documented name; nothing
-                  #   imports a private name from optimizer.py (tests/test_module_layers.py)
+                  #   imports a private name from optimizer.py (tests/quality/test_module_layers.py)
   optimizer.py    # optimize(risk_model, objective, constraints, *, initial_weights=None) -> PortfolioResult;
                   #   OptimizationError on failure. frontier(..., risk_aversions= | max_volatilities=) builds once
                   #   and re-solves with the value as a Fusion parameter (Problem.parameters).
@@ -228,7 +228,7 @@ src/mofinopt/      # the package (src layout)
                   #   function. Arrays are named from data=, else by the input field holding them (with a
                   #   "# Type.field" comment). Ratio objectives read back y / z. Not exported: what happens around
                   #   the solve (diagnosis, violation check, overpayment); frontier/risk_budgeting/multiperiod.
-                  #   tests/test_export.py re-exports every companion optimize call and compares weights to 1e-7.
+                  #   tests/optimizer/test_export.py re-exports every companion optimize call and compares weights to 1e-7.
   multiperiod.py  # Period(risk_model, objective, constraints) and optimize(periods, *, initial_weights, terminal_weights)
                   #   -> Plan(periods=(PortfolioResult, ...), .first); one Fusion model, one Problem per period
                   #   (Problem(previous=..., suffix="_t") names its variables per period, trades measure w_t - w_{t-1});
@@ -273,7 +273,13 @@ src/mofinopt/      # the package (src layout)
                   #   reach it as constraint.Constraint
   _linalg.py      # psd_factor: PSD square root via eigh (shared)
   _stats.py       # chi2_cdf / chi2_quantile (regularised incomplete gamma: series + Lentz continued fraction, bisection)
-tests/            # pytest suite (testpaths = tests)
+tests/            # pytest suite (testpaths = tests), in folders without __init__.py, so file names are unique across them
+  risk/ estimate/ objective/ constraint/ uncertainty/ optimizer/ multiperiod/  # the module of that name; optimizer/ also
+                  #   has the diagnosis, results, solver settings, export and logging
+  cone_level/     # portfolio.py, factor.py and their equivalence with the high-level API
+  docs/           # code in the user guide, notebooks and both books
+  quality/        # rules for the code, public API, API reference and tests; helpers in source_tree.py
+                  #   top level: conftest.py, api_data.py (shared test data) and the two files rhiza syncs
 docs/             # MkDocs sources; docs/index.md includes README.md
   notebooks/      # marimo notebooks (PEP 723 headers, mofinopt as a path source): the two new-API examples,
                   #   efficient_frontier (frontier, MinReturn, MeanVolatility), rebalancing_costs (costs,
@@ -286,10 +292,10 @@ docs/             # MkDocs sources; docs/index.md includes README.md
   companion/      # companion.tex: the Portfolio Cookbook chapter by chapter, each model in Fusion (red) and
                   #   moFinOpt (blue); listings are snippets/ch*_{fusion,mofinopt}.py (between "# start" and
                   #   "# end", ruff line length 92 so they fit), data in snippets/cookbook_data.py;
-                  #   tests/test_companion.py runs every pair and compares weights/objectives; `make companion`
+                  #   tests/docs/test_companion.py runs every pair and compares weights/objectives; `make companion`
                   #   (local.mk) builds build/companion/companion.pdf with plain pdflatex
   introduction/   # introduction.tex + chapters/*.tex: a ~55-page book introducing optimisation through moFinOpt
-                  #   (no cones, no Fusion: tests/test_introduction.py greps for them); listings are examples/ch*.py
+                  #   (no cones, no Fusion: tests/docs/test_introduction.py greps for them); listings are examples/ch*.py
                   #   (between "# start" and "# end", ruff line length 88), data in examples/intro_data.py; each
                   #   example leaves NUMBERS = {macro: (value, decimals)} and optional FIGURES = {file: rows};
                   #   build_numbers.py runs them and writes numbers.tex (\newcommands; the text types no result)
@@ -311,9 +317,9 @@ examples/         # compare_factor_formulations.py: size + timing of both factor
 - Constraint and objective names are CapWords but are called like functions. They're frozen dataclasses because the template's ruff enables N802. Validate arguments in `__post_init__`, so mistakes fail at the call site.
 - Risk-related limits are methods on the risk model, bound to it; `optimize` refuses a limit made by a different model. The exception is `ScenarioRiskModel.max_cvar` (and `max_average_cvar`), which caps the CVaR on its own scenarios under any optimised model with the same assets (#181).
 - No pandas in `src/`: it isn't a runtime dependency (it's in the `dev` group for the tests). Matrices are arrays, labelled by `assets=`/`factors=` (default `0..n-1`, stored as tuples). Per-asset vectors are a `Mapping` (anything with `keys()`, so a `pd.Series` works too), aligned by label with an exact asset match required, or a positional array. Use `_problem.align`. Results (`weights`, `factor_exposures`) are plain `{label: float}` dicts in model order.
-- `examples/long_only_markowitz.py` and `examples/cash_neutral_factor.py` rebuild the cone-level functions with this API. `tests/test_api_equivalence.py` keeps them identical.
+- `examples/long_only_markowitz.py` and `examples/cash_neutral_factor.py` rebuild the cone-level functions with this API. `tests/cone_level/test_api_equivalence.py` keeps them identical.
 - README `pycon` blocks run as doctests in rhiza's `rhiza-test` job (`test_readme_pycon_transcripts_hold`), so that job is on the license allow-list. Keep printed numbers rounded well away from rounding boundaries.
-- The README stays short (pitch, install, quick start, a few examples, links). Per-module detail, results, shadow prices, solver settings and the longer examples live in `docs/user-guide.md`, whose `pycon` blocks `tests/test_user_guide.py` runs (no CI job runs `docs-examples`); a new feature goes there, and into the README only if it changes the overview.
+- The README stays short (pitch, install, quick start, a few examples, links). Per-module detail, results, shadow prices, solver settings and the longer examples live in `docs/user-guide.md`, whose `pycon` blocks `tests/docs/test_user_guide.py` runs (no CI job runs `docs-examples`); a new feature goes there, and into the README only if it changes the overview.
 
 ## MOSEK license
 
@@ -331,15 +337,15 @@ This repo follows `jebel-quant/rhiza` (pinned in `.rhiza/template.yml`, profile 
 
 ## Conventions
 
-- Tests live under `tests/`, named `test_*.py`. `pytest.ini` is strict (`--strict-markers --strict-config`) and needs pytest ≥ 9.1. Register custom markers in `tests/conftest.py` (`pytest_configure`), not in `pytest.ini`.
+- Tests live in the folders of `tests/`, named `test_*.py`; a new file goes into the folder of the module it tests. `pytest.ini` is strict (`--strict-markers --strict-config`) and needs pytest ≥ 9.1. Register custom markers in `tests/conftest.py` (`pytest_configure`), not in `pytest.ini`.
 - Every public module, class and function needs a docstring, because interrogate gates docstring coverage.
-- What `/rhiza:quality` judges and a test can check is a test (helpers in `tests/source_tree.py`). Fix the code, not the limit; raising one needs a reason in the PR.
+- What `/rhiza:quality` judges and a test can check is a test (helpers in `tests/quality/source_tree.py`). Fix the code, not the limit; raising one needs a reason in the PR.
   - `test_quality_limits.py`: a `>>>` example on every public name and method (exceptions: `WITHOUT_EXAMPLE`, only ever shortened), no runtime import cycles, complexity <= 10, size (docstrings not counted), suppressions such as `noqa`, no TODOs, and the API pages showing methods inherited from private bases.
   - `test_module_layers.py`: `LAYERS` orders the parts of the package; imports only point down. A new module gets a place there and in this file.
-  - `test_public_api.py`: names, parameters and defaults as recorded in `tests/public_api.txt`; after an intended change run `uv run python tests/test_public_api.py`.
+  - `test_public_api.py`: names, parameters and defaults as recorded in `tests/quality/public_api.txt`; after an intended change run `uv run python tests/quality/test_public_api.py`.
   - `test_quality_docs.py`: the guides mention every public name, relative links and the site menu lead to files, dependencies have lower bounds.
   - `test_api_reference.py`: every public name is on a page in `docs/api` and has a topic; all links there work.
-  - `test_quality_tests.py`: every test checks something, and none is skipped (the license fixture aside).
+  - `test_quality_tests.py`: every test checks something, none is skipped (the license fixture aside), and every file is in a folder.
 - The API reference (`docs/api/`) follows MOSEK's: conventions, names grouped by topic, one page per module. A new public name goes into `TOPICS` in `docs/extensions/topics.py`; then run `uv run python docs/extensions/topics.py`, which writes `docs/api/topics.md` (also after changing a docstring's first line). `docs/extensions/cross_references.py` turns ``:meth:`x` `` and ``` ``module.Name`` ``` in docstrings into links.
 - Give every dependency a lower bound (`uv add <pkg>` writes one).
 - Notebooks declare every package they import in their PEP 723 header, including numpy and pandas. Otherwise `marimo export --sandbox` tries to add them itself and fails. marimo, plotly and cvxcla are declared only there, not in `pyproject.toml` (deptry ignores them), so `make marimo-validate` fails; `make notebooks` (local.mk) runs every notebook from its header instead, as CI does.

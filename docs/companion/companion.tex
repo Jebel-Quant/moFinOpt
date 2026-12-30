@@ -2,7 +2,7 @@
 % SPDX-License-Identifier: MIT
 % A companion to the MOSEK Portfolio Optimization Cookbook: each model twice,
 % in MOSEK Fusion (red) and in moFinOpt (blue). The listings are the files in
-% snippets/, which tests/test_companion.py runs and compares. Build with
+% snippets/, which tests/docs/test_companion.py runs and compares. Build with
 % `make companion` (see local.mk); plain pdflatex, no shell escape.
 \documentclass[11pt,a4paper]{article}
 
@@ -88,7 +88,7 @@ explanations here are short and the Fusion code is our own. Section and equation
 numbers refer to the cookbook's online edition.
 
 \textbf{The code is tested.} Every listing is a file in \code{docs/companion/snippets}.
-\code{tests/test\_companion.py} runs each Fusion model and its moFinOpt version and
+\code{tests/docs/test\_companion.py} runs each Fusion model and its moFinOpt version and
 checks that they find the same portfolio: weights within $10^{-4}$, objective values
 within $10^{-7}$ ($10^{-6}$ for the mixed-integer model). A listing shows the lines
 between the file's \code{\# start} and \code{\# end} markers.

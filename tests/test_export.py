@@ -360,7 +360,7 @@ def test_bad_data_arguments(kwargs: dict[str, Any], match: str) -> None:
 
 def test_floats_and_names_render_as_python() -> None:
     """Infinities and NaN are written as Python expressions; names are made identifiers."""
-    from mofinopt._export import _float, _identifier
+    from mofinopt._export_trace import _float, _identifier
 
     assert _float(np.inf) == "float('inf')"
     assert _float(-np.inf) == "-float('inf')"
@@ -389,23 +389,24 @@ def test_comparisons_that_cannot_be_decided_count_as_changed() -> None:
 
 def test_tracer_writes_literals_and_refuses_unknown_objects() -> None:
     """Strings, keyword arguments and 1-tuples render as Python; unknown objects are reported."""
-    from mofinopt._export import _Call, _Seq, _Tracer
+    from mofinopt._export_script import _Renderer
+    from mofinopt._export_trace import _Call, _Seq, _Tracer
 
     with mf.Model() as model:
         tracer = _Tracer(model, {}, frozenset())
         assert tracer.node("x") == "'x'"
         assert tracer.node(None) == "None"
-        assert tracer.text(_Seq(("1",), "()"), {}, set()) == "(1,)"
-        assert tracer.text(_Call("f", (_Call("k=", ("2",)),)), {}, set()) == "f(k=2)"
+        assert _Renderer(tracer).text(_Seq(("1",), "()")) == "(1,)"
+        assert _Renderer(tracer).text(_Call("f", (_Call("k=", ("2",)),))) == "f(k=2)"
         assert tracer.node(object()) == "<object>"
         assert tracer.unrendered == ["object"]
 
 
 def test_unrenderable_arguments_raise(monkeypatch: pytest.MonkeyPatch) -> None:
     """A script with an argument the exporter cannot write is refused, not returned broken."""
-    from mofinopt import _export
+    from mofinopt._export_trace import _Tracer
 
-    original = _export._Tracer.node
+    original = _Tracer.node
 
     def node(self: Any, value: Any) -> Any:
         """Pretend the turnover limit is an object the exporter cannot write."""
@@ -414,14 +415,14 @@ def test_unrenderable_arguments_raise(monkeypatch: pytest.MonkeyPatch) -> None:
             return "<Opaque>"
         return original(self, value)
 
-    monkeypatch.setattr(_export._Tracer, "node", node)
+    monkeypatch.setattr(_Tracer, "node", node)
     with pytest.raises(NotImplementedError, match="Opaque"):
         to_fusion(SAMPLE, objective.MeanVariance(MU, 4.0), [*BUDGET, constraint.MaxTurnover(0.3)], initial_weights=X0)
 
 
 def test_nested_fusion_calls_record_only_the_outer_one() -> None:
     """A Fusion call made while another is being traced (Fusion's own internals) is not recorded."""
-    from mofinopt._export import _Tracer, _tracing
+    from mofinopt._export_trace import _Tracer, _tracing
 
     with mf.Model() as model:
         tracer = _Tracer(model, {}, frozenset())

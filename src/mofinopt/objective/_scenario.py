@@ -12,7 +12,7 @@ import mosek.fusion as mf
 
 from mofinopt.objective._base import Objective, _check_benchmark
 from mofinopt.risk import GaussianMixture, ScenarioRiskModel
-from mofinopt.risk._scenario import _norm, _radius
+from mofinopt.risk._scenario_checks import _norm, _radius
 
 if TYPE_CHECKING:
     from mofinopt._problem import Problem, Vector

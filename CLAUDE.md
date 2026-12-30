@@ -26,8 +26,8 @@ Run bare `make <target>`. Never call `.venv/bin/…` directly.
 
 ```
 src/mofinopt/      # the package (src layout)
-  risk/           # a package (#143): _base (RiskModel, _MaxVolatility), _sample, _factor, _robust, _scenario,
-                  #   _mixture; __init__ re-exports the six models, so users still write risk.X.
+  risk/           # a package (#143): _base (RiskModel, _MaxVolatility), _sample, _factor, _robust, _scenario
+                  #   (+ _scenario_limits: the max_* constraints, _scenario_checks: argument checks, #283), _mixture; __init__ re-exports the six models, so users still write risk.X.
                   #   high-level API: RiskModel ABC (covariance, volatility, risk_contributions),
                   #   SampleCovariance, FactorRiskModel; risk limits are methods
                   #   (model.max_volatility(x), factor_model.exposure_bounds({...}), max_factor_volatility,
@@ -146,7 +146,11 @@ src/mofinopt/      # the package (src layout)
                   #   `objective - penalty` (maximised) / `objective + penalty` (minimised) into Penalized
                   #   Custom(function, sense=, expected_returns=) (#179, _custom): function(FusionContext) returns a
                   #   scalar Fusion expression; FusionContext lives in _constraint (objective can't import constraint)
-  constraint.py   # LongOnly, FullyInvested, Budget, CashNeutral, MaxLeverage (opt. margins), PositionBounds,
+  constraint/     # a package (#283): _budget (budgets, Cash, SelfFinancing), _position (single positions), _leverage
+                  #   (leverage, shorts, gross exposure, turnover), _linear (MinReturn, BetaBounds, GroupLimits,
+                  #   LinearConstraints), _integer (cardinality, trades, round lots), _custom (Custom); __init__
+                  #   re-exports the public names, so users still write constraint.X.
+                  #   LongOnly, FullyInvested, Budget, CashNeutral, MaxLeverage (opt. margins), PositionBounds,
                   #   GroupLimits, MaxTopHoldings, MaxConcentration, MaxTurnover, MinReturn (mu'w >= target, opt. uncertainty=),
                   #   BetaBounds (beta'w; ch. 7.3), LinearConstraints(A, lower, upper, names, assets) (#180: k x n rows
                   #   lower <= A w <= upper through Problem.constrain with labels=names (default 0..k-1) and gradient A;
@@ -205,7 +209,9 @@ src/mofinopt/      # the package (src layout)
                   #   signs=+1/-1 per asset solves in that orthant (Problem.log_abs_weights, gross exposure 1),
                   #   signs="auto" lets binaries pick it (9.3.3, position_indicator, big-M sqrt(1/(kappa lambda_min)),
                   #   first asset long); _polish adds Newton steps (on s*w) so contributions match to machine precision
-  _export.py      # to_fusion(risk_model, objective, constraints, *, initial_weights, time_limit, mip_gap, data=,
+  _export.py      # three modules (#283): _export (to_fusion, comments), _export_trace (_Tracer records the calls),
+                  #   _export_script (_Renderer writes them)
+                  #   to_fusion(risk_model, objective, constraints, *, initial_weights, time_limit, mip_gap, data=,
                   #   data_module=) -> str (#175): a standalone Fusion script of the model optimize builds. Runs
                   #   _build._build under a tracer (no solve, no license): Fusion objects stay real, a side table
                   #   maps id -> statement; it patches the static functions of Expr/Domain/Var/Matrix, Model's

@@ -3,10 +3,7 @@ repo: jebel-quant/rhiza
 host: github
 ref: v1.19.0
 include: []
-exclude:
-- .github/workflows/rhiza_conda_recipe.yml
-- .rhiza/scripts/conda_recipe.py
-- .rhiza/scripts/grayskull-requirements.txt
+exclude: []
 templates: []
 profiles:
 - github-project
@@ -42,5 +39,5 @@ files:
 - ruff.toml
 - tests/test_rhiza_imports.py
 - tests/test_rhiza_packaging.py
-synced_at: '2027-01-01T13:53:55Z'
+synced_at: '2027-01-01T13:58:23Z'
 strategy: merge

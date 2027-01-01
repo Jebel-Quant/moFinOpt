@@ -3,3 +3,7 @@ ref: "v1.19.0"
 
 profiles:
   - github-project
+
+# The MOSEK license, stored under a name that says what it holds.
+secrets:
+  RHIZA_SETUP_CREDENTIALS: MOSEKLM_LICENSE

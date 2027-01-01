@@ -74,10 +74,9 @@ def test_every_public_name_is_on_a_page() -> None:
     assert not [name for name, item in public_objects() if item not in shown], "add these to a page in docs/api"
 
 
-def test_every_page_is_in_the_menu() -> None:
-    """A page missing from ``mkdocs.yml`` can't be found, and without the extension nothing is linked."""
+def test_the_site_links_the_names() -> None:
+    """Without the extension in ``mkdocs.yml``, nothing is linked."""
     config = (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
-    assert not [path.name for path in API.glob("*.md") if f": api/{path.name}\n" not in config]
     assert f"- {EXTENSION}\n" in config
 
 

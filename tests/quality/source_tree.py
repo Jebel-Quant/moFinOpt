@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Jebel-Quant
 # SPDX-License-Identifier: MIT
-"""What the quality tests know about the package: its modules, syntax trees, public names and imports."""
+"""What the quality tests know about the package: its modules, syntax trees and public names."""
 
 from __future__ import annotations
 
@@ -59,32 +59,3 @@ def has_example(item: object) -> bool:
     # Methods only: any other attribute has the docstring of its type, and that of int has a >>>.
     methods = [member for member in vars(item).values() if is_method(member)] if inspect.isclass(item) else []
     return any(">>>" in (part.__doc__ or "") for part in (item, *methods))
-
-
-def without_docstring(node: ast.AST) -> list[ast.stmt]:
-    """The statements of a module, class or function body, leaving out its docstring."""
-    body = node.body
-    first = body[0] if body else None
-    documented = (
-        isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant) and isinstance(first.value.value, str)
-    )
-    return body[1:] if documented else body
-
-
-def functions(tree: ast.Module) -> Iterator[ast.FunctionDef]:
-    """Every function and method in ``tree``, nested ones included."""
-    return (node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef))
-
-
-def runtime_imports(node: ast.AST) -> Iterator[str]:
-    """The modules of this package ``node`` imports when it runs, so not those under ``TYPE_CHECKING``."""
-    for child in ast.iter_child_nodes(node):
-        if isinstance(child, ast.If) and "TYPE_CHECKING" in ast.dump(child.test):
-            continue
-        if isinstance(child, ast.Import):
-            yield from (alias.name for alias in child.names if alias.name in TREES)
-        elif isinstance(child, ast.ImportFrom) and child.module in TREES:
-            for alias in child.names:
-                full = f"{child.module}.{alias.name}"
-                yield full if full in TREES else child.module
-        yield from runtime_imports(child)

@@ -16,7 +16,7 @@ The Makefile is a thin shim over `rhiza-task`. Run `make help` for the full list
 - `make security`: run the bandit scan
 - `make license`: scan dependencies for copyleft licences
 - `make test`: run the test suite
-- `make rhiza-test`: run the rhiza repository checks (pyproject shape etc.)
+- `make rhiza-test`: run the rhiza repository checks (pyproject shape, imports, code size, public API etc.)
 - `make all`: run every gate, as CI does
 - `make update`: sync the rhiza template into this repository
 
@@ -194,7 +194,7 @@ src/mofinopt/      # the package (src layout)
   _diagnosis.py   # diagnosis, irreducible, certificate_owners, rebuilt: names the conflicting constraints
   _results.py     # PortfolioResult and Attribution (public as optimizer.X), make_result, shadow prices, attribution
                   #   all four log to mofinopt.optimizer (_logging.optimizer_logger), a documented name; nothing
-                  #   imports a private name from optimizer.py (tests/quality/test_module_layers.py)
+                  #   imports a private name from optimizer.py (pytest-rhiza's test_imports)
   optimizer.py    # optimize(risk_model, objective, constraints, *, initial_weights=None) -> PortfolioResult;
                   #   OptimizationError on failure. frontier(..., risk_aversions= | max_volatilities=) builds once
                   #   and re-solves with the value as a Fusion parameter (Problem.parameters).
@@ -340,12 +340,16 @@ This repo follows `jebel-quant/rhiza` (pinned in `.rhiza/template.yml`, profile 
 - Tests live in the folders of `tests/`, named `test_*.py`; a new file goes into the folder of the module it tests. `pytest.ini` is strict (`--strict-markers --strict-config`) and needs pytest ≥ 9.1. Register custom markers in `tests/conftest.py` (`pytest_configure`), not in `pytest.ini`.
 - Every public module, class and function needs a docstring, because interrogate gates docstring coverage.
 - What `/rhiza:quality` judges and a test can check is a test (helpers in `tests/quality/source_tree.py`). Fix the code, not the limit; raising one needs a reason in the PR.
-  - `test_quality_limits.py`: a `>>>` example on every public name and method (exceptions: `WITHOUT_EXAMPLE`, only ever shortened), no runtime import cycles, complexity <= 10 (`docs/extensions` included), size (docstrings not counted), suppressions such as `noqa`, no TODOs, and the API pages showing methods inherited from private bases.
-  - `test_module_layers.py`: `LAYERS` orders the parts of the package; imports only point down. A new module gets a place there and in this file.
-  - `test_public_api.py`: names, parameters and defaults as recorded in `tests/quality/public_api.txt`; after an intended change run `uv run python tests/quality/test_public_api.py`.
+  - `test_quality_limits.py`: a `>>>` example on every public name and method (exceptions: `WITHOUT_EXAMPLE`, only ever shortened), complexity <= 10 (`docs/extensions` included), suppressions such as `noqa`, no TODOs, and the API pages showing methods inherited from private bases.
   - `test_quality_docs.py`: the guides mention every public name, relative links and the site menu lead to files, dependencies have lower bounds.
   - `test_api_reference.py`: every public name is on a page in `docs/api` and has a topic; all links there work.
-  - `test_quality_tests.py`: every test checks something, none is skipped (the license fixture aside), and every file is in a folder.
+  - `test_quality_tests.py`: every test file is in a folder, and no two share a name.
+- More such rules come from pytest-rhiza and run in `make rhiza-test`, not in `make test`: `extra-rhiza-checks` in `pyproject.toml` turns them on, `[tool.pytest-rhiza]` configures them.
+  - `test_imports`: no private names from other modules, no import cycles, and `import-layers` orders the parts of the package; imports only point down. A new module gets a place there and in this file.
+  - `test_public_api`: names, parameters and defaults as recorded in `tests/public_api.txt`; after an intended change run `RHIZA_UPDATE_API=1 make rhiza-test`.
+  - `test_code_size`: functions <= 70 lines, classes <= 35 methods, modules <= 350 statements; docstrings not counted.
+  - `test_test_suite`: every test checks something, none is skipped (the license fixture aside).
+  - `test_docs`: every page is in the site menu, and links to headings find them.
 - The API reference (`docs/api/`) follows MOSEK's: conventions, names grouped by topic, one page per module. A new public name goes into `TOPICS` in `docs/extensions/topics.py`; then run `uv run python docs/extensions/topics.py`, which writes `docs/api/topics.md` (also after changing a docstring's first line). `docs/extensions/cross_references.py` turns ``:meth:`x` `` and ``` ``module.Name`` ``` in docstrings into links.
 - Give every dependency a lower bound (`uv add <pkg>` writes one).
 - Notebooks declare every package they import in their PEP 723 header, including numpy and pandas. Otherwise `marimo export --sandbox` tries to add them itself and fails. marimo, plotly and cvxcla are declared only there, not in `pyproject.toml` (deptry ignores them), so `make marimo-validate` fails; `make notebooks` (local.mk) runs every notebook from its header instead, as CI does.

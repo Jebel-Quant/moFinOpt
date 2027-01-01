@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Jebel-Quant
 # SPDX-License-Identifier: MIT
-"""Limits that keep the code quality from slipping: examples, import cycles, size, complexity, the API pages.
+"""Limits that keep the code quality from slipping: examples, complexity, suppressions, the API pages.
 
 A failure names what broke the limit. Fix that rather than the limit; raising a limit is
 allowed, but it is a decision to defend in the pull request.
@@ -8,7 +8,6 @@ allowed, but it is a decision to defend in the pull request.
 
 from __future__ import annotations
 
-import ast
 import inspect
 import re
 from pathlib import Path
@@ -19,13 +18,9 @@ from source_tree import (
     MODULES,
     PACKAGE,
     ROOT,
-    TREES,
-    functions,
     has_example,
     public_methods,
     public_objects,
-    runtime_imports,
-    without_docstring,
 )
 
 #: The scripts that help to build the API reference, held to the same complexity as the package.
@@ -33,9 +28,6 @@ EXTENSIONS = sorted((ROOT / "docs" / "extensions").glob("*.py"))
 API_PAGES = sorted((ROOT / "docs" / "api").glob("*.md"))
 
 MAX_COMPLEXITY = 10  # cyclomatic, per function: radon's grades A and B
-MAX_FUNCTION_LINES = 70  # without the docstring
-MAX_CLASS_METHODS = 35
-MAX_MODULE_STATEMENTS = 350  # without docstrings, so documentation is never punished
 MAX_SUPPRESSIONS = 4  # in the whole package
 
 #: Public names without an example, each reserved for new contributors by the issue given.
@@ -90,49 +82,12 @@ def test_no_unfinished_work_is_left_in_the_code() -> None:
     assert not found, "open an issue instead"
 
 
-def test_no_import_cycles() -> None:
-    """No module imports itself, directly or through others, when it runs."""
-    graph = {name: set(runtime_imports(tree)) for name, tree in TREES.items()}
-
-    def reachable(start: str) -> set[str]:
-        """Every module that importing ``start`` leads to."""
-        seen: set[str] = set()
-        todo = list(graph[start])
-        while todo:
-            name = todo.pop()
-            if name not in seen:
-                seen.add(name)
-                todo.extend(graph[name])
-        return seen
-
-    assert not [name for name in graph if name in reachable(name)], "these modules import each other in a circle"
-
-
 @pytest.mark.parametrize("path", [*MODULES, *EXTENSIONS], ids=lambda path: "/".join(path.parts[-2:]))
 def test_functions_stay_simple(path: Path) -> None:
     """No function has more than ``MAX_COMPLEXITY`` paths through it."""
     blocks = cc_visit(path.read_text(encoding="utf-8"))
     above = {f"{block.fullname} (line {block.lineno})": block.complexity for block in blocks}
     assert not {name: value for name, value in above.items() if value > MAX_COMPLEXITY}, "split these functions"
-
-
-@pytest.mark.parametrize("name", TREES)
-def test_modules_classes_and_functions_stay_small(name: str) -> None:
-    """Code grows into something hard to read unless its size is limited; docstrings don't count."""
-    tree = TREES[name]
-    lengths = {}
-    for node in functions(tree):
-        documentation = node.body[0].end_lineno - node.body[0].lineno + 1 if without_docstring(node) != node.body else 0
-        lengths[node.name] = node.end_lineno - node.lineno + 1 - documentation
-    assert not {key: n for key, n in lengths.items() if n > MAX_FUNCTION_LINES}, "split these functions"
-
-    classes = [node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)]
-    methods = {node.name: sum(isinstance(item, ast.FunctionDef) for item in node.body) for node in classes}
-    assert not {key: n for key, n in methods.items() if n > MAX_CLASS_METHODS}, "split these classes"
-
-    documented = [node for node in (tree, *classes, *functions(tree)) if without_docstring(node) != node.body]
-    statements = sum(isinstance(node, ast.stmt) for node in ast.walk(tree)) - len(documented)
-    assert statements <= MAX_MODULE_STATEMENTS, f"split {name}"
 
 
 def test_suppressed_warnings_stay_rare() -> None:

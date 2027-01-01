@@ -34,10 +34,10 @@ forks, so its test jobs fail there; a maintainer checks those changes separately
 
 - **Tests:** new functionality must come with automated tests, and a bug fix with a test
   that fails without it. CI enforces 100% coverage.
-- **Quality tests:** the files in `tests/quality/`, such as `test_quality_limits.py` and
-  `test_public_api.py`, ask, among other things, for a `>>>` example on every public name
-  and limit the size and complexity of the code. A failure says what to change. After an
-  intended change to the public API, run `uv run python tests/quality/test_public_api.py`.
+- **Quality tests:** the files in `tests/quality/` and the checks in `make rhiza-test` ask,
+  among other things, for a `>>>` example on every public name and limit the size and
+  complexity of the code. A failure says what to change. After an intended change to the
+  public API, run `RHIZA_UPDATE_API=1 make rhiza-test`.
 - **Style:** the code follows [PEP 8](https://peps.python.org/pep-0008/), with the exceptions
   set in `ruff.toml`, and `make fmt` passes. Public modules, classes and functions
   have docstrings, and function arguments have type annotations.

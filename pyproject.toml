@@ -45,12 +45,35 @@ test = [
 # Every line is tested; the default of 90 would let hundreds of statements lose their tests.
 coverage-fail-under = 100
 
-# rhiza-task still defaults to 0.7.2; drop this pin once its default has caught up.
-pytest-rhiza = "pytest-rhiza==0.9.0"
+# Checks that are off by default; `make rhiza-test` runs them with the others.
+extra-rhiza-checks = [
+    "pytest_rhiza.checks.test_code_size",
+    "pytest_rhiza.checks.test_docs",
+    "pytest_rhiza.checks.test_imports",
+    "pytest_rhiza.checks.test_public_api",
+    "pytest_rhiza.checks.test_test_suite",
+]
 
 # The book's mkdocstrings needs to import mofinopt (src layout), so install the project
 # into the docs build environment alongside the default plugin.
 mkdocs-extra-packages = ["mkdocstrings[python]", "."]
+
+[tool.pytest-rhiza]
+# The solver tests skip without a license, except on CI, where the fixture fails.
+tests-may-skip = ["tests/conftest.py::mosek_license"]
+# The parts of the package, lowest first. A part may import only from the layers below its own.
+import-layers = [
+    ["errors", "_constraint", "_export_trace", "_linalg", "_logging", "_newton", "_stats"],
+    ["_problem"],
+    ["_bounds", "_solver", "_tree"],
+    ["factor", "portfolio", "risk", "uncertainty"],
+    ["_worst_case"],
+    ["estimate", "objective", "_tree_goals"],
+    ["constraint"],
+    ["_build", "_export_script", "_results", "_tree_solve"],
+    ["_diagnosis"],
+    ["_export", "multiperiod", "optimizer"],
+]
 
 [tool.deptry.per_rule_ignores]
 # Only the notebooks use these, and each notebook declares them in its own header (PEP 723).

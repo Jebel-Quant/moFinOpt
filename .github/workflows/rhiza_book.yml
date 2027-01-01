@@ -38,7 +38,7 @@ jobs:
     # defined arrives empty and the workflow falls back to `github.token`.
     secrets:
       BOOK_SETUP_TOKEN: ${{ secrets.BOOK_SETUP_TOKEN }}
-      RHIZA_SETUP_CREDENTIALS: ${{ secrets.RHIZA_SETUP_CREDENTIALS }}
+      RHIZA_SETUP_CREDENTIALS: ${{ secrets.MOSEKLM_LICENSE }}
       GH_PAT: ${{ secrets.GH_PAT }}
       UV_EXTRA_INDEX_URL: ${{ secrets.UV_EXTRA_INDEX_URL }}
     permissions:

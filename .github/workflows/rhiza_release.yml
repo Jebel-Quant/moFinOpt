@@ -104,6 +104,8 @@ on:
         required: true
         type: string
     secrets:
+      MOSEKLM_LICENSE:
+        required: false
       RHIZA_SETUP_CREDENTIALS:
         required: false
       GH_PAT:
@@ -334,7 +336,7 @@ jobs:
         uses: ./.github/actions/rhiza-setup
         with:
           purpose: ${{ github.job }}
-          credentials: ${{ secrets.RHIZA_SETUP_CREDENTIALS }}
+          credentials: ${{ (secrets.MOSEKLM_LICENSE || secrets.RHIZA_SETUP_CREDENTIALS) }}
 
       - name: Configure git auth for private packages
         uses: jebel-quant/actions/configure-git-auth@6d52725ca371d609489c5b50236965ad70bbe528 # v1

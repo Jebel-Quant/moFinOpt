@@ -7,6 +7,8 @@ exclude: []
 templates: []
 profiles:
 - github-project
+secrets:
+  RHIZA_SETUP_CREDENTIALS: MOSEKLM_LICENSE
 files:
 - .bandit
 - .editorconfig
@@ -39,5 +41,5 @@ files:
 - ruff.toml
 - tests/test_rhiza_imports.py
 - tests/test_rhiza_packaging.py
-synced_at: '2027-01-01T13:58:23Z'
+synced_at: '2027-01-01T13:59:51Z'
 strategy: merge

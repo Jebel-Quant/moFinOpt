@@ -104,6 +104,8 @@ on:
         required: true
         type: string
     secrets:
+      MOSEKLM_LICENSE:
+        required: false
       RHIZA_SETUP_CREDENTIALS:
         required: false
       GH_PAT:
@@ -130,7 +132,7 @@ permissions:
 # workflow's RHIZA_TASK, and moved with them by the same Renovate rule, so the release and CI
 # run one version of the check rather than two.
 env:
-  RHIZA_TASK: rhiza-task@1.21.0
+  RHIZA_TASK: rhiza-task@1.22.0
 
 jobs:
   tag:
@@ -334,7 +336,7 @@ jobs:
         uses: ./.github/actions/rhiza-setup
         with:
           purpose: ${{ github.job }}
-          credentials: ${{ secrets.RHIZA_SETUP_CREDENTIALS }}
+          credentials: ${{ (secrets.MOSEKLM_LICENSE || secrets.RHIZA_SETUP_CREDENTIALS) }}
 
       - name: Configure git auth for private packages
         uses: jebel-quant/actions/configure-git-auth@6d52725ca371d609489c5b50236965ad70bbe528 # v1

@@ -6,9 +6,9 @@
 # books (docs/introduction, docs/companion) that the docs site publishes (last steps).
 #
 # rhiza's reusable workflows run this before their gates when the repository variable
-# RHIZA_SETUP_ENABLED is "true", passing the RHIZA_SETUP_CREDENTIALS secret as
-# `credentials`. Here that secret holds the full text of a MOSEK license file
-# (mosek.lic).
+# RHIZA_SETUP_ENABLED is "true", passing the MOSEKLM_LICENSE secret as
+# `credentials` (`secrets:` in .rhiza/template.yml maps rhiza's RHIZA_SETUP_CREDENTIALS
+# to it). That secret holds the full text of a MOSEK license file (mosek.lic).
 #
 # Least exposure: the license is written ONLY for the jobs that run code which solves:
 # the test suite, rhiza-test (it executes the README's pycon examples), the book build
@@ -21,7 +21,7 @@
 #
 # Secrets:
 #   gh variable set RHIZA_SETUP_ENABLED --body true
-#   gh secret set RHIZA_SETUP_CREDENTIALS < mosek.lic
+#   gh secret set MOSEKLM_LICENSE < mosek.lic
 # Deliberately NOT set as a Dependabot secret: dependency-bump PRs run new,
 # unreviewed package versions, so they fail the solver tests until reviewed; the
 # post-merge run on main has the license.
@@ -53,7 +53,7 @@ runs:
             ;;
         esac
         if [ -z "$MOSEK_LICENSE" ]; then
-          echo "::error::RHIZA_SETUP_CREDENTIALS is empty; it must hold the MOSEK license file ($JOB_KEY)."
+          echo "::error::MOSEKLM_LICENSE is empty; it must hold the MOSEK license file ($JOB_KEY)."
           echo "::error::Dependabot PRs have no license by design; review the bump, then merge."
           exit 1
         fi

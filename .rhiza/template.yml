@@ -1,12 +1,9 @@
 repository: "jebel-quant/rhiza"
-ref: "v1.18.1"
+ref: "v1.19.0"
 
 profiles:
   - github-project
 
-# No conda support here. The release workflow still has a conda job, which the Actions
-# variable PUBLISH_CONDA=false turns off.
-exclude:
-  - .github/workflows/rhiza_conda_recipe.yml
-  - .rhiza/scripts/conda_recipe.py
-  - .rhiza/scripts/grayskull-requirements.txt
+# The MOSEK license, stored under a name that says what it holds.
+secrets:
+  RHIZA_SETUP_CREDENTIALS: MOSEKLM_LICENSE

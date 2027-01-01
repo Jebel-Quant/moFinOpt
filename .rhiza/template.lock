@@ -1,15 +1,14 @@
-sha: 153920d429fdc9508997b70c25aa67ab83b7c57e
+sha: 7094a610f2da4cc3de7135190fef215b7cbc49a3
 repo: jebel-quant/rhiza
 host: github
-ref: v1.18.1
+ref: v1.19.0
 include: []
-exclude:
-- .github/workflows/rhiza_conda_recipe.yml
-- .rhiza/scripts/conda_recipe.py
-- .rhiza/scripts/grayskull-requirements.txt
+exclude: []
 templates: []
 profiles:
 - github-project
+secrets:
+  RHIZA_SETUP_CREDENTIALS: MOSEKLM_LICENSE
 files:
 - .bandit
 - .editorconfig
@@ -42,5 +41,5 @@ files:
 - ruff.toml
 - tests/test_rhiza_imports.py
 - tests/test_rhiza_packaging.py
-synced_at: '2026-12-30T17:31:39Z'
+synced_at: '2027-01-01T13:59:51Z'
 strategy: merge

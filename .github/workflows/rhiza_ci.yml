@@ -38,13 +38,13 @@ on:
 jobs:
   ci:
     if: github.event_name != 'push' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    uses: jebel-quant/rhiza/.github/workflows/rhiza_ci.yml@v1.18.1
+    uses: jebel-quant/rhiza/.github/workflows/rhiza_ci.yml@v1.19.0
     with:
       full-validation: ${{ inputs.full-validation || false }}
     # Forwarded explicitly: `secrets: inherit` only reaches a reusable workflow in the
     # caller's own organisation or enterprise (#1689). A secret this repository has not
     # defined arrives empty and the workflow falls back to `github.token`.
     secrets:
-      RHIZA_SETUP_CREDENTIALS: ${{ secrets.RHIZA_SETUP_CREDENTIALS }}
+      RHIZA_SETUP_CREDENTIALS: ${{ secrets.MOSEKLM_LICENSE }}
       GH_PAT: ${{ secrets.GH_PAT }}
       UV_EXTRA_INDEX_URL: ${{ secrets.UV_EXTRA_INDEX_URL }}

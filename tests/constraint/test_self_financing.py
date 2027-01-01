@@ -193,6 +193,7 @@ class TestSolve:
         assert result.trading_cost is None
 
 
+@pytest.mark.usefixtures("mosek_license")
 class TestOverpayment:
     """Costs overpaid to dispose of budget are refused when cash is capped (#137); needs a MOSEK license."""
 

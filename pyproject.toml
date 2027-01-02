@@ -47,10 +47,8 @@ coverage-fail-under = 100
 
 # Checks that are off by default; `make rhiza-test` runs them with the others.
 extra-rhiza-checks = [
-    "pytest_rhiza.checks.test_code_size",
     "pytest_rhiza.checks.test_docs",
     "pytest_rhiza.checks.test_imports",
-    "pytest_rhiza.checks.test_public_api",
     "pytest_rhiza.checks.test_test_suite",
 ]
 

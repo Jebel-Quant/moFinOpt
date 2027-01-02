@@ -46,11 +46,6 @@ test = [
 # Every line is tested; the default of 90 would let hundreds of statements lose their tests.
 coverage-fail-under = 100
 
-# Checks that are off by default; `make rhiza-test` runs them with the others.
-extra-rhiza-checks = [
-    "pytest_rhiza.checks.test_docs",
-]
-
 # The book's mkdocstrings needs to import mofinopt (src layout), so install the project
 # into the docs build environment alongside the default plugin.
 mkdocs-extra-packages = ["mkdocstrings[python]", "."]

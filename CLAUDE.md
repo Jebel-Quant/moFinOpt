@@ -345,8 +345,7 @@ This repo follows `jebel-quant/rhiza` (pinned in `.rhiza/template.yml`, profile 
   - `test_api_reference.py`: every public name is on a page in `docs/api` and has a topic; all links there work.
   - `test_quality_tests.py`: every test file is in a folder, and no two share a name.
   - `test_quality_imports.py`: import-linter's contracts in `pyproject.toml` hold. Imports only point down the layers, and never in a circle. A new module gets a place there and in this file. No module imports a private name of another one, but nothing checks that.
-- One more check comes from pytest-rhiza and runs in `make rhiza-test`, not in `make test`. `extra-rhiza-checks` in `pyproject.toml` turns it on.
-  - `test_docs`: every page is in the site menu, and links to headings find them. pytest-rhiza drops it after 0.13. When the template brings a rhiza-task later than 1.22.0, replace it with `book-nav-strict = true`; 1.22.0 refuses that setting.
+- Nothing checks that every page is in the site menu. When the template brings a rhiza-task later than 1.22.0, set `book-nav-strict = true` in `pyproject.toml`; 1.22.0 refuses that setting.
 - Before a release, `uvx griffe check mofinopt --search src` lists the public names, parameters and defaults that are gone or changed since the newest tag. Each has to be meant. It also reports removed private base classes, which break nobody. No gate runs it.
 - The API reference (`docs/api/`) follows MOSEK's: conventions, names grouped by topic, one page per module. A new public name goes into `TOPICS` in `docs/extensions/topics.py`; then run `uv run python docs/extensions/topics.py`, which writes `docs/api/topics.md` (also after changing a docstring's first line). `docs/extensions/cross_references.py` turns ``:meth:`x` `` and ``` ``module.Name`` ``` in docstrings into links.
 - Give every dependency a lower bound (`uv add <pkg>` writes one).

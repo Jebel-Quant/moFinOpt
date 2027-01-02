@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Jebel-Quant
 # SPDX-License-Identifier: MIT
-"""Where the test files are; pytest-rhiza checks that each test asserts something and that none is skipped."""
+"""Where the test files are."""
 
 from __future__ import annotations
 

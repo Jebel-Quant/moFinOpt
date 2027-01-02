@@ -346,10 +346,9 @@ This repo follows `jebel-quant/rhiza` (pinned in `.rhiza/template.yml`, profile 
   - `test_quality_tests.py`: every test file is in a folder, and no two share a name.
 - More such rules come from pytest-rhiza and run in `make rhiza-test`, not in `make test`: `extra-rhiza-checks` in `pyproject.toml` turns them on, `[tool.pytest-rhiza]` configures them.
   - `test_imports`: no private names from other modules, no import cycles, and `import-layers` orders the parts of the package; imports only point down. A new module gets a place there and in this file.
-  - `test_public_api`: names, parameters and defaults as recorded in `tests/public_api.txt`; after an intended change run `RHIZA_UPDATE_API=1 make rhiza-test`.
-  - `test_code_size`: functions <= 70 lines, classes <= 35 methods, modules <= 350 statements; docstrings not counted.
   - `test_test_suite`: every test checks something, none is skipped (the license fixture aside).
   - `test_docs`: every page is in the site menu, and links to headings find them.
+- Before a release, `uvx griffe check mofinopt --search src` lists the public names, parameters and defaults that are gone or changed since the newest tag. Each has to be meant. It also reports removed private base classes, which break nobody. No gate runs it.
 - The API reference (`docs/api/`) follows MOSEK's: conventions, names grouped by topic, one page per module. A new public name goes into `TOPICS` in `docs/extensions/topics.py`; then run `uv run python docs/extensions/topics.py`, which writes `docs/api/topics.md` (also after changing a docstring's first line). `docs/extensions/cross_references.py` turns ``:meth:`x` `` and ``` ``module.Name`` ``` in docstrings into links.
 - Give every dependency a lower bound (`uv add <pkg>` writes one).
 - Notebooks declare every package they import in their PEP 723 header, including numpy and pandas. Otherwise `marimo export --sandbox` tries to add them itself and fails. marimo, plotly and cvxcla are declared only there, not in `pyproject.toml` (deptry ignores them), so `make marimo-validate` fails; `make notebooks` (local.mk) runs every notebook from its header instead, as CI does.

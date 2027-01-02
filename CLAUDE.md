@@ -194,7 +194,7 @@ src/mofinopt/      # the package (src layout)
   _diagnosis.py   # diagnosis, irreducible, certificate_owners, rebuilt: names the conflicting constraints
   _results.py     # PortfolioResult and Attribution (public as optimizer.X), make_result, shadow prices, attribution
                   #   all four log to mofinopt.optimizer (_logging.optimizer_logger), a documented name; nothing
-                  #   imports a private name from optimizer.py (pytest-rhiza's test_imports)
+                  #   imports a private name from optimizer.py
   optimizer.py    # optimize(risk_model, objective, constraints, *, initial_weights=None) -> PortfolioResult;
                   #   OptimizationError on failure. frontier(..., risk_aversions= | max_volatilities=) builds once
                   #   and re-solves with the value as a Fusion parameter (Problem.parameters).
@@ -344,9 +344,9 @@ This repo follows `jebel-quant/rhiza` (pinned in `.rhiza/template.yml`, profile 
   - `test_quality_docs.py`: the guides mention every public name, relative links and the site menu lead to files, dependencies have lower bounds.
   - `test_api_reference.py`: every public name is on a page in `docs/api` and has a topic; all links there work.
   - `test_quality_tests.py`: every test file is in a folder, and no two share a name.
-- More such rules come from pytest-rhiza and run in `make rhiza-test`, not in `make test`: `extra-rhiza-checks` in `pyproject.toml` turns them on, `[tool.pytest-rhiza]` configures them.
-  - `test_imports`: no private names from other modules, no import cycles, and `import-layers` orders the parts of the package; imports only point down. A new module gets a place there and in this file.
-  - `test_docs`: every page is in the site menu, and links to headings find them.
+  - `test_quality_imports.py`: import-linter's contracts in `pyproject.toml` hold. Imports only point down the layers, and never in a circle. A new module gets a place there and in this file. No module imports a private name of another one, but nothing checks that.
+- One more check comes from pytest-rhiza and runs in `make rhiza-test`, not in `make test`. `extra-rhiza-checks` in `pyproject.toml` turns it on.
+  - `test_docs`: every page is in the site menu, and links to headings find them. pytest-rhiza drops it after 0.13. When the template brings a rhiza-task later than 1.22.0, replace it with `book-nav-strict = true`; 1.22.0 refuses that setting.
 - Before a release, `uvx griffe check mofinopt --search src` lists the public names, parameters and defaults that are gone or changed since the newest tag. Each has to be meant. It also reports removed private base classes, which break nobody. No gate runs it.
 - The API reference (`docs/api/`) follows MOSEK's: conventions, names grouped by topic, one page per module. A new public name goes into `TOPICS` in `docs/extensions/topics.py`; then run `uv run python docs/extensions/topics.py`, which writes `docs/api/topics.md` (also after changing a docstring's first line). `docs/extensions/cross_references.py` turns ``:meth:`x` `` and ``` ``module.Name`` ``` in docstrings into links.
 - Give every dependency a lower bound (`uv add <pkg>` writes one).

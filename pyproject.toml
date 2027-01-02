@@ -36,6 +36,7 @@ dev = [
 ]
 test = [
     "griffelib>=2.0",
+    "import-linter>=2.18",
     "pytest>=9.1.1",
     "pytest-cov>=5.0",
     "radon>=6.0.1",
@@ -48,27 +49,41 @@ coverage-fail-under = 100
 # Checks that are off by default; `make rhiza-test` runs them with the others.
 extra-rhiza-checks = [
     "pytest_rhiza.checks.test_docs",
-    "pytest_rhiza.checks.test_imports",
 ]
 
 # The book's mkdocstrings needs to import mofinopt (src layout), so install the project
 # into the docs build environment alongside the default plugin.
 mkdocs-extra-packages = ["mkdocstrings[python]", "."]
 
-[tool.pytest-rhiza]
-# The parts of the package, lowest first. A part may import only from the layers below its own.
-import-layers = [
-    ["errors", "_constraint", "_export_trace", "_linalg", "_logging", "_newton", "_stats"],
-    ["_problem"],
-    ["_bounds", "_solver", "_tree"],
-    ["factor", "portfolio", "risk", "uncertainty"],
-    ["_worst_case"],
-    ["estimate", "objective", "_tree_goals"],
-    ["constraint"],
-    ["_build", "_export_script", "_results", "_tree_solve"],
-    ["_diagnosis"],
-    ["_export", "multiperiod", "optimizer"],
+# `tests/quality/test_quality_imports.py` checks these.
+[tool.importlinter]
+root_package = "mofinopt"
+exclude_type_checking_imports = true
+
+[[tool.importlinter.contracts]]
+name = "A part of the package imports only from the layers below its own"
+type = "layers"
+containers = ["mofinopt"]
+# Every part has to be listed.
+exhaustive = true
+# The highest layer first; parts of one layer don't import each other either.
+layers = [
+    "_export | multiperiod | optimizer",
+    "_diagnosis",
+    "_build | _export_script | _results | _tree_solve",
+    "constraint",
+    "estimate | objective | _tree_goals",
+    "_worst_case",
+    "factor | portfolio | risk | uncertainty",
+    "_bounds | _solver | _tree",
+    "_problem",
+    "errors | _constraint | _export_trace | _linalg | _logging | _newton | _stats",
 ]
+
+[[tool.importlinter.contracts]]
+name = "No modules import each other in a circle"
+type = "acyclic_siblings"
+ancestors = ["mofinopt", "mofinopt.**"]
 
 [tool.deptry.per_rule_ignores]
 # Only the notebooks use these, and each notebook declares them in its own header (PEP 723).
